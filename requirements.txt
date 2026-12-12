@@ -4,7 +4,7 @@ influxdb-client==1.50.0
 s7commplus==0.9.0
 python-snap7==3.8.0
 pymodbus[serial]==3.16.*
-paho-mqtt==2.1.*
+paho-mqtt==2.2.*
 pymssql==2.4.*
 PyMySQL==1.2.*
 psycopg[binary]==3.3.*

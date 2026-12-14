@@ -162,12 +162,29 @@
         <label>Automatische Sicherungen behalten<input name="keep" type="number" min="1" max="365" step="1">
           <span class="help">Manuelle Sicherungen bleiben, bis du sie löschst.</span></label>
         <div class="full row"><button class="primary">Speichern</button><button type="button" id="bkNow">Jetzt sichern</button>
-          <label class="button">Sicherung hochladen<input type="file" id="bkUpload" accept=".db,application/vnd.sqlite3,application/octet-stream" class="hidden"></label></div>
+          <label class="button">Sicherung hochladen<input type="file" id="bkUpload" accept=".db,.zip,application/vnd.sqlite3,application/zip,application/octet-stream" class="hidden"></label></div>
       </form>
       <p class="help">Vollständige Kopie der Konfiguration inklusive Passwörtern und Tokens, damit beim Wiederherstellen nichts neu eingegeben werden muss. Sicherungsdateien vertraulich aufbewahren.</p>
       <p class="help">Ordner: <code id="bkDir" translate="no"></code></p>
       <pre id="bkResult" class="result"></pre>
       <div class="tablewrap"><table><thead><tr><th>Erstellt</th><th>Art</th><th>Version</th><th>Größe</th><th></th></tr></thead><tbody id="bkList"></tbody></table></div>
+    </div>
+    <div class="card narrow">
+      <h2>Zusätzliches Sicherungsziel</h2>
+      <p class="help">Kopiert jede Sicherung zusätzlich auf eine SMB-Freigabe, einen S3-kompatiblen Speicher oder WebDAV (z. B. Nextcloud). Am Ziel bleiben die letzten N automatischen Sicherungen, manuelle bleiben, bis du sie dort löschst.</p>
+      <form id="rbForm" class="grid">
+        <label class="inline full"><input type="checkbox" name="_enabled"> Nach jeder Sicherung zum Ziel kopieren</label>
+        <label>Art des Ziels<select name="_type" id="rbType"></select></label>
+        <label>Automatische Sicherungen am Ziel behalten<input name="_keep" type="number" min="1" max="365" step="1"></label>
+        <div class="full grid" id="rbFields"></div>
+        <label class="inline full"><input type="checkbox" name="_encrypt"> Vor dem Hochladen verschlüsseln (AES-256-Zip, mit 7-Zip zu öffnen)</label>
+        <label class="full">Passphrase<input name="_passphrase" type="password" autocomplete="new-password" data-lpignore="true">
+          <span class="help" id="rbPassHelp">Mindestens 12 Zeichen. Gut aufbewahren: Ohne Passphrase lässt sich die Sicherung nicht wiederherstellen.</span></label>
+        <div class="full row"><button class="primary">Speichern</button><button type="button" id="rbTest">Ziel testen</button><button type="button" id="rbSync">Jetzt übertragen</button></div>
+      </form>
+      <p class="help">Die Sicherung enthält Passwörter und Tokens. Für Cloud-Speicher die Verschlüsselung eingeschaltet lassen. Verschlüsselte Sicherungen (.db.zip) lassen sich oben über „Sicherung hochladen“ wieder einspielen.</p>
+      <p class="help" id="rbState"></p>
+      <pre id="rbResult" class="result"></pre>
     </div>
     <div class="card narrow">
       <h2>Konfiguration sichern</h2>

@@ -17,3 +17,5 @@ ldap3==2.9.*
 xknx==4.1.*
 pyzipper==0.4.*
 defusedxml==0.7.*
+smbprotocol==1.17.*
+minio==7.2.*

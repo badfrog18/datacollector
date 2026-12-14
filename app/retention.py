@@ -445,18 +445,20 @@ class SqlBackend:
                 n = int(cur.fetchone()[0] or 0)
                 if n < 2:
                     return None
-                cur.execute(f"SELECT measurement, verbindung, feld, {tg}, {bucket}, AVG(wert_num), MAX(wert_num) "
+                unit = "einheit" in self.t._existing_cols(cur, t)   # Spalte seit v0.24
+                cur.execute(f"SELECT measurement, verbindung, feld, {tg}, {bucket}, AVG(wert_num), MAX(wert_num)"
+                            f"{', MAX(einheit)' if unit else ''} "
                             f"FROM {q(t)} {where} GROUP BY measurement, verbindung, feld, {tg}, {bucket}", rng)
                 groups = cur.fetchall()
                 if len(groups) >= n:
                     return None   # jede Gruppe hat nur einen Wert: schon verdichtet
                 rows = []
-                for meas, verb, feld, tags, ts, avg, mx in groups:
+                for meas, verb, feld, tags, ts, avg, mx, *u in groups:
                     val = mx if (verb, feld) in meters else avg
-                    rows.append((self._p(float(ts)), meas, verb, feld, float(val), None, self._tags(tags)))
+                    rows.append((self._p(float(ts)), meas, verb, feld, float(val), None, self._tags(tags), *u))
+                names = "zeit, measurement, verbindung, feld, wert_num, wert_text, tags" + (", einheit" if unit else "")
                 cur.execute(f"DELETE FROM {q(t)} {where}", rng)
-                cur.executemany(f"INSERT INTO {q(t)} (zeit, measurement, verbindung, feld, wert_num, wert_text, tags) "
-                                f"VALUES ({','.join([ph] * 7)})", rows)
+                cur.executemany(f"INSERT INTO {q(t)} ({names}) VALUES ({','.join([ph] * (8 if unit else 7))})", rows)
                 c.commit()
                 return n, len(rows)
             cols = self.t._existing_cols(cur, t)

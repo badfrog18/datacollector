@@ -116,6 +116,16 @@ def db():
         return _db
 
 
+def reopen():
+    """Verbindung neu öffnen, damit Schema und Migrationen erneut laufen (nach Wiederherstellen einer Sicherung)."""
+    global _db
+    with _lock:
+        if _db is not None:
+            _db.close()
+            _db = None
+        return db()
+
+
 def _migrate_influx(c):
     """Alte InfluxDB-Einstellung (v0.1/v0.2) in ein Schreibziel umwandeln."""
     r = c.execute("SELECT value FROM settings WHERE key='influx'").fetchone()

@@ -1,0 +1,319 @@
+"""Automatische Sicherung der Konfiguration (SQLite-Datei collector.db).
+
+* Täglich zu einer einstellbaren Stunde eine vollständige, konsistente Kopie (SQLite-Backup-API, auch während
+  des Betriebs sicher) nach <Datenordner>/backups bzw. BACKUP_DIR. Aufbewahrt werden die letzten N automatischen
+  Sicherungen; manuelle, hochgeladene und die Sicherung vor einer Wiederherstellung bleiben, bis man sie löscht.
+* Die Kopie enthält alles, was zum Wiederherstellen nötig ist, also auch Passwörter/Tokens der Verbindungen und
+  die Passwort-Hashes der Benutzer. Angemeldete Sitzungen werden aus der Kopie entfernt. Dateien und Ordner sind
+  nur für den eigenen Benutzer lesbar (0600/0700), Herunterladen und Wiederherstellen nur für Admins.
+* Wiederherstellen: erst automatisch eine Sicherung des aktuellen Stands ("vor-wiederherstellung-…"), dann wird
+  der Inhalt der Sicherung in die laufende Datenbank kopiert und die Migrationen laufen erneut. Änderungsprotokoll
+  und Zählerstände (Laufzeitdaten) bleiben auf dem aktuellen Stand.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import sqlite3
+import threading
+import time
+
+from . import store
+
+log = logging.getLogger(__name__)
+
+DEFAULTS = {"enabled": True, "hour": 3, "keep": 14}
+KINDS = ("auto", "manuell", "vor-wiederherstellung", "upload")
+NAME_RX = re.compile(r"^(auto|manuell|vor-wiederherstellung|upload)-(\d{8}-\d{6})(-\d+)?\.db$")
+MAX_UPLOAD = 64 * 1024 * 1024
+REQUIRED_TABLES = {"settings", "connections", "targets", "variables", "users"}
+CHECK_S = 60
+
+_lock = threading.Lock()          # nur eine Sicherung/Wiederherstellung gleichzeitig
+_thread: threading.Thread | None = None
+_stop = threading.Event()
+_version = "0"
+_last_error = ""
+
+
+class BackupError(ValueError):
+    pass
+
+
+# ---------- Einstellungen ----------
+def cfg() -> dict:
+    c = {**DEFAULTS, **(store.get_setting("backup_cfg", {}) or {})}
+    c["hour"] = min(23, max(0, int(c["hour"])))
+    c["keep"] = min(365, max(1, int(c["keep"])))
+    c["enabled"] = bool(c["enabled"])
+    return c
+
+
+def save_cfg(enabled: bool, hour: int, keep: int):
+    store.set_setting("backup_cfg", {"enabled": bool(enabled), "hour": int(hour), "keep": int(keep)})
+    prune()
+
+
+def backup_dir() -> str:
+    d = os.environ.get("BACKUP_DIR") or os.path.join(os.path.dirname(os.path.abspath(store.DB_PATH)), "backups")
+    os.makedirs(d, exist_ok=True)
+    if os.name == "posix":
+        try:
+            os.chmod(d, 0o700)
+        except OSError:
+            pass
+    return d
+
+
+def _path(name: str) -> str:
+    """Nur Dateinamen nach festem Muster, nie Pfade (kein ../)."""
+    if not isinstance(name, str) or not NAME_RX.fullmatch(name):
+        raise BackupError("Ungültiger Name der Sicherung")
+    p = os.path.join(backup_dir(), name)
+    if not os.path.isfile(p):
+        raise FileNotFoundError(name)
+    return p
+
+
+def _new_name(kind: str) -> str:
+    base = f"{kind}-{time.strftime('%Y%m%d-%H%M%S')}"
+    name, i = base + ".db", 1
+    while os.path.exists(os.path.join(backup_dir(), name)):
+        i += 1
+        name = f"{base}-{i}.db"
+    return name
+
+
+def _chmod(p):
+    if os.name == "posix":
+        try:
+            os.chmod(p, 0o600)
+        except OSError:
+            pass
+
+
+# ---------- Liste ----------
+def _meta(p) -> dict:
+    """Programmversion aus der Sicherung (steht in settings.backup_meta)."""
+    try:
+        c = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
+        try:
+            r = c.execute("SELECT value FROM settings WHERE key='backup_meta'").fetchone()
+        finally:
+            c.close()
+        return json.loads(r[0]) if r else {}
+    except Exception:
+        return {}
+
+
+def list_backups() -> list[dict]:
+    out = []
+    d = backup_dir()
+    for f in os.listdir(d):
+        m = NAME_RX.fullmatch(f)
+        if not m:
+            continue
+        p = os.path.join(d, f)
+        try:
+            st = os.stat(p)
+        except OSError:
+            continue
+        out.append({"name": f, "kind": m.group(1), "size": st.st_size, "created": int(st.st_mtime),
+                    "version": _meta(p).get("version", "")})
+    out.sort(key=lambda b: (b["created"], b["name"]), reverse=True)
+    return out
+
+
+# ---------- Sichern ----------
+def create(kind: str = "manuell") -> dict:
+    if kind not in KINDS:
+        raise BackupError("Unbekannte Art der Sicherung")
+    with _lock:
+        return _create_locked(kind)
+
+
+def _create_locked(kind: str) -> dict:
+    global _last_error
+    name = _new_name(kind)
+    p = os.path.join(backup_dir(), name)
+    tmp = p + ".tmp"
+    try:
+        dst = sqlite3.connect(tmp)
+        try:
+            with store._lock:
+                store.db().commit()
+                store.db().backup(dst)
+            dst.execute("DELETE FROM sessions")      # Anmeldungen gehören nicht in die Sicherung
+            dst.execute("INSERT INTO settings(key,value) VALUES('backup_meta',?) "
+                        "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                        (json.dumps({"version": _version, "created": int(time.time()), "kind": kind}),))
+            dst.commit()
+            dst.execute("VACUUM")                     # gelöschte Sitzungen auch physisch entfernen
+        finally:
+            dst.close()
+        _chmod(tmp)
+        os.replace(tmp, p)
+    except Exception as e:
+        _last_error = f"{time.strftime('%Y-%m-%d %H:%M')}: {e}"
+        log.error("Sicherung fehlgeschlagen: %s", e)
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+    _last_error = ""
+    log.info("Konfiguration gesichert: %s", name)
+    if kind == "auto":
+        prune()
+    return {"name": name}
+
+
+def prune():
+    keep = cfg()["keep"]
+    autos = [b for b in list_backups() if b["kind"] == "auto"]
+    for b in autos[keep:]:
+        try:
+            os.remove(os.path.join(backup_dir(), b["name"]))
+            log.info("Alte Sicherung gelöscht: %s", b["name"])
+        except OSError as e:
+            log.warning("Sicherung %s nicht gelöscht: %s", b["name"], e)
+
+
+def delete(name: str):
+    os.remove(_path(name))
+
+
+def path_for_download(name: str) -> str:
+    return _path(name)
+
+
+# ---------- Prüfen und Hochladen ----------
+def _vtuple(v):
+    m = re.match(r"^v?(\d+)\.(\d+)\.(\d+)", str(v or ""))
+    return tuple(int(x) for x in m.groups()) if m else None
+
+
+def check_file(p: str) -> dict:
+    """Ist das eine Sicherung des Datencollectors, unbeschädigt und nicht von einer neueren Version?"""
+    try:
+        with open(p, "rb") as f:
+            if f.read(16) != b"SQLite format 3\x00":
+                raise BackupError("Keine Sicherungsdatei des Datencollectors (keine SQLite-Datenbank)")
+        c = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
+        try:
+            if c.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                raise BackupError("Sicherungsdatei ist beschädigt")
+            tables = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        finally:
+            c.close()
+    except sqlite3.DatabaseError as e:
+        raise BackupError(f"Sicherungsdatei nicht lesbar: {e}")
+    if not REQUIRED_TABLES <= tables:
+        raise BackupError("Keine Sicherungsdatei des Datencollectors (Tabellen fehlen)")
+    meta = _meta(p)
+    bv, cv = _vtuple(meta.get("version")), _vtuple(_version)
+    if bv and cv and bv > cv:
+        raise BackupError(f"Sicherung stammt von einer neueren Version ({meta['version']}) – bitte zuerst updaten")
+    return meta
+
+
+def save_upload(data: bytes) -> dict:
+    if len(data) > MAX_UPLOAD:
+        raise BackupError("Datei zu groß")
+    name = _new_name("upload")
+    p = os.path.join(backup_dir(), name)
+    tmp = p + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(data)
+    _chmod(tmp)
+    try:
+        check_file(tmp)
+    except Exception:
+        os.remove(tmp)
+        raise
+    os.replace(tmp, p)
+    return {"name": name}
+
+
+# ---------- Wiederherstellen ----------
+def restore(name: str, before=None, after=None) -> dict:
+    """before(): Verbindungen stoppen; after(): Caches leeren, alles neu starten (auch bei Fehler)."""
+    p = _path(name)
+    check_file(p)
+    with _lock:
+        safety = _create_locked("vor-wiederherstellung")["name"]
+        if before:
+            before()
+        try:
+            src = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
+            try:
+                with store._lock:
+                    live = store.db()
+                    live.commit()
+                    # Laufzeitdaten statt Konfiguration: Änderungsprotokoll und Zählerstände bleiben aktuell
+                    audit = live.execute("SELECT ts,username,action,detail FROM audit ORDER BY id").fetchall()
+                    meters = live.execute("SELECT key,value FROM settings WHERE key LIKE 'meter_state:%'").fetchall()
+                    src.backup(live)                  # ersetzt den gesamten Inhalt der laufenden Datenbank
+                    live = store.reopen()             # Schema/Migrationen für Sicherungen älterer Versionen
+                    live.execute("DELETE FROM sessions")
+                    live.execute("DELETE FROM settings WHERE key='backup_meta'")
+                    live.execute("DELETE FROM audit")
+                    live.executemany("INSERT INTO audit(ts,username,action,detail) VALUES(?,?,?,?)", [tuple(r) for r in audit])
+                    live.execute("DELETE FROM settings WHERE key LIKE 'meter_state:%'")
+                    live.executemany("INSERT INTO settings(key,value) VALUES(?,?)", [tuple(r) for r in meters])
+                    live.commit()
+            finally:
+                src.close()
+        finally:
+            if after:
+                after()
+    store.secure_files()
+    log.warning("Konfiguration aus Sicherung %s wiederhergestellt (vorheriger Stand: %s)", name, safety)
+    return {"restored": name, "safety": safety}
+
+
+# ---------- Zeitplan ----------
+def _due(now: float | None = None) -> bool:
+    c = cfg()
+    if not c["enabled"]:
+        return False
+    lt = time.localtime(now)
+    if lt.tm_hour < c["hour"]:
+        return False
+    today = time.strftime("%Y%m%d", lt)
+    return not any(b["kind"] == "auto" and b["name"].startswith(f"auto-{today}") for b in list_backups())
+
+
+def _loop():
+    while not _stop.wait(CHECK_S):
+        try:
+            if _due():
+                create("auto")
+        except Exception as e:   # z. B. Platte voll – nächster Versuch in einer Minute wäre zu oft
+            log.debug("Automatische Sicherung: %s", e)
+            _stop.wait(3600)
+
+
+def last_error() -> str:
+    return _last_error
+
+
+def state() -> dict:
+    autos = [b for b in list_backups() if b["kind"] == "auto"]
+    return {**cfg(), "dir": backup_dir(), "error": _last_error, "last_auto": autos[0]["created"] if autos else None}
+
+
+def start(version: str):
+    global _thread, _version
+    _version = version
+    if _thread and _thread.is_alive():
+        return
+    _stop.clear()
+    _thread = threading.Thread(target=_loop, name="backup", daemon=True)
+    _thread.start()
+
+
+def stop():
+    _stop.set()

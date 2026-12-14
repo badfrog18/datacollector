@@ -28,6 +28,7 @@ from . import notify
 from . import alarms as alarms_mod
 from . import backup
 from . import remote_backup
+from . import retention
 from . import report as report_mod
 from . import i18n
 from . import meter as meter_mod
@@ -59,11 +60,13 @@ async def lifespan(app):
     updates.start(VERSION)
     backup.start(VERSION)
     remote_backup.start()
+    retention.start()
     report_mod.start(VERSION)
     log.info("Datencollector %s gestartet", VERSION)
     yield
     backup.stop()
     remote_backup.stop()
+    retention.stop()
     report_mod.stop()
     manager.stop_all()
     targets.stop_all()
@@ -90,6 +93,10 @@ def _monitor_states():
     out["backup"] = ("Automatische Konfig-Sicherung", bool(err), err)
     rerr = remote_backup.last_error()
     out["backup_remote"] = ("Zusätzliches Sicherungsziel", bool(rerr), rerr)
+    tnames = {t["id"]: t["name"] for t in store.list_targets()}
+    rerrs = retention.last_errors()
+    for tid, name in tnames.items():
+        out[f"r{tid}"] = (f"Verdichtung für „{name}“", tid in rerrs, rerrs.get(tid))
     return out
 
 
@@ -131,7 +138,7 @@ ADMIN_ONLY = [("*", r"/api/users.*"), ("*", r"/api/auth/.*"), ("GET", r"/api/aud
 READ_POSTS = [r"/api/history", r"/api/history/consumption", r"/api/views/\d+/history", r"/api/connections/\d+/test", r"/api/connections/\d+/browse",
               r"/api/targets/test", r"/api/notify/test", r"/api/auth/ldap/test", r"/api/login", r"/api/logout",
               r"/api/connections/\d+/ets-import", r"/api/connections/\d+/diagnose", r"/api/connections/diagnose",
-              r"/api/backups/remote/test", r"/api/reports/render"]
+              r"/api/backups/remote/test", r"/api/targets/\d+/retention/preview", r"/api/reports/render"]
 
 
 def _match(rules, method, path):
@@ -185,6 +192,8 @@ AUDIT_TEXT = [
     (r"/api/connections/\d+/variables.*", "Variablen geändert"), (r"/api/variables/\d+", "Variable geändert/gelöscht"),
     (r"/api/variables/\d+/meter-reset", "Zähler-Bereinigung neu begonnen"),
     (r"/api/targets.*", "Datenbank geändert"), (r"/api/notify.*", "Benachrichtigung geändert"),
+    (r"/api/targets/\d+/retention/confirm", "Aufbewahrung/Verdichtung bestätigt (verdichtet und löscht alte Werte)"),
+    (r"/api/targets/\d+/retention/run", "Verdichtung gestartet"),
     (r"/api/buffer", "Puffer geändert"), (r"/api/import", "Konfiguration eingespielt"),
     (r"/api/users.*", "Benutzer geändert"), (r"/api/auth/.*", "Domänen-Anmeldung geändert"),
     (r"/api/views.*", "Ansicht geändert"), (r"/api/me/password", "eigenes Passwort geändert"), (r"/api/me/lang", "Sprache geändert"),
@@ -1270,6 +1279,10 @@ def _check_target(t: TargetIn):
     for f in TARGET_TYPES[t.type].fields:
         if f.required and not str(t.params.get(f.key, "")).strip():
             raise HTTPException(400, f"Feld '{f.label}' fehlt")
+    try:
+        retention.cfg(t.params)
+    except retention.RetentionError as e:
+        raise HTTPException(400, str(e))
 
 
 def _clean(params):
@@ -1308,6 +1321,7 @@ def update_target(tid: int, t: TargetIn):
 @app.delete("/api/targets/{tid}")
 def delete_target(tid: int):
     store.delete_target(tid)
+    retention.forget(tid)
     targets.reload()
     return {"ok": True}
 
@@ -1329,6 +1343,52 @@ async def test_target(t: TargetIn, id: int | None = None):
         return {"ok": False, "error": f"{type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}"[:600]}
     finally:
         tgt.close()
+
+
+# ---------- Aufbewahrung/Verdichtung ----------
+def _target_or_404(tid):
+    t = store.get_target(tid)
+    if not t:
+        raise HTTPException(404)
+    return t
+
+
+@app.get("/api/targets/{tid}/retention")
+def retention_info(tid: int):
+    return retention.info(_target_or_404(tid))
+
+
+@app.post("/api/targets/{tid}/retention/preview")
+async def retention_preview(tid: int):
+    t = _target_or_404(tid)
+    try:
+        return await run_in_threadpool(retention.preview, t)
+    except retention.RetentionError as e:
+        raise HTTPException(400, str(e))
+    except Exception as e:
+        raise HTTPException(502, diag.redact(f"{type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}")[:400])
+
+
+class RetentionConfirm(BaseModel):
+    fingerprint: str
+
+
+@app.post("/api/targets/{tid}/retention/confirm")
+def retention_confirm(tid: int, b: RetentionConfirm):
+    try:
+        retention.confirm(_target_or_404(tid), b.fingerprint)
+    except retention.RetentionError as e:
+        raise HTTPException(400, str(e))
+    return retention.info(store.get_target(tid))
+
+
+@app.post("/api/targets/{tid}/retention/run")
+def retention_run(tid: int):
+    t = _target_or_404(tid)
+    if not retention.confirmed(t):
+        raise HTTPException(400, "Aufbewahrung ist nicht bestätigt")
+    retention.wake(tid)
+    return {"ok": True}
 
 
 # ---------- Verlauf (Datenbank-Viewer) ----------

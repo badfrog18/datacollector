@@ -58,6 +58,48 @@ class ConnectionPlugin(ABC):
     def info(self) -> dict:
         return {}
 
+    #: für den Verbindungstest: Transport und Standard-Port, falls die Verbindung kein Port-Feld hat
+    transport: str = "tcp"      # tcp | udp
+    default_port: int | None = None
+
+    def endpoint(self) -> dict | None:
+        """Wohin die Verbindung geht, für den Verbindungstest (DNS, Ping, Port).
+
+        Rückgabe {"host", "port", "transport"}, {"serial": "/dev/ttyUSB0"} oder None (kein Netzwerk,
+        z. B. Simulator). Eigene Plugins können das überschreiben."""
+        from urllib.parse import urlsplit
+        p = self.params or {}
+        for key in ("url", "base_url", "endpoint"):
+            raw = str(p.get(key) or "").strip()
+            if raw:
+                u = urlsplit(raw if "://" in raw else "http://" + raw)
+                scheme_port = {"http": 80, "https": 443, "opc.tcp": 4840, "mqtt": 1883, "mqtts": 8883}
+                try:
+                    port = u.port
+                except ValueError:
+                    port = None
+                return {"host": u.hostname or "", "port": port or scheme_port.get(u.scheme, self.default_port),
+                        "transport": self.transport}
+        host = str(p.get("host") or "").strip()
+        if not host:
+            return None
+        port = p.get("port")
+        if "://" in host or (host.count(":") == 1 and host.rsplit(":", 1)[1].isdigit()):
+            # URL oder host:port im IP-Feld (HTTP-Geräte bauen daraus ihre URL)
+            u = urlsplit(host if "://" in host else "//" + host)
+            try:
+                port = u.port or port
+            except ValueError:
+                pass
+            host = u.hostname or host
+        if port in (None, ""):
+            port = next((f.default for f in self.connection_fields if f.key == "port"), None) or self.default_port
+        try:
+            port = int(float(port)) if port not in (None, "") else None
+        except (TypeError, ValueError):
+            port = None
+        return {"host": host, "port": port, "transport": self.transport}
+
     @classmethod
     def describe(cls) -> dict:
         return {

@@ -1,12 +1,13 @@
 """Pro Verbindung ein Worker-Thread: verbinden, zyklisch lesen, Punkte an den InfluxWriter geben."""
 from __future__ import annotations
 
+import collections
 import logging
 import threading
 import time
 from datetime import datetime, timezone
 
-from . import meter, store
+from . import diag, meter, store
 from .targets import targets
 from .plugins import REGISTRY
 
@@ -55,6 +56,7 @@ class Worker:
                       "read_ms": None, "info": {}}
         self.values: dict[int, dict] = {}
         self.last_written: dict[int, tuple] = {}  # vid -> (wert, zeitpunkt) für "nur bei Änderung"
+        self.hist = new_hist()  # Diagnose: Fehlerverlauf, Lesedauern, Neuverbindungen (vom Manager über Neustarts gehalten)
         self.plugin = None
 
     def start(self):
@@ -73,6 +75,11 @@ class Worker:
         except Exception:
             self.state["info"] = {}
         self.state.update(state="verbunden", error=None)
+        h = self.hist
+        if h["lost"]:  # nach einem Fehler wieder verbunden (Neustart nach Bearbeiten zählt nicht)
+            h["reconnects"] += 1
+            h["lost"] = False
+        h["connected_since"] = time.time()
         log.info("[%s] verbunden", self.conn["name"])
 
     def _disconnect(self):
@@ -94,7 +101,8 @@ class Worker:
                     backoff = 2
                 except Exception as e:
                     self._disconnect()
-                    self.state.update(state="fehler", error=f"Verbindung: {e}")
+                    self.state.update(state="fehler", error=diag.redact(f"Verbindung: {e}"))
+                    note_error(self.hist, self.state["error"])
                     log.warning("[%s] Verbindungsfehler: %s (nächster Versuch in %ss)", self.conn["name"], e, backoff)
                     self._stop.wait(backoff)
                     backoff = min(backoff * 2, 60)
@@ -103,7 +111,9 @@ class Worker:
             try:
                 self._cycle()
             except Exception as e:
-                self.state.update(state="fehler", error=f"Lesen: {e}")
+                self.state.update(state="fehler", error=diag.redact(f"Lesen: {e}"))
+                note_error(self.hist, self.state["error"])
+                self.hist.update(connected_since=None, lost=True)
                 log.warning("[%s] Lesefehler, verbinde in %ss neu: %s", self.conn["name"], read_backoff, e)
                 self._disconnect()
                 # Pause, sonst wird das Gerät bei dauerhaftem Lesefehler im Dauerfeuer abgefragt
@@ -113,8 +123,10 @@ class Worker:
             read_backoff = 2
             elapsed = time.monotonic() - t0
             self.state["read_ms"] = round(elapsed * 1000, 1)
+            self.hist["read_ms"].append(self.state["read_ms"])
             self._stop.wait(max(0.0, interval - elapsed))
         self._disconnect()
+        self.hist["connected_since"] = None
         self.state["state"] = "gestoppt"
 
     def _should_write(self, v, val, now) -> bool:
@@ -192,6 +204,23 @@ class Worker:
             raise RuntimeError(f"Alle {len(conn_errs)} Variablen fehlerhaft: {conn_errs[0]}")
         bad = sum(1 for v in variables if (self.values.get(v["id"]) or {}).get("error"))
         self.state.update(state="verbunden", error=f"{bad} von {len(variables)} Variable(n) mit Fehler" if bad else None)
+        if bad:
+            first = next(x["error"] for x in (self.values.get(v["id"]) or {} for v in variables) if x.get("error"))
+            note_error(self.hist, diag.redact(f"{self.state['error']}, z. B.: {first}"), level="warn")
+
+
+def new_hist() -> dict:
+    return {"errors": collections.deque(maxlen=20), "read_ms": collections.deque(maxlen=60),
+            "reconnects": 0, "lost": False, "connected_since": None}
+
+
+def note_error(hist: dict, msg: str, level: str = "error"):
+    """Fehler im Verlauf merken; gleiche Meldung hintereinander nur zählen statt wiederholen."""
+    errs, now = hist["errors"], time.time()
+    if errs and errs[-1]["msg"] == msg:
+        errs[-1].update(last=now, count=errs[-1]["count"] + 1)
+    else:
+        errs.append({"ts": now, "last": now, "count": 1, "msg": msg, "level": level})
 
 
 def write_policy(conn: dict, var: dict) -> tuple[bool, float, float]:
@@ -224,6 +253,7 @@ class Manager:
     def __init__(self):
         self.workers: dict[int, Worker] = {}
         self._last_written: dict[int, dict] = {}
+        self._hist: dict[int, dict] = {}
         self.lock = threading.Lock()
 
     def start_all(self):
@@ -240,6 +270,7 @@ class Manager:
             w = Worker(conn)
             # "Nur bei Änderung" über Neustarts (z. B. Variable bearbeitet) hinweg beibehalten
             w.last_written = self._last_written.setdefault(cid, {})
+            w.hist = self._hist.setdefault(cid, new_hist())
             self.workers[cid] = w
             w.start()
 
@@ -271,6 +302,29 @@ class Manager:
         return out
 
 
+    def diagnostics(self) -> list[dict]:
+        """Je Verbindung: Zustand, Lesedauer (letzte/Ø/max), Neuverbindungen, Fehlerverlauf."""
+        out = []
+        for c in store.list_connections():
+            w = self.workers.get(c["id"])
+            h = w.hist if w else self._hist.get(c["id"]) or new_hist()
+            st = w.state if w else {"state": "gestoppt"}
+            ms = list(h["read_ms"])
+            nvars = [v for v in store.list_variables(c["id"]) if v["enabled"]]
+            vals = w.values if w else {}
+            out.append({
+                "id": c["id"], "name": c["name"], "type": c["type"], "running": w is not None,
+                "state": st.get("state"), "error": st.get("error"), "interval_s": c.get("interval_s"),
+                "cycles": st.get("cycles", 0), "last_read": st.get("last_read"),
+                "read_ms": st.get("read_ms"), "read_ms_avg": round(sum(ms) / len(ms), 1) if ms else None,
+                "read_ms_max": max(ms) if ms else None,
+                "connected_since": h["connected_since"], "reconnects": h["reconnects"],
+                "vars": len(nvars), "vars_err": sum(1 for v in nvars if (vals.get(v["id"]) or {}).get("error")),
+                "errors": [dict(e) for e in list(h["errors"])],
+            })
+        return out
+
+
 manager = Manager()
 
 
@@ -282,19 +336,27 @@ def test_connection(conn: dict, variables: list[dict]) -> dict:
     plugin.connect()
     try:
         info = plugin.info()
-        flat = [{**v["params"], "id": v["id"], "name": v["name"]} for v in variables if v["enabled"]]
-        res = plugin.read(flat) if flat else {}
-        warmup = getattr(plugin, "warmup_s", 0)
-        if flat and warmup:
-            time.sleep(warmup)  # z. B. MQTT: auf erste (retained) Nachrichten warten
-            res = plugin.read(flat)
-        values = {str(k): ({"error": str(v)} if isinstance(v, Exception) else {"value": _apply_scale(v, next(x for x in variables if x["id"] == k)) if not isinstance(v, (dict, list)) else v})
-                  for k, v in res.items()}
-        missing = {str(v["id"]): {"error": "noch kein Wert empfangen"} for v in variables
-                   if v["enabled"] and str(v["id"]) not in values}
-        return {"ok": True, "ms": round((time.monotonic() - t0) * 1000), "info": info, "values": {**values, **missing}}
+        values = read_once(plugin, variables)
+        return {"ok": True, "ms": round((time.monotonic() - t0) * 1000), "info": info, "values": values}
     finally:
         plugin.disconnect()
+
+
+def read_once(plugin, variables: list[dict]) -> dict:
+    """Aktive Variablen einmal lesen (ohne Schreiben). Rückgabe {vid: {"value"} oder {"error"}}."""
+    flat = [{**v["params"], "id": v["id"], "name": v["name"]} for v in variables if v["enabled"]]
+    res = plugin.read(flat) if flat else {}
+    warmup = getattr(plugin, "warmup_s", 0)
+    if flat and warmup:
+        time.sleep(warmup)  # z. B. MQTT: auf erste (retained) Nachrichten warten
+        res = plugin.read(flat)
+    byid = {v["id"]: v for v in variables}
+    values = {str(k): ({"error": str(v)} if isinstance(v, Exception) else
+                       {"value": _apply_scale(v, byid[k]) if not isinstance(v, (dict, list)) else v})
+              for k, v in res.items() if k in byid}
+    missing = {str(v["id"]): {"error": "noch kein Wert empfangen"} for v in variables
+               if v["enabled"] and str(v["id"]) not in values}
+    return {**values, **missing}
 
 
 def browse_connection(conn: dict) -> list[dict]:

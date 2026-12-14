@@ -69,6 +69,9 @@ jobs:
           $h = (Get-FileHash dist\Datencollector.exe -Algorithm SHA256).Hash.ToLower()
           "$h  Datencollector.exe" | Set-Content -Encoding ascii dist\SHA256SUMS.txt
           Get-Content dist\SHA256SUMS.txt
+      - name: Release-Notes (aus .github/release-notes bzw. CHANGELOG.md)
+        shell: pwsh
+        run: python tools/release_notes.py "${{ steps.ver.outputs.version }}" dist/RELEASE_NOTES.md
       - name: Release v<Version> anlegen bzw. EXE aktualisieren
         if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
@@ -81,6 +84,4 @@ jobs:
             dist/SHA256SUMS.txt
           overwrite_files: true
           make_latest: true
-          body: |
-            Windows-Programm: `Datencollector.exe` herunterladen und starten.
-            Docker/Unraid: `ghcr.io/${{ github.repository_owner }}/datacollector:latest`
+          body_path: dist/RELEASE_NOTES.md

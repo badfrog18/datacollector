@@ -24,6 +24,22 @@ Tab **Users → Login with domain account**:
 * **Test login** shows role and groups of a user.
 * Log in with `user`, `COMPANY\user` or `user@company.local`. Domain users appear in the list after their first login (origin *domain*); the role is taken from the groups on every login.
 * Local users keep working (e.g. as a fallback when the domain is not reachable).
+* A **service account** is only needed if normal users may not read the directory, for OpenLDAP – and for the **re-check** (see below).
+
+### Sessions and re-check
+
+Without further measures a user disabled in the domain would keep their session and API tokens. Three settings in the same card prevent that:
+
+| Setting | Default | Effect |
+|---|---|---|
+| **Session at most (h)** | 12 | Domain users must log in again after this time, even while active. 0 = sliding session only. Local users are not affected. |
+| **Re-check every (min)** | 15 | Using the service account, the collector checks every domain user with a session or API token: account gone, disabled, expired (`accountExpires`) or in none of the configured groups any more → sessions end, tokens stop working (user list: *blocked (domain)* with reason). 0 = off. |
+| **Grace period on outage (h)** | 24 | Domain unreachable: nothing is changed, sessions and tokens stay valid for this long after the last successful check, then they are blocked until the domain answers again. |
+
+* If the account comes back, the next check or login re-enables access; tokens do not have to be recreated. A role change from the groups applies immediately. If the password was changed in the domain after the session started (`pwdLastSet`), the sessions end (tokens stay).
+* **Without a service account** no re-check is possible (the collector does not know the user's password); the card says so and only the absolute session time applies. If domain login is switched off, sessions and tokens of domain users stop working.
+* Local users and the emergency admin (`WEBUI_PASSWORD`) are never affected.
+* **Check now** starts the check immediately and shows the state (last check, blocked users). Blocking, releasing, role changes, ended sessions and outage/return of the domain are written to the audit log (user *Domain*), an outage only once per fault. Login also rejects expired domain accounts.
 
 ## Emergency access and forgotten password
 

@@ -24,6 +24,22 @@ Reiter **Benutzer → Anmeldung mit Domänenkonto**:
 * **Anmeldung testen** zeigt Rolle und Gruppen eines Benutzers.
 * Anmeldung mit `benutzer`, `FIRMA\benutzer` oder `benutzer@firma.local`. Domänenbenutzer erscheinen nach der ersten Anmeldung in der Liste (Herkunft *Domäne*); die Rolle kommt bei jeder Anmeldung aus den Gruppen.
 * Lokale Benutzer funktionieren weiter (z. B. als Rückfall, wenn die Domäne nicht erreichbar ist).
+* Ein **Dienstkonto** ist nur nötig, wenn normale Benutzer das Verzeichnis nicht lesen dürfen, bei OpenLDAP – und für die **Neuprüfung** (siehe unten).
+
+### Sitzungen und Neuprüfung
+
+Ohne Zusatzmaßnahmen behielte ein in der Domäne gesperrter Benutzer seine Sitzung und seine API-Tokens. Deshalb gibt es drei Einstellungen in derselben Karte:
+
+| Einstellung | Standard | Wirkung |
+|---|---|---|
+| **Sitzung höchstens (h)** | 12 | Domänenbenutzer müssen sich nach dieser Zeit neu anmelden, auch bei laufender Nutzung. 0 = nur gleitende Sitzung. Lokale Benutzer sind nicht betroffen. |
+| **Neuprüfung alle (min)** | 15 | Der Collector prüft mit dem Dienstkonto jeden Domänenbenutzer mit Sitzung oder API-Token: Konto nicht mehr vorhanden, deaktiviert, abgelaufen (`accountExpires`) oder in keiner eingetragenen Gruppe mehr → Sitzungen enden, Tokens gelten nicht mehr (Benutzerliste: *gesperrt (Domäne)* mit Grund). 0 = aus. |
+| **Kulanzzeit bei Ausfall (h)** | 24 | Domäne nicht erreichbar: nichts wird geändert, Sitzungen und Tokens gelten noch so lange ab der letzten erfolgreichen Prüfung, danach sind sie gesperrt, bis die Domäne wieder antwortet. |
+
+* Kommt das Konto zurück, gibt die nächste Prüfung oder Anmeldung den Zugang wieder frei; Tokens müssen nicht neu angelegt werden. Ändert sich die Rolle aus den Gruppen, gilt sie sofort. Wurde das Passwort in der Domäne nach Sitzungsbeginn geändert (`pwdLastSet`), enden die Sitzungen (Tokens bleiben).
+* **Ohne Dienstkonto** ist keine Neuprüfung möglich (der Collector kennt das Benutzerpasswort nicht); die Karte weist darauf hin, nur die absolute Sitzungsdauer greift. Ist die Domänen-Anmeldung abgeschaltet, gelten Sitzungen und Tokens von Domänenbenutzern nicht mehr.
+* Lokale Benutzer und der Notfall-Admin (`WEBUI_PASSWORD`) sind nie betroffen.
+* **Jetzt prüfen** startet die Prüfung sofort und zeigt den Stand (letzte Prüfung, gesperrte Benutzer). Sperren, Freigeben, Rollenwechsel, beendete Sitzungen sowie Ausfall und Wiederkehr der Domäne stehen im Änderungsprotokoll (Benutzer *Domäne*), ein Ausfall nur einmal je Störung. Die Anmeldung lehnt auch abgelaufene Domänenkonten ab.
 
 ## Notfall-Zugang und Passwort vergessen
 

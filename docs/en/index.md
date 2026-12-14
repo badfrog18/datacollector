@@ -23,7 +23,7 @@ Datencollector reads values from PLCs, inverters, wallboxes, meters and smart-ho
 | [Meters](meters.md) | Electricity, water, gas, heat: consumption per day/month/year, meter replacement, overflow |
 | [Users and login](users.md) | Roles, Active Directory, emergency access |
 | [Grafana dashboards](grafana.md) | Ready-made dashboards for InfluxDB, PostgreSQL, MariaDB, MSSQL |
-| [Notifications](notifications.md) | E-mail, Telegram, Pushover, ntfy … on failures and limit alarms |
+| [Notifications](notifications.md) | E-mail, Telegram, Pushover, ntfy … on failures, limit alarms and anomaly detection |
 | [Connection test and diagnostics](diagnostics.md) | Step test DNS → port → protocol, read durations, write rates, recent errors |
 | [Health check and Prometheus](monitoring.md) | `/health`, `/metrics`, Uptime Kuma, Docker HEALTHCHECK |
 | [Configuration backup](backup.md) | Daily backup, restore, additionally to SMB, S3 or WebDAV |

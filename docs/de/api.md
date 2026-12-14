@@ -10,6 +10,7 @@ Reiter **Benutzer → API-Tokens** (nur Admin):
 * Das Token (`dct_…`, 256 bit) wird **nur einmal** angezeigt; gespeichert wird nur der SHA-256.
 * Ein Token hat höchstens die Rechte seines Benutzers. Gesperrter oder gelöschter Benutzer = Token sofort ungültig. **Betrachter** haben keinen API-Zugriff.
 * Anfrage mit `Authorization: Bearer dct_…`. Gilt auch für die interne API (`/api/…`), für [`/mcp`](mcp.md) und für [`/health?details=1` und `/metrics`](monitoring.md).
+* Tokens von Domänenbenutzern (AD) gelten nicht mehr, sobald das Konto in der Domäne gesperrt oder entfernt wird ([Benutzer](users.md)).
 * Mit Token **gesperrt**: Tokens und Benutzer verwalten, Domänen-Anmeldung, eigenes Passwort, Sicherungen herunterladen/hochladen/wiederherstellen/löschen und Sicherungs-Einstellungen.
 * **Lese-Tokens** dürfen per POST nur Verlauf, Verbrauch, Ansichten, Dashboard-Verlaufslinien, Bericht erzeugen, Verdichtungs-Vorschau und `/mcp`. Tests, Durchsuchen und ETS-Import brauchen ein Schreib-Token.
 * Änderungen per Token stehen mit Token-Namen im Änderungsprotokoll. 20 falsche Tokens sperren die IP für 5 min. Beim Wiederherstellen einer Sicherung bleiben inzwischen widerrufene Tokens ungültig.

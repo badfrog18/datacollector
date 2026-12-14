@@ -4,6 +4,13 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.25.0] – 2026-12-14
+
+Keine inkompatiblen Änderungen (kein BREAKING). Update wie gewohnt; neue Spalten legt der Collector beim Start selbst an. Domänenbenutzer: Dienstkonto eintragen, sonst keine Neuprüfung (siehe Sicherheit).
+
+### Dokumentation
+- Wiki DE/EN und README: Anomalie-Erkennung (Notifications), Sitzungsdauer, Neuprüfung und Kulanzzeit für Domänenbenutzer (Benutzer, Sicherheit, REST-API).
+
 ### Neu
 - **Anomalie-Erkennung** (Reiter „Benachrichtigung“, opt-in je Regel): der Collector lernt je Variable ein Tagesprofil (jeder Tag gleich, Werktag/Wochenende oder je Wochentag) und meldet ungewöhnliche Verläufe über die vorhandenen Kanäle (apprise, E-Mail …). Ohne ML-Bibliotheken: robuste Statistik je Zeitraster (Median und MAD der letzten 7–120 Lerntage, Standard 28), das Profil folgt so den Jahreszeiten.
 - Zwei Arten: **Verlauf** (Mittelwert je 15/30/60 min, z. B. Verbrauch nachts zu hoch) und **Schaltspiele** (Einschaltvorgänge je 60/120/240 min mit Einschaltschwelle, z. B. Wärmepumpe taktet). Optional **Bezugsvariable**: gelernt wird Wert ÷ Bezug (z. B. PV-Leistung ÷ Einstrahlung oder String A ÷ String B), damit trübe Tage keinen Alarm auslösen; Raster mit Bezug unter „Bezug mindestens“ zählen nicht.

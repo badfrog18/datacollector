@@ -10,6 +10,7 @@ Tab **Users → API tokens** (admins only):
 * The token (`dct_…`, 256 bit) is shown **only once**; only its SHA-256 is stored.
 * A token never has more rights than its user. Locked or deleted user = token invalid immediately. **Viewers** have no API access.
 * Send `Authorization: Bearer dct_…`. Also works for the internal API (`/api/…`), for [`/mcp`](mcp.md) and for [`/health?details=1` and `/metrics`](monitoring.md).
+* Tokens of domain (AD) users stop working as soon as the account is blocked or removed in the domain ([Users](users.md)).
 * **Blocked** with a token: managing tokens and users, domain login, own password, downloading/uploading/restoring/deleting backups and backup settings.
 * **Read tokens** may only POST to history, consumption, views, dashboard sparklines, report rendering, downsampling preview and `/mcp`. Tests, browsing and ETS import need a write token.
 * Changes made with a token are recorded in the audit log with the token name. 20 wrong tokens lock the IP for 5 min. Tokens revoked in the meantime stay invalid after restoring a backup.

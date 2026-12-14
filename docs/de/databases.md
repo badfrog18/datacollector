@@ -28,6 +28,11 @@ from(bucket: "Datacollector")
 | Organisation |  |  |
 | Bucket (Pflichtfeld) |  |  |
 | API-Token |  | 🔒 wird nie angezeigt oder exportiert |
+| Aufbewahrung und Verdichtung | `False` | Alte Rohwerte zu Mittelwerten zusammenfassen. Läuft erst nach Vorschau und Bestätigung. |
+| Rohwerte behalten (Tage) | `30` |  |
+| Danach verdichten auf | `1 min` | Mittelwert je Intervall; Zähler: Höchstwert · Auswahl: `1 min`, `5 min`, `15 min`, `1 h` |
+| Stundenmittel ab (Tage, 0 = aus) | `365` |  |
+| Löschen nach (Tage, 0 = nie) | `0` | Löscht alle Werte dieses Ziels, die älter sind |
 <!-- /AUTO -->
 
 ## MSSQL, MariaDB, PostgreSQL
@@ -90,6 +95,11 @@ SELECT zeit, leistung, energie_heute FROM pv ORDER BY zeit DESC LIMIT 10;
 | Tabelle | `messwerte` | Bei „Eine Tabelle“: deren Name. Wird automatisch angelegt, falls nicht vorhanden. |
 | Präfix für Tabellennamen |  | Nur bei „je Measurement“, z. B. dc_ → dc_pv, dc_wallbox |
 | Format | `Zeilen: eine Zeile pro Wert` | Spalten: je Zeitpunkt eine Zeile, jede Variable eine eigene Spalte (neue Variablen = neue Spalte, automatisch). · Auswahl: `Zeilen: eine Zeile pro Wert`, `Spalten: eine Spalte pro Variable` |
+| Aufbewahrung und Verdichtung | `False` | Alte Rohwerte zu Mittelwerten zusammenfassen. Läuft erst nach Vorschau und Bestätigung. |
+| Rohwerte behalten (Tage) | `30` |  |
+| Danach verdichten auf | `1 min` | Mittelwert je Intervall; Zähler: Höchstwert · Auswahl: `1 min`, `5 min`, `15 min`, `1 h` |
+| Stundenmittel ab (Tage, 0 = aus) | `365` |  |
+| Löschen nach (Tage, 0 = nie) | `0` | Löscht alle Werte dieses Ziels, die älter sind |
 <!-- /AUTO -->
 
 ### MariaDB / MySQL
@@ -110,6 +120,11 @@ SELECT zeit, leistung, energie_heute FROM pv ORDER BY zeit DESC LIMIT 10;
 | Tabelle | `messwerte` | Bei „Eine Tabelle“: deren Name. Wird automatisch angelegt, falls nicht vorhanden. |
 | Präfix für Tabellennamen |  | Nur bei „je Measurement“, z. B. dc_ → dc_pv, dc_wallbox |
 | Format | `Zeilen: eine Zeile pro Wert` | Spalten: je Zeitpunkt eine Zeile, jede Variable eine eigene Spalte (neue Variablen = neue Spalte, automatisch). · Auswahl: `Zeilen: eine Zeile pro Wert`, `Spalten: eine Spalte pro Variable` |
+| Aufbewahrung und Verdichtung | `False` | Alte Rohwerte zu Mittelwerten zusammenfassen. Läuft erst nach Vorschau und Bestätigung. |
+| Rohwerte behalten (Tage) | `30` |  |
+| Danach verdichten auf | `1 min` | Mittelwert je Intervall; Zähler: Höchstwert · Auswahl: `1 min`, `5 min`, `15 min`, `1 h` |
+| Stundenmittel ab (Tage, 0 = aus) | `365` |  |
+| Löschen nach (Tage, 0 = nie) | `0` | Löscht alle Werte dieses Ziels, die älter sind |
 <!-- /AUTO -->
 
 ### PostgreSQL
@@ -134,6 +149,11 @@ SELECT zeit, leistung, energie_heute FROM pv ORDER BY zeit DESC LIMIT 10;
 | Tabelle | `messwerte` | Bei „Eine Tabelle“: deren Name. Wird automatisch angelegt, falls nicht vorhanden. |
 | Präfix für Tabellennamen |  | Nur bei „je Measurement“, z. B. dc_ → dc_pv, dc_wallbox |
 | Format | `Zeilen: eine Zeile pro Wert` | Spalten: je Zeitpunkt eine Zeile, jede Variable eine eigene Spalte (neue Variablen = neue Spalte, automatisch). · Auswahl: `Zeilen: eine Zeile pro Wert`, `Spalten: eine Spalte pro Variable` |
+| Aufbewahrung und Verdichtung | `False` | Alte Rohwerte zu Mittelwerten zusammenfassen. Läuft erst nach Vorschau und Bestätigung. |
+| Rohwerte behalten (Tage) | `30` |  |
+| Danach verdichten auf | `1 min` | Mittelwert je Intervall; Zähler: Höchstwert · Auswahl: `1 min`, `5 min`, `15 min`, `1 h` |
+| Stundenmittel ab (Tage, 0 = aus) | `365` |  |
+| Löschen nach (Tage, 0 = nie) | `0` | Löscht alle Werte dieses Ziels, die älter sind |
 <!-- /AUTO -->
 
 ## Grafana

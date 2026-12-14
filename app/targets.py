@@ -100,11 +100,11 @@ class InfluxTarget(Target):
         Field("token", "API-Token", "password"),
     ]
 
-    def _client(self):
+    def _client(self, timeout=10000):
         from influxdb_client import InfluxDBClient
         p = self.params
         return InfluxDBClient(url=p.get("url", "").strip().rstrip("/"), token=(p.get("token") or "").strip(),
-                              org=(p.get("org") or "").strip(), timeout=10000)
+                              org=(p.get("org") or "").strip(), timeout=timeout)
 
     def write(self, records):
         from influxdb_client import Point, WritePrecision
@@ -307,6 +307,8 @@ class SqlTarget(Target):
 
     #: SQL-Ausdruck für das aktuelle Schema (information_schema)
     schema_sql = "current_schema()"
+    #: Spalte tags in GROUP BY (MSSQL kann NVARCHAR(MAX) nicht gruppieren)
+    tags_group_sql = "tags"
 
     def _existing_cols(self, cur, t):
         cur.execute(f"SELECT * FROM {self.q(t)} WHERE 1=0")
@@ -567,6 +569,7 @@ class MssqlTarget(SqlTarget):
               help="Windows: nur wenn der Collector unter Windows läuft. 'Konto des Dienstes' = integrierte Anmeldung ohne Passwort.")]
 
     schema_sql = "SCHEMA_NAME()"
+    tags_group_sql = "CAST(tags AS NVARCHAR(4000))"
 
     def q(self, ident):
         return f"[{ident}]"
@@ -710,6 +713,11 @@ MssqlTarget.fields = [Field(f.key, f.label + (" (bei SQL-Login)" if f.key in ("u
                       for f in MssqlTarget.fields]
 
 TARGET_TYPES: dict[str, type[Target]] = {c.type_id: c for c in (InfluxTarget, MssqlTarget, MariaDbTarget, PostgresTarget)}
+
+# Aufbewahrung/Verdichtung (app/retention.py): gleiche Felder für alle Ziele, standardmäßig aus
+from .retention import FIELDS as _RET_FIELDS  # noqa: E402
+for _cls in TARGET_TYPES.values():
+    _cls.fields = [*_cls.fields, *_RET_FIELDS]
 
 
 # ============================================================ Worker/Manager

@@ -640,11 +640,12 @@ function renderTarget() {
       <button class="danger" id="tDel">Löschen</button></div>
     <form id="tForm" class="grid" autocomplete="off">${targetFormHtml(t)}
       <div class="full row"><button class="primary">Speichern</button><button type="button" id="tTest">Verbindung testen</button></div></form>
-    <pre class="result" id="tResult"></pre><pre class="result" id="targetStatus"></pre></div>`;
+    <pre class="result" id="tResult"></pre><pre class="result" id="targetStatus"></pre></div>
+    <div class="card" id="tRet"></div>`;
   const form = $("#tForm");
   form.onsubmit = async e => {
     e.preventDefault();
-    try { await api(`/api/targets/${t.id}`, {method: "PUT", body: readTarget(form, t.type)}); await loadTargets(); $("#tResult").textContent = "Gespeichert."; }
+    try { await api(`/api/targets/${t.id}`, {method: "PUT", body: readTarget(form, t.type)}); await loadTargets(); $("#tResult").textContent = "Gespeichert."; renderRetention(t.id); }
     catch (err) { $("#tResult").textContent = "Fehler: " + err.message; }
   };
   $("#tTest").onclick = () => testTarget(form, t.type, t.id, $("#tResult"));
@@ -653,6 +654,65 @@ function renderTarget() {
     await api(`/api/targets/${t.id}`, {method: "DELETE"}); TSEL = null; $("#targetDetail").innerHTML = ""; await loadTargets(); await loadAll();
   };
   renderTargetList();
+  renderRetention(t.id);
+}
+
+// Aufbewahrung/Verdichtung: Status, Vorschau, Bestätigung (läuft erst nach Bestätigung)
+const fmtTs = x => x ? new Date(x * 1000).toLocaleString(DCI18N.locale()) : "–";
+async function renderRetention(id) {
+  const box = $("#tRet");
+  if (!box || TSEL !== id) return;
+  let r;
+  try { r = await api(`/api/targets/${id}/retention`); } catch (e) { box.innerHTML = ""; return; }
+  if (TSEL !== id) return;
+  const line = (txt, cls = "") => `<div class="${cls}">${esc(txt)}</div>`;
+  let h = `<h3>Aufbewahrung und Verdichtung</h3>`;
+  const c = r.cfg;
+  if (r.invalid) h += line(`Einstellung ungültig: ${r.invalid}`, "error");
+  else if (!c.enabled) h += line("Aus – alle Werte bleiben unbegrenzt erhalten.", "muted");
+  else {
+    h += line(`Rohwerte ${c.raw_days} Tage, danach Mittelwerte je ${c.step}`);
+    if (c.hour_days && c.interval < 3600) h += line(`Ab ${c.hour_days} Tagen Stundenmittel`);
+    h += line(c.delete_days ? `Löschen nach ${c.delete_days} Tagen` : "Nichts wird endgültig gelöscht");
+    if (r.changed) h += line("Einstellung geändert – bitte Vorschau ansehen und neu bestätigen. Bis dahin ruht die Verdichtung.", "error");
+    else if (!r.confirmed) h += line("Wartet auf Bestätigung – es wird noch nichts verdichtet oder gelöscht.", "error");
+    else {
+      h += line(r.running ? "Läuft gerade …" : `Letzter Lauf: ${fmtTs(r.last_run)}`);
+      if (r.error) h += line(`Fehler: ${r.error}`, "error");
+      if (r.backlog) h += line("Rest folgt beim nächsten Lauf.", "muted");
+      if (r.total) h += line(`Bisher ${r.total.before} Werte zu ${r.total.after} verdichtet, ${r.total.purged} gelöscht`, "muted");
+    }
+    if (r.journal) h += line("Ein abgebrochener Lauf wird beim nächsten Lauf nachgeschrieben.", "error");
+    h += `<div class="row"><button type="button" id="retPrev">Vorschau</button>` +
+      (r.confirmed ? `<button type="button" id="retRun">Jetzt ausführen</button>` : "") + `</div><div id="retOut"></div>`;
+  }
+  box.innerHTML = h;
+  const out = $("#retOut");
+  if ($("#retRun")) $("#retRun").onclick = async () => {
+    try { await api(`/api/targets/${id}/retention/run`, {method: "POST"}); out.innerHTML = line("Gestartet. Der Status aktualisiert sich beim nächsten Öffnen.", "muted"); }
+    catch (e) { out.innerHTML = line("Fehler: " + e.message, "error"); }
+  };
+  if ($("#retPrev")) $("#retPrev").onclick = async e => {
+    e.target.disabled = true; out.innerHTML = line("Zähle Werte …", "muted");
+    let p;
+    try { p = await api(`/api/targets/${id}/retention/preview`, {method: "POST"}); }
+    catch (err) { out.innerHTML = line("Fehler: " + err.message, "error"); e.target.disabled = false; return; }
+    e.target.disabled = false;
+    let o = "";
+    for (const u of p.units) {
+      o += `<div><b translate="no">${esc(u.unit)}</b></div>` + line(`Ältester Wert: ${fmtTs(u.oldest)}`);
+      for (const i of u.items) o += line(`${i.what}: ${i.values} Werte älter als ${fmtTs(i.before)}`);
+    }
+    if (!p.units.length) o += line("Keine Tabellen mit Werten gefunden.", "muted");
+    o += line("Verdichten und Löschen lässt sich nicht rückgängig machen. Vorher die Datenbank sichern.", "error");
+    if (!r.confirmed) o += `<div class="row"><button type="button" class="danger" id="retOk">Bestätigen und aktivieren</button></div>`;
+    out.innerHTML = o;
+    if ($("#retOk")) $("#retOk").onclick = async () => {
+      if (!confirm(DCI18N.t("Alte Werte werden ab jetzt regelmäßig verdichtet bzw. gelöscht. Fortfahren?"))) return;
+      try { await api(`/api/targets/${id}/retention/confirm`, {method: "POST", body: {fingerprint: p.fingerprint}}); renderRetention(id); }
+      catch (err) { out.innerHTML = line("Fehler: " + err.message, "error"); }
+    };
+  };
 }
 
 $("#newTarget").onclick = () => {

@@ -28,6 +28,11 @@ from(bucket: "Datacollector")
 | Organisation |  |  |
 | Bucket (required) |  |  |
 | API-Token |  | 🔒 never shown or exported |
+| Retention and downsampling | `False` | Combine old raw values into averages. Runs only after preview and confirmation. |
+| Keep raw values (days) | `30` |  |
+| Then downsample to | `1 min` | Average per interval; meters: maximum · Options: `1 min`, `5 min`, `15 min`, `1 h` |
+| Hourly averages from (days, 0 = off) | `365` |  |
+| Delete after (days, 0 = never) | `0` | Deletes all values of this target that are older |
 <!-- /AUTO -->
 
 ## MSSQL, MariaDB, PostgreSQL
@@ -92,6 +97,11 @@ SELECT zeit, leistung, energie_heute FROM pv ORDER BY zeit DESC LIMIT 10;
 | Table | `messwerte` | With “One table for all values”: its name. Created automatically if it does not exist. |
 | Prefix for table names |  | Only with “Own table per measurement”, e.g. dc_ → dc_pv, dc_wallbox |
 | Format | `Rows: one row per value` | Columns: one row per point in time, each variable its own column (new variables = new column, automatically). · Options: `Rows: one row per value`, `Columns: one column per variable` |
+| Retention and downsampling | `False` | Combine old raw values into averages. Runs only after preview and confirmation. |
+| Keep raw values (days) | `30` |  |
+| Then downsample to | `1 min` | Average per interval; meters: maximum · Options: `1 min`, `5 min`, `15 min`, `1 h` |
+| Hourly averages from (days, 0 = off) | `365` |  |
+| Delete after (days, 0 = never) | `0` | Deletes all values of this target that are older |
 <!-- /AUTO -->
 
 ### MariaDB / MySQL
@@ -112,6 +122,11 @@ SELECT zeit, leistung, energie_heute FROM pv ORDER BY zeit DESC LIMIT 10;
 | Table | `messwerte` | With “One table for all values”: its name. Created automatically if it does not exist. |
 | Prefix for table names |  | Only with “Own table per measurement”, e.g. dc_ → dc_pv, dc_wallbox |
 | Format | `Rows: one row per value` | Columns: one row per point in time, each variable its own column (new variables = new column, automatically). · Options: `Rows: one row per value`, `Columns: one column per variable` |
+| Retention and downsampling | `False` | Combine old raw values into averages. Runs only after preview and confirmation. |
+| Keep raw values (days) | `30` |  |
+| Then downsample to | `1 min` | Average per interval; meters: maximum · Options: `1 min`, `5 min`, `15 min`, `1 h` |
+| Hourly averages from (days, 0 = off) | `365` |  |
+| Delete after (days, 0 = never) | `0` | Deletes all values of this target that are older |
 <!-- /AUTO -->
 
 ### PostgreSQL
@@ -136,6 +151,11 @@ SELECT zeit, leistung, energie_heute FROM pv ORDER BY zeit DESC LIMIT 10;
 | Table | `messwerte` | With “One table for all values”: its name. Created automatically if it does not exist. |
 | Prefix for table names |  | Only with “Own table per measurement”, e.g. dc_ → dc_pv, dc_wallbox |
 | Format | `Rows: one row per value` | Columns: one row per point in time, each variable its own column (new variables = new column, automatically). · Options: `Rows: one row per value`, `Columns: one column per variable` |
+| Retention and downsampling | `False` | Combine old raw values into averages. Runs only after preview and confirmation. |
+| Keep raw values (days) | `30` |  |
+| Then downsample to | `1 min` | Average per interval; meters: maximum · Options: `1 min`, `5 min`, `15 min`, `1 h` |
+| Hourly averages from (days, 0 = off) | `365` |  |
+| Delete after (days, 0 = never) | `0` | Deletes all values of this target that are older |
 <!-- /AUTO -->
 
 ## Grafana

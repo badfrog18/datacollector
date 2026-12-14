@@ -4,6 +4,13 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+### Neu
+- **Zusätzliches Sicherungsziel** (Reiter „Sicherung“, nur Admin): kopiert die Konfig-Sicherungen nach jeder Sicherung zusätzlich auf eine **SMB-Freigabe** (Windows, NAS; optional SMB-3-Verschlüsselung erzwingen), einen **S3-kompatiblen Speicher** (AWS, MinIO, Backblaze B2, Wasabi …) oder **WebDAV** (Nextcloud, ownCloud, NAS). Abgleich statt Einzelkopie: was am Ziel fehlt, wird nachgeholt (auch nach dem Start und nach Ausfällen); hochgeladene Sicherungen werden nicht übertragen. Am Ziel bleiben die letzten N automatischen Sicherungen (Standard 30), manuelle bleiben, bis man sie dort löscht.
+- Optionale **Verschlüsselung** vor dem Hochladen als AES-256-Zip (`*.db.zip`, mit 7-Zip zu öffnen), standardmäßig an. Passphrase mindestens 12 Zeichen, aus der Oberfläche oder der Umgebungsvariable `BACKUP_PASSPHRASE` (hat Vorrang); sie wird nie protokolliert und nie an die Oberfläche zurückgegeben. Verschlüsselte Sicherungen lassen sich über „Sicherung hochladen“ wieder einspielen (Passphrase wird abgefragt, leer = gespeicherte).
+- Knöpfe „Ziel testen“ (Ordner anlegen, Testdatei schreiben, auflisten, löschen, mit den Werten aus dem Formular) und „Jetzt übertragen“. Zeitüberschreitung 10 s Verbindungsaufbau / 30 s je Anfrage, Wiederholung nach 1, 5 und 15 min, dann stündlich. Fehler erscheinen in der Überwachung und werden über die Benachrichtigungskanäle gemeldet; Passwörter, Schlüssel und Passphrase werden aus Fehlermeldungen entfernt. Gespeicherte Passwörter bleiben maskiert und werden bei geänderter Adresse nicht wiederverwendet.
+- API: `GET/PUT /api/backups/remote`, `POST /api/backups/remote/test`, `POST /api/backups/remote/sync`; `POST /api/backups/upload` nimmt auch `.db.zip` an (Passphrase optional im Header `X-Backup-Passphrase`). Nur Admin. Tests in tests/test_remote_backup.py (WebDAV-Test mit wsgidav, falls installiert).
+- Neue Abhängigkeiten: `smbprotocol` (MIT) und `minio` (Apache-2.0), siehe THIRD_PARTY.md. WebDAV nutzt das vorhandene `requests`.
+
 ### Geändert
 - CI: Die Beschreibung des GitHub-Releases kommt jetzt aus `.github/release-notes/v<Version>.md` (falls vorhanden) bzw. aus dem Abschnitt der Version in `CHANGELOG.md` (`tools/release_notes.py`). Bisher setzte jeder Push auf main sie auf den reinen Download-Hinweis zurück. Notes für 0.23.0 nachgetragen.
 

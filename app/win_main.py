@@ -437,7 +437,7 @@ def main():
             ok_gui = False
         drivers = {}
         for mod in ("pymssql", "pymysql", "psycopg", "s7commplus", "s7", "pymodbus", "paho.mqtt.client", "influxdb_client", "asyncua.sync",
-                    "win32serviceutil", "servicemanager", "apprise", "requests", "requests.auth", "pysnmp.hlapi.v3arch.asyncio", "serial", "serial.urlhandler.protocol_socket", "ldap3", "xknx", "xknx.io", "xknx.dpt", "pyzipper", "defusedxml.ElementTree"):
+                    "win32serviceutil", "servicemanager", "apprise", "requests", "requests.auth", "pysnmp.hlapi.v3arch.asyncio", "serial", "serial.urlhandler.protocol_socket", "ldap3", "xknx", "xknx.io", "xknx.dpt", "pyzipper", "defusedxml.ElementTree", "smbclient", "spnego", "minio"):
             try:
                 __import__(mod)
                 drivers[mod] = "ok"

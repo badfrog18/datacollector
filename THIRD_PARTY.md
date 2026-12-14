@@ -23,6 +23,8 @@ installieren sie unverändert aus PyPI.
 | pyzipper, pycryptodomex | ETS-Import: passwortgeschützte Projekte (AES-Zip) | MIT, BSD/Public Domain |
 | defusedxml | ETS-Import: sicheres Lesen von XML | PSF-2.0 |
 | apprise | Benachrichtigungen | BSD-2-Clause |
+| smbprotocol, pyspnego, cryptography | Zusätzliches Sicherungsziel: SMB-Freigabe | MIT, MIT, Apache-2.0 **oder** BSD-3-Clause |
+| minio, urllib3, certifi, argon2-cffi, pycryptodome | Zusätzliches Sicherungsziel: S3-kompatibler Speicher | Apache-2.0, MIT, MPL-2.0, MIT, BSD/Public Domain |
 | uPlot (in `app/static/`) | Verlaufsdiagramme | MIT (siehe `uPlot.LICENSE`) |
 | pywebview, pystray, Pillow, pywin32 | nur Windows-Programm | BSD-3-Clause, LGPL-3.0, MIT-CMU, PSF |
 | PyInstaller | nur zum Bauen der EXE | GPL-2.0 mit Ausnahme für erzeugte Programme |

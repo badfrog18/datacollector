@@ -22,7 +22,7 @@ $$(".tab").forEach(b => b.onclick = () => {
   if (b.dataset.view === "notify") loadNotify();
   if (b.dataset.view === "history" && window.loadHistory) loadHistory();
   if (b.dataset.view === "users" && window.loadUsers) loadUsers();
-  if (b.dataset.view === "backup") loadBackups();
+  if (b.dataset.view === "backup") { loadBackups(); loadRemoteBackup(); }
   if (b.dataset.view === "diag" && window.loadDiag) loadDiag();
 });
 
@@ -810,12 +810,67 @@ $("#bkUpload").onchange = async e => {
   const file = e.target.files[0];
   e.target.value = "";
   if (!file) return;
+  const headers = {"X-DC": "1", "Content-Type": "application/octet-stream"};
+  if (/\.zip$/i.test(file.name)) {
+    const pw = prompt(DCI18N.t("Passphrase der verschlüsselten Sicherung (leer = gespeicherte Passphrase verwenden):"), "");
+    if (pw === null) return;
+    if (pw) headers["X-Backup-Passphrase"] = pw;
+  }
   bkMsg("Lade hoch …");
-  const r = await fetch("/api/backups/upload", {method: "POST", body: file, headers: {"X-DC": "1", "Content-Type": "application/octet-stream"}})
+  const r = await fetch("/api/backups/upload", {method: "POST", body: file, headers})
     .then(x => x.ok ? {ok: true} : x.json().then(j => ({ok: false, error: j.detail || x.statusText})).catch(() => ({ok: false, error: x.statusText})))
     .catch(err => ({ok: false, error: err.message}));
   bkMsg(r.ok ? "Sicherung hochgeladen. Zum Einspielen in der Liste „Wiederherstellen“ wählen." : "Fehler: " + r.error);
   loadBackups();
+};
+
+// ---------- Zusätzliches Sicherungsziel ----------
+let RB = null;
+const rbMsg = s => { $("#rbResult").textContent = DCI18N.t(s); };
+function rbRenderFields() {
+  const f = $("#rbForm"), typ = f.elements._type.value, c = RB.cfg;
+  const params = c.type === typ ? c.params : {};
+  $("#rbFields").innerHTML = RB.types[typ].fields.map(x => fieldHtml(x, params[x.key])).join("");
+}
+async function loadRemoteBackup() {
+  try { RB = await api("/api/backups/remote"); } catch (e) { rbMsg(e.message); return; }
+  const f = $("#rbForm"), c = RB.cfg, st = RB.state;
+  f.elements._type.innerHTML = Object.entries(RB.types).map(([k, t]) => `<option value="${k}"${k === c.type ? " selected" : ""}>${esc(t.label)}</option>`).join("");
+  f.elements._enabled.checked = c.enabled; f.elements._keep.value = c.keep; f.elements._encrypt.checked = c.encrypt;
+  f.elements._passphrase.value = c.passphrase;
+  f.elements._passphrase.disabled = c.passphrase_env;
+  if (c.passphrase_env) $("#rbPassHelp").textContent = DCI18N.t("Wird aus der Umgebungsvariable BACKUP_PASSPHRASE gelesen.");
+  rbRenderFields();
+  const parts = [];
+  if (st.last_ok) parts.push(DCI18N.t("Zuletzt übertragen:") + " " + new Date(st.last_ok * 1000).toLocaleString(DCI18N.locale()) +
+    (st.remote_count != null ? ` · ${st.remote_count} ` + DCI18N.t("Sicherungen am Ziel") : ""));
+  if (st.last_error) parts.push(DCI18N.t("Fehler:") + " " + st.last_error);
+  $("#rbState").textContent = parts.join(" — ");
+}
+function rbBody() {
+  const f = $("#rbForm"), typ = f.elements._type.value;
+  return {enabled: f.elements._enabled.checked, type: typ, keep: parseInt(f.elements._keep.value, 10) || 30,
+    encrypt: f.elements._encrypt.checked, passphrase: f.elements._passphrase.value, params: readFields(f, RB.types[typ].fields)};
+}
+$("#rbType").onchange = rbRenderFields;
+$("#rbForm").onsubmit = async e => {
+  e.preventDefault();
+  try { await api("/api/backups/remote", {method: "PUT", body: rbBody()}); rbMsg("Gespeichert."); }
+  catch (err) { rbMsg("Fehler: " + err.message); return; }
+  loadRemoteBackup();
+};
+$("#rbTest").onclick = async () => {
+  rbMsg("Teste …");
+  const r = await api("/api/backups/remote/test", {method: "POST", body: rbBody()}).catch(err => ({ok: false, result: err.message}));
+  $("#rbResult").textContent = (r.ok ? "✓ " : "✗ ") + DCI18N.t(r.result);
+};
+$("#rbSync").onclick = async () => {
+  rbMsg("Übertrage …");
+  try {
+    const r = await api("/api/backups/remote/sync", {method: "POST"});
+    rbMsg(`Übertragen: ${r.sent}, am Ziel gelöscht: ${r.deleted}, am Ziel vorhanden: ${r.remote_count}`);
+  } catch (e) { rbMsg("Fehler: " + e.message); }
+  loadRemoteBackup();
 };
 
 // ---------- Angemeldeter Benutzer ----------

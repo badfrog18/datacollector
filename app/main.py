@@ -26,6 +26,7 @@ from .targets import TARGET_TYPES, targets
 from . import notify
 from . import alarms as alarms_mod
 from . import backup
+from . import remote_backup
 from . import i18n
 from . import meter as meter_mod
 from . import targets as targets_mod
@@ -53,9 +54,11 @@ async def lifespan(app):
     auth.announce_setup()
     updates.start(VERSION)
     backup.start(VERSION)
+    remote_backup.start()
     log.info("Datencollector %s gestartet", VERSION)
     yield
     backup.stop()
+    remote_backup.stop()
     manager.stop_all()
     targets.stop_all()
 
@@ -79,6 +82,8 @@ def _monitor_states():
                               "Ist der Puffer voll, werden die ältesten Werte verworfen.")
     err = backup.last_error()
     out["backup"] = ("Automatische Konfig-Sicherung", bool(err), err)
+    rerr = remote_backup.last_error()
+    out["backup_remote"] = ("Zusätzliches Sicherungsziel", bool(rerr), rerr)
     return out
 
 
@@ -115,7 +120,8 @@ ADMIN_ONLY = [("*", r"/api/users.*"), ("*", r"/api/auth/.*"), ("GET", r"/api/aud
 # Aufrufe, die nur lesen, obwohl sie POST sind (nicht ins Änderungsprotokoll)
 READ_POSTS = [r"/api/history", r"/api/history/consumption", r"/api/views/\d+/history", r"/api/connections/\d+/test", r"/api/connections/\d+/browse",
               r"/api/targets/test", r"/api/notify/test", r"/api/auth/ldap/test", r"/api/login", r"/api/logout",
-              r"/api/connections/\d+/ets-import", r"/api/connections/\d+/diagnose", r"/api/connections/diagnose"]
+              r"/api/connections/\d+/ets-import", r"/api/connections/\d+/diagnose", r"/api/connections/diagnose",
+              r"/api/backups/remote/test"]
 
 
 def _match(rules, method, path):
@@ -177,6 +183,8 @@ AUDIT_TEXT = [
     (r"/api/backups", "Sicherung erstellt"), (r"/api/backups/[^/]+", "Sicherung gelöscht"),
     (r"/api/backups/settings", "Sicherungs-Einstellungen geändert"), (r"/api/backups/upload", "Sicherung hochgeladen"),
     (r"/api/backups/[^/]+/restore", "Konfiguration aus Sicherung wiederhergestellt"),
+    (r"/api/backups/remote", "Zusätzliches Sicherungsziel geändert"),
+    (r"/api/backups/remote/sync", "Sicherungen zum zusätzlichen Ziel übertragen"),
 ]
 
 
@@ -1593,10 +1601,57 @@ async def backups_upload(request: Request):
         data += chunk
         if len(data) > backup.MAX_UPLOAD:
             raise HTTPException(413, "Datei zu groß")
+    data = bytes(data)
     try:
-        return await run_in_threadpool(backup.save_upload, bytes(data))
+        if data[:4] == b"PK\x03\x04":      # verschlüsselte Sicherung vom zusätzlichen Ziel (.db.zip)
+            pw = request.headers.get("X-Backup-Passphrase") or remote_backup.passphrase()
+            data = await run_in_threadpool(remote_backup.decrypt, data, pw, backup.MAX_UPLOAD)
+        return await run_in_threadpool(backup.save_upload, data)
+    except remote_backup.RemoteError as e:
+        raise HTTPException(400, str(e))
     except Exception as e:
         _backup_err(e)
+
+
+# ---------- Zusätzliches Sicherungsziel (SMB, S3, WebDAV) ----------
+class RemoteBackupIn(BaseModel):
+    enabled: bool = False
+    type: str
+    params: dict = {}
+    keep: int = PField(30, ge=1, le=365)
+    encrypt: bool = True
+    passphrase: str = PField("", max_length=500)
+
+
+@app.get("/api/backups/remote")
+def backups_remote_get():
+    return {"types": {k: {"label": v["label"], "fields": [f.to_dict() for f in v["fields"]]}
+                      for k, v in remote_backup.TYPES.items()},
+            "cfg": remote_backup.masked_cfg(), "state": remote_backup.state(), "min_passphrase": remote_backup.MIN_PASS}
+
+
+@app.put("/api/backups/remote")
+def backups_remote_save(b: RemoteBackupIn):
+    try:
+        return remote_backup.save(b.model_dump())
+    except (remote_backup.RemoteError, secretutil.SecretReuseError) as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/backups/remote/test")
+def backups_remote_test(b: RemoteBackupIn):
+    try:
+        return remote_backup.test(b.model_dump())
+    except (remote_backup.RemoteError, secretutil.SecretReuseError) as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/backups/remote/sync")
+def backups_remote_sync():
+    try:
+        return remote_backup.sync()
+    except remote_backup.RemoteError as e:
+        raise HTTPException(400, str(e))
 
 
 @app.get("/api/backups/{name}")

@@ -36,6 +36,7 @@ _thread: threading.Thread | None = None
 _stop = threading.Event()
 _version = "0"
 _last_error = ""
+listeners: list = []              # f(name, kind) nach jeder erfolgreichen Sicherung (z. B. zusätzliches Ziel)
 
 
 class BackupError(ValueError):
@@ -167,6 +168,11 @@ def _create_locked(kind: str) -> dict:
     log.info("Konfiguration gesichert: %s", name)
     if kind == "auto":
         prune()
+    for f in listeners:
+        try:
+            f(name, kind)
+        except Exception as e:
+            log.warning("Nach der Sicherung: %s", e)
     return {"name": name}
 
 

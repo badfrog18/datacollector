@@ -18,6 +18,8 @@ The app is distributed as an APK, not through a store:
 2. In the app tap **Scan QR code**, or enter address and token (`dct_…`) by hand.
 3. The app tests the connection and stores the token **AES-GCM-encrypted** with a key in the Android Keystore (excluded from Android backup). An existing pairing is only replaced after confirmation. For `http://` with a non-private address the app warns.
 
+**Note:** the token and QR code are shown only once. They disappear with "Done, hide", on tab change, or after first use (app paired); create a new token if needed.
+
 The token has the rights of its user; "read only" is enough, preferably a viewer's (unless you need alarms). Without HTTPS pair only inside the LAN or over a VPN. A pairing link (`datacollector://pair…`) always asks with the target address. **Viewer tokens** show the dashboards and views released for viewers, **admin/editor** tokens additionally allow alarm notifications. When unpairing, please also revoke the token in the web UI. A token that became invalid (revoked, expired, user blocked) shows "Pairing no longer valid".
 
 ## Dashboard, views, web UI

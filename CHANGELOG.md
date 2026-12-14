@@ -4,6 +4,13 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.26.1] – 2026-12-14
+
+Keine inkompatiblen Änderungen (kein BREAKING). Nur Weboberfläche (CSS/JS), keine Sicherheitsbefunde.
+
+### Dokumentation
+- Wiki DE/EN, Seite Android-App: Hinweis, dass Token und QR-Code nur einmalig angezeigt werden.
+
 ### Behoben
 - **Weboberfläche auf dem Handy und in der Android-App:** unter 760 px Breite einspaltig (Liste über den Details, Verlauf-Zeitbereich unter der Variablenliste), Reiter waagrecht wischbar, Tabellen scrollen innerhalb ihrer Karte, Formulare und Dialoge in voller Breite. Bisher wurde die Detailspalte rechts aus dem Bild geschoben.
 - **API-Token und Kopplungs-QR-Code bleiben nicht mehr stehen:** neuer Knopf „Fertig, ausblenden“; automatisch ausgeblendet beim Reiterwechsel und sobald das Token zum ersten Mal benutzt wurde (z. B. App gekoppelt). Der QR-Code wird nicht mehr am Rand abgeschnitten, auf schmalen Bildschirmen steht er unter dem Adressfeld.

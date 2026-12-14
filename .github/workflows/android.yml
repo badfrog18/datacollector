@@ -116,6 +116,9 @@ jobs:
           SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           SM="$SDK/cmdline-tools/latest/bin/sdkmanager"
           IMG="system-images;android-34;default;x86_64"
+          # avdmanager und emulator suchen die AVD sonst ggf. in unterschiedlichen Ordnern
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           yes | "$SM" --install emulator platform-tools "$IMG" > "$RUNNER_TEMP/sdk.log" || { tail -30 "$RUNNER_TEMP/sdk.log"; exit 1; }
           ls "$SDK/system-images/android-34/default/x86_64" | head
           echo no | "$SDK/cmdline-tools/latest/bin/avdmanager" create avd -n ci -k "$IMG" --force

@@ -13,7 +13,7 @@
     $("#userList").innerHTML = DATA.users.map(u => `<tr>
       <td><b>${esc(u.username)}</b></td><td>${esc(u.display)}</td><td>${ROLE[u.role]}</td><td>${SRC[u.source] || u.source}</td>
       <td>${u.role === "betrachter" ? esc([shared ? `${shared} freigegebene` : "", ...u.views.map(id => vn[id]).filter(Boolean)].filter(Boolean).join(", ") || "keine") : "alle"}</td>
-      <td>${fmtTs(u.last_login)}</td><td>${u.enabled ? "✓" : "<span class='verr'>gesperrt</span>"}</td>
+      <td>${fmtTs(u.last_login)}</td><td>${!u.enabled ? "<span class='verr'>gesperrt</span>" : u.ad_block ? `<span class="verr">gesperrt (Domäne)</span> <span class="muted">${esc(u.ad_block)}</span>` : "✓"}</td>
       <td class="row"><button data-edit="${u.id}">Bearbeiten</button><button class="danger" data-del="${u.id}">Löschen</button></td></tr>`).join("")
       || `<tr><td colspan="8" class="muted">Noch kein Benutzer. Der erste Benutzer muss ein Admin sein – danach ist die Anmeldung aktiv.</td></tr>`;
     $$("#userList [data-edit]").forEach(b => b.onclick = () => editUser(DATA.users.find(u => u.id === +b.dataset.edit)));
@@ -105,16 +105,39 @@
       if (!el) continue;
       if (el.type === "checkbox") el.checked = !!v; else el.value = v ?? "";
     }
+    showRecheck(d.recheck_state);
+  }
+  function showRecheck(st) {
+    const el = $("#ldapRecheckInfo");
+    $("#ldapRecheckBtn").hidden = !st || !st.active;
+    if (!st || !st.enabled) { el.textContent = ""; return; }
+    let t;
+    if (st.no_service_account) t = "Ohne Dienstkonto keine regelmäßige Neuprüfung: Sitzungen enden nur nach der Höchstdauer, API-Tokens von Domänenbenutzern bleiben gültig.";
+    else if (!st.active) t = "Neuprüfung ist aus.";
+    else if (!st.last_run) t = "Neuprüfung: noch nicht gelaufen.";
+    else if (st.ok === false) t = `Neuprüfung fehlgeschlagen (${fmtTs(st.last_run)}): ${st.error}`;
+    else t = `Letzte Neuprüfung ${fmtTs(st.last_run)}: ${st.checked} Benutzer geprüft.`;
+    el.innerHTML = `<span>${esc(t)}</span>` + (st.blocked_users && st.blocked_users.length
+      ? ` <span class="verr">${esc("Von der Domäne gesperrt: " + st.blocked_users.join(", "))}</span>` : "");
   }
   function readLdap() {
     const f = LF(), out = {};
-    for (const el of f.elements) if (el.name) out[el.name] = el.type === "checkbox" ? el.checked : el.value;
+    for (const el of f.elements) {
+      if (!el.name) continue;
+      if (el.type === "number") { if (el.value !== "") out[el.name] = +el.value; }
+      else out[el.name] = el.type === "checkbox" ? el.checked : el.value;
+    }
     return out;
   }
   LF().onsubmit = async e => {
     e.preventDefault();
     try { await api("/api/auth/ldap", {method: "PUT", body: readLdap()}); $("#ldapResult").textContent = "Gespeichert ✓"; }
     catch (err) { $("#ldapResult").textContent = "Fehler: " + err.message; }
+  };
+  $("#ldapRecheckBtn").onclick = async () => {
+    $("#ldapRecheckInfo").textContent = "Prüfe …";
+    try { showRecheck(await api("/api/auth/ldap/recheck", {method: "POST"})); loadUsers(); }
+    catch (err) { $("#ldapRecheckInfo").textContent = "Fehler: " + err.message; }
   };
   $("#ldapTestBtn").onclick = async () => {
     $("#ldapResult").textContent = "Prüfe …";

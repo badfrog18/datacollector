@@ -1,7 +1,8 @@
 """API-Tokens für Skripte, n8n, Home Assistant & Co. (Ersatz bzw. Ergänzung zu Basic-Auth).
 
 - Ein Token gehört zu einem Benutzer und hat höchstens dessen Rechte (Rolle wird bei jeder Anfrage
-  neu gelesen; gesperrte oder gelöschte Benutzer machen ihre Tokens sofort ungültig).
+  neu gelesen; gesperrte oder gelöschte Benutzer machen ihre Tokens sofort ungültig). Tokens von
+  Domänenbenutzern gelten nur, solange die Neuprüfung gegen die Domäne (app/adcheck.py) sie zulässt.
 - Umfang "read" = nur lesende Aufrufe (GET und lesende POSTs), "write" = alles, was die Rolle darf.
 - Gespeichert wird nur der SHA-256 (Token hat 256 bit Zufall, daher kein langsamer Hash nötig);
   der Klartext wird nur beim Anlegen einmal zurückgegeben.
@@ -110,7 +111,7 @@ def check(token: str, ip: str = "") -> tuple[dict, dict] | None:
             d.commit()
     from . import auth
     u = auth.get_user(r["user_id"])
-    if not u or not u["enabled"]:
+    if not u or not u["enabled"] or auth.ad_denied(u):
         return None
     info = _row(r)
     return u, info

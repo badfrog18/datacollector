@@ -672,6 +672,13 @@ def _sql_guard(request: Request, conn_type: str):
         raise HTTPException(403, "SQL-Abfragen als Quelle darf nur ein Admin anlegen oder ändern")
 
 
+def _check_var(conn_type: str, params: dict):
+    """Plugin-eigene Prüfung der Variablen-Parameter (z. B. Formel-Syntax)."""
+    cls = REGISTRY.get(conn_type)
+    if cls:
+        cls.validate_variable(params or {})
+
+
 def _conn_or_404(cid):
     c = store.get_connection(cid)
     if not c:
@@ -860,8 +867,10 @@ async def browse_conn(cid: int):
 
 @app.post("/api/connections/{cid}/variables")
 def create_var(cid: int, v: VariableIn, request: Request):
-    _sql_guard(request, _conn_or_404(cid)["type"])
+    ctype = _conn_or_404(cid)["type"]
+    _sql_guard(request, ctype)
     try:
+        _check_var(ctype, v.params)
         vid = store.create_variable(cid, v.model_dump())
     except Exception as e:
         raise HTTPException(400, str(e))
@@ -871,10 +880,12 @@ def create_var(cid: int, v: VariableIn, request: Request):
 
 @app.post("/api/connections/{cid}/variables/bulk")
 def create_vars_bulk(cid: int, items: list[VariableIn], request: Request):
-    _sql_guard(request, _conn_or_404(cid)["type"])
+    ctype = _conn_or_404(cid)["type"]
+    _sql_guard(request, ctype)
     created, skipped = 0, []
     for v in items:
         try:
+            _check_var(ctype, v.params)
             store.create_variable(cid, v.model_dump())
             created += 1
         except Exception:
@@ -888,8 +899,10 @@ def update_var(vid: int, v: VariableIn, request: Request):
     old = store.get_variable(vid)
     if not old:
         raise HTTPException(404)
-    _sql_guard(request, _conn_or_404(old["connection_id"])["type"])
+    ctype = _conn_or_404(old["connection_id"])["type"]
+    _sql_guard(request, ctype)
     try:
+        _check_var(ctype, v.params)
         data = v.model_dump()
         if "write" not in v.model_fields_set:
             data.pop("write")  # ältere Oberflächen/Skripte: Schreibmodus nicht überschreiben
@@ -926,9 +939,16 @@ class BulkUpdate(BaseModel):
 
 @app.post("/api/connections/{cid}/variables/bulk-update")
 def bulk_update_vars(cid: int, b: BulkUpdate, request: Request):
-    _sql_guard(request, _conn_or_404(cid)["type"])
+    c_type = _conn_or_404(cid)["type"]
+    _sql_guard(request, c_type)
     own = {v["id"]: v for v in store.list_variables(cid)}
     ids = [i for i in b.ids if i in own]
+    if not b.delete and b.set.get("params"):  # erst alle prüfen, damit nicht nur ein Teil geändert wird
+        for vid in ids:
+            try:
+                _check_var(c_type, {**(own[vid].get("params") or {}), **b.set["params"]})
+            except ValueError as e:
+                raise HTTPException(400, f"{own[vid]['name']}: {e}")
     for vid in ids:
         if b.delete:
             store.delete_variable(vid)
@@ -1069,6 +1089,8 @@ async def import_vars_csv(cid: int, request: Request):
             missing = [f.label for f in fields.values() if f.required and f.key not in params]
             if missing:
                 raise ValueError("fehlt: " + ", ".join(missing))
+            if c["type"] in REGISTRY:
+                REGISTRY[c["type"]].validate_variable(params)
             data = {"name": name, "enabled": str(r.get("enabled", "1")).strip().lower() not in ("0", "nein", "false", "no"),
                     "scale": _num(r.get("scale"), 1.0), "offset": _num(r.get("offset"), 0.0),
                     "measurement": (r.get("measurement") or "").strip(), "tags": tags, "params": params, "write": wr}

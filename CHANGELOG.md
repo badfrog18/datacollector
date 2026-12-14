@@ -13,6 +13,7 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 - Modbus-Gerätevorlagen für Wärmepumpen: Lambda EU-L, iDM Navigator 2.0, Stiebel Eltron WPM über ISG, Nibe S-Serie. Register nach Herstellerdoku, Teststand 📄.
 - Übersetzungen der neuen Vorlagen in allen Sprachen; Muster wie „Spannung {0} [V]“ übersetzen auch die Beschriftungen älterer Vorlagen.
 - Tests für alle Modbus-Vorlagen (tests/test_modbus_templates.py).
+- Grafana-Dashboards zum Importieren unter `grafana/` für InfluxDB 2.x (Flux), PostgreSQL, MariaDB/MySQL und MSSQL, jeweils Deutsch und Englisch: letzter Wert, Verlauf, Verbrauch je Tag aus Zählerständen (Tagesgrenze in Ortszeit), letzte Werte inkl. Text und geschriebene Werte je Verbindung. Erzeugt mit `tools/gen_grafana.py`, geprüft durch `tests/test_grafana.py`. SQL nur für das Tabellenformat „Zeilen“.
 
 ### Geändert
 - Unraid-Vorlage und CA-Profil: Beschreibung nennt jetzt die mehrsprachige Weboberfläche (8 Sprachen) statt „web UI (German)“.

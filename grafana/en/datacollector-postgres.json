@@ -1,0 +1,567 @@
+{
+  "__requires": [
+    {
+      "type": "grafana",
+      "id": "grafana",
+      "name": "Grafana",
+      "version": "10.0.0"
+    },
+    {
+      "type": "datasource",
+      "id": "grafana-postgresql-datasource",
+      "name": "PostgreSQL",
+      "version": ""
+    }
+  ],
+  "uid": "datacollector-postgres-en",
+  "title": "Data collector (PostgreSQL)",
+  "tags": [
+    "datacollector",
+    "postgres"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "graphTooltip": 1,
+  "refresh": "1m",
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "links": [
+    {
+      "title": "Datacollector",
+      "type": "link",
+      "url": "https://github.com/badfrog18/datacollector",
+      "targetBlank": true,
+      "icon": "external link"
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "DS",
+        "label": "Data source",
+        "type": "datasource",
+        "query": "grafana-postgresql-datasource",
+        "current": {},
+        "hide": 0,
+        "refresh": 1,
+        "regex": "",
+        "options": []
+      },
+      {
+        "name": "tabelle",
+        "label": "Table",
+        "type": "textbox",
+        "query": "messwerte",
+        "description": "Table name from the database settings ('Rows' layout); with 'per measurement' including the prefix.",
+        "hide": 0,
+        "current": {
+          "selected": false,
+          "text": "messwerte",
+          "value": "messwerte"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "messwerte",
+            "value": "messwerte"
+          }
+        ]
+      },
+      {
+        "name": "measurement",
+        "label": "Measurement",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "${DS}"
+        },
+        "definition": "SELECT DISTINCT measurement FROM ${tabelle} WHERE $__timeFilter(zeit)",
+        "query": "SELECT DISTINCT measurement FROM ${tabelle} WHERE $__timeFilter(zeit)",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "hide": 0,
+        "regex": "",
+        "options": []
+      },
+      {
+        "name": "verbindung",
+        "label": "Connection",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "${DS}"
+        },
+        "definition": "SELECT DISTINCT verbindung FROM ${tabelle} WHERE $__timeFilter(zeit) AND measurement IN (${measurement})",
+        "query": "SELECT DISTINCT verbindung FROM ${tabelle} WHERE $__timeFilter(zeit) AND measurement IN (${measurement})",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "hide": 0,
+        "regex": "",
+        "options": []
+      },
+      {
+        "name": "feld",
+        "label": "Variable",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "${DS}"
+        },
+        "definition": "SELECT DISTINCT feld FROM ${tabelle} WHERE $__timeFilter(zeit) AND measurement IN (${measurement}) AND verbindung IN (${verbindung}) AND wert_num IS NOT NULL",
+        "query": "SELECT DISTINCT feld FROM ${tabelle} WHERE $__timeFilter(zeit) AND measurement IN (${measurement}) AND verbindung IN (${verbindung}) AND wert_num IS NOT NULL",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "hide": 0,
+        "regex": "",
+        "options": []
+      },
+      {
+        "name": "zaehler",
+        "label": "Meter",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "${DS}"
+        },
+        "definition": "SELECT DISTINCT feld FROM ${tabelle} WHERE $__timeFilter(zeit) AND measurement IN (${measurement}) AND verbindung IN (${verbindung}) AND wert_num IS NOT NULL",
+        "query": "SELECT DISTINCT feld FROM ${tabelle} WHERE $__timeFilter(zeit) AND measurement IN (${measurement}) AND verbindung IN (${verbindung}) AND wert_num IS NOT NULL",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": false,
+        "current": {},
+        "hide": 0,
+        "regex": "",
+        "options": []
+      },
+      {
+        "name": "tz",
+        "label": "Time zone",
+        "type": "textbox",
+        "query": "Europe/Vienna",
+        "description": "For daily totals. PostgreSQL/MariaDB: IANA name (Europe/Vienna), MSSQL: Windows name (W. Europe Standard Time).",
+        "hide": 0,
+        "current": {
+          "selected": false,
+          "text": "Europe/Vienna",
+          "value": "Europe/Vienna"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "Europe/Vienna",
+            "value": "Europe/Vienna"
+          }
+        ]
+      }
+    ]
+  },
+  "annotations": {
+    "list": []
+  },
+  "panels": [
+    {
+      "type": "row",
+      "title": "Current",
+      "collapsed": false,
+      "id": 1,
+      "panels": [],
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Latest value",
+      "id": 2,
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${DS}"
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 24,
+        "x": 0,
+        "y": 1
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${DS}"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "rawSql": "SELECT $__timeGroupAlias(zeit, $__interval), CONCAT(verbindung, ' · ', feld) AS metric, AVG(wert_num) AS value\nFROM ${tabelle}\nWHERE $__timeFilter(zeit) AND measurement IN (${measurement}) AND verbindung IN (${verbindung}) AND feld IN (${feld}) AND wert_num IS NOT NULL\nGROUP BY 1, verbindung, feld\nORDER BY 1",
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 2,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "value_and_name",
+        "orientation": "auto",
+        "justifyMode": "auto",
+        "wideLayout": true,
+        "showPercentChange": false
+      }
+    },
+    {
+      "type": "row",
+      "title": "History",
+      "collapsed": false,
+      "id": 3,
+      "panels": [],
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 6
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "History",
+      "description": "Numbers and yes/no (1/0). Step line, because the collector can write only on change.",
+      "id": 4,
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${DS}"
+      },
+      "gridPos": {
+        "h": 11,
+        "w": 24,
+        "x": 0,
+        "y": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${DS}"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "rawSql": "SELECT $__timeGroupAlias(zeit, $__interval), CONCAT(verbindung, ' · ', feld) AS metric, AVG(wert_num) AS value\nFROM ${tabelle}\nWHERE $__timeFilter(zeit) AND measurement IN (${measurement}) AND verbindung IN (${verbindung}) AND feld IN (${feld}) AND wert_num IS NOT NULL\nGROUP BY 1, verbindung, feld\nORDER BY 1",
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "spanNulls": true
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "min",
+            "max",
+            "mean"
+          ],
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "type": "row",
+      "title": "Meters",
+      "collapsed": false,
+      "id": 5,
+      "panels": [],
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 18
+      }
+    },
+    {
+      "type": "barchart",
+      "title": "Consumption per day",
+      "description": "Meter readings (e.g. kWh): difference of the daily maxima, day boundary in the selected time zone.",
+      "id": 6,
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${DS}"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 24,
+        "x": 0,
+        "y": 19
+      },
+      "interval": "1d",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${DS}"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "rawSql": "SELECT time, metric, value FROM (\n  SELECT tag AS time, CONCAT(verbindung, ' · ', feld) AS metric,\n    mx - LAG(mx) OVER (PARTITION BY verbindung, feld ORDER BY tag) AS value\n  FROM (SELECT date_trunc('day', zeit AT TIME ZONE '${tz}') AT TIME ZONE '${tz}' AS tag, verbindung, feld, MAX(wert_num) AS mx\n        FROM ${tabelle}\n        WHERE zeit >= $__timeFrom()::timestamptz - INTERVAL '1 day' AND zeit <= $__timeTo() AND measurement IN (${measurement}) AND verbindung IN (${verbindung}) AND feld IN (${zaehler})\n        GROUP BY date_trunc('day', zeit AT TIME ZONE '${tz}') AT TIME ZONE '${tz}', verbindung, feld) d\n) x\nWHERE value IS NOT NULL\nORDER BY 1",
+          "format": "time_series"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "joinByField",
+          "options": {
+            "byField": "Time",
+            "mode": "outer"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 1,
+          "custom": {
+            "fillOpacity": 80,
+            "lineWidth": 1
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Time"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "time:YYYY-MM-DD"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "xField": "Time",
+        "xTickLabelRotation": 0,
+        "xTickLabelSpacing": 100,
+        "groupWidth": 0.7,
+        "barWidth": 0.9,
+        "stacking": "none",
+        "showValue": "auto",
+        "orientation": "auto",
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "sum",
+            "mean"
+          ],
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "type": "row",
+      "title": "Health",
+      "collapsed": false,
+      "id": 7,
+      "panels": [],
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 28
+      }
+    },
+    {
+      "type": "table",
+      "title": "Latest values in range",
+      "description": "Latest value of each variable in the selected range, text included. The time shows whether a variable is stale.",
+      "id": 8,
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${DS}"
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 14,
+        "x": 0,
+        "y": 29
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${DS}"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "rawSql": "SELECT w.zeit AS time, w.measurement, w.verbindung, w.feld, w.wert_num, w.wert_text\nFROM ${tabelle} w\nJOIN (SELECT verbindung, feld, MAX(zeit) AS zeit FROM ${tabelle}\n      WHERE $__timeFilter(zeit) AND measurement IN (${measurement}) AND verbindung IN (${verbindung}) GROUP BY verbindung, feld) l\n  ON w.verbindung = l.verbindung AND w.feld = l.feld AND w.zeit = l.zeit\nWHERE w.measurement IN (${measurement})\nORDER BY w.verbindung, w.feld",
+          "format": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "renameByName": {
+              "time": "Time",
+              "measurement": "Measurement",
+              "verbindung": "Connection",
+              "feld": "Variable",
+              "wert_num": "Value",
+              "wert_text": "Text"
+            },
+            "indexByName": {
+              "time": 0,
+              "measurement": 1,
+              "verbindung": 2,
+              "feld": 3,
+              "wert_num": 4,
+              "wert_text": 5
+            }
+          }
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Values written per connection",
+      "description": "Write operations per interval. Gaps = no values (connection down, or 'only on change' without a change).",
+      "id": 9,
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${DS}"
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 10,
+        "x": 14,
+        "y": 29
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${DS}"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "rawSql": "SELECT $__timeGroupAlias(zeit, $__interval), verbindung AS metric, COUNT(*) AS value\nFROM ${tabelle}\nWHERE $__timeFilter(zeit) AND measurement IN (${measurement}) AND verbindung IN (${verbindung})\nGROUP BY 1, verbindung\nORDER BY 1",
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 60,
+            "lineWidth": 1,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    }
+  ]
+}

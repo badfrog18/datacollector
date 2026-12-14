@@ -24,6 +24,7 @@ $$(".tab").forEach(b => b.onclick = () => {
   if (b.dataset.view === "users" && window.loadUsers) loadUsers();
   if (b.dataset.view === "backup") { loadBackups(); loadRemoteBackup(); }
   if (b.dataset.view === "diag" && window.loadDiag) loadDiag();
+  if (b.dataset.view === "reports" && window.loadReports) loadReports();
 });
 
 // ---------- Formularfelder aus Plugin-Schema ----------

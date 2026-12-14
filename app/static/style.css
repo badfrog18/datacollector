@@ -100,3 +100,7 @@ tr.rowerr td{background:#ec464714}
 .pbar{width:120px;height:8px;border-radius:4px;background:var(--bg);border:1px solid var(--line);overflow:hidden}
 .pbar i{display:block;height:100%;background:var(--ok)}.pbar.full i{background:var(--warn)}
 header{flex-wrap:wrap}
+.rpVars{max-height:260px;overflow:auto;border:1px solid var(--line, #ccc);border-radius:6px;padding:6px 8px;margin-top:4px;columns:2 220px}
+.rpVars .rpGroup{break-inside:avoid;margin-bottom:6px}
+.rpVars label{flex-direction:row;gap:6px;margin:0 0 2px;align-items:center}
+#rpList td.small{font-size:12px}

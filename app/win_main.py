@@ -448,6 +448,11 @@ def main():
             drivers["psycopg-impl"] = psycopg.pq.__impl__
         except Exception as e:
             drivers["psycopg-impl"] = f"FEHLER {e}"
+        try:
+            from app import report
+            drivers["report-pdf"] = "ok" if report.selftest() > 1000 else "FEHLER leeres PDF"
+        except Exception as e:   # z. B. Schrift nicht im Paket
+            drivers["report-pdf"] = f"FEHLER {e}"
         print("Treiber:", drivers)
         logging.getLogger("selftest").info("Treiber: %s", drivers)
         ok_drivers = all(v == "ok" for k, v in drivers.items() if k != "psycopg-impl") and drivers["psycopg-impl"] == "binary"

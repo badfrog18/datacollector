@@ -1,0 +1,222 @@
+"""API-Tokens (app/apitokens.py), REST-API /api/v1 (app/api_v1.py) und OpenAPI-Doku."""
+import os
+import sys
+import time
+
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from app import apitokens, auth, store  # noqa: E402
+
+
+@pytest.fixture()
+def db(tmp_path, monkeypatch):
+    monkeypatch.setattr(store, "DB_PATH", str(tmp_path / "collector.db"))
+    monkeypatch.setattr(store, "_db", None)
+    auth._FAILS.clear()
+    store.db()
+    yield tmp_path
+    if store._db is not None:
+        store._db.close()
+    store._db = None
+
+
+@pytest.fixture()
+def env(db, monkeypatch):
+    from fastapi.testclient import TestClient
+    from app import main
+    admin = auth.create_user({"username": "admin", "pw_hash": auth.hash_pw("geheim123"), "role": "admin"})
+    editor = auth.create_user({"username": "bea", "pw_hash": auth.hash_pw("geheim123"), "role": "bearbeiter"})
+    viewer = auth.create_user({"username": "bet", "pw_hash": auth.hash_pw("geheim123"), "role": "betrachter"})
+    cid = store.create_connection({"name": "SPS", "type": "simulator", "enabled": False, "interval_s": 1,
+                                   "measurement": "", "tags": {}, "params": {}})
+    v1 = store.create_variable(cid, {"name": "Leistung", "params": {}, "unit": "W"})
+    v2 = store.create_variable(cid, {"name": "Zähler", "params": {}, "unit": "kWh"})
+    now = time.time()
+    monkeypatch.setattr(main.manager, "status", lambda: {cid: {
+        "running": True, "state": "verbunden", "error": None, "last_read": now,
+        "values": {str(v1): {"value": 1234.5, "error": None, "ts": now}}}})
+    return TestClient(main.app), main, {"admin": admin, "editor": editor, "viewer": viewer, "cid": cid, "v1": v1, "v2": v2}
+
+
+def bearer(t):
+    return {"Authorization": f"Bearer {t}"}
+
+
+def test_create_check_revoke(db):
+    uid = auth.create_user({"username": "a", "role": "admin"})
+    tok, e = apitokens.create(uid, "n8n", "read", 30)
+    assert tok.startswith("dct_") and e["hint"] == tok[-4:] and "token_hash" not in e
+    assert tok not in str(store.db().execute("SELECT * FROM api_tokens").fetchall()[0][:])   # nur Hash gespeichert
+    u, info = apitokens.check(tok, "1.2.3.4")
+    assert u["username"] == "a" and info["scope"] == "read" and info["expires"] > time.time() + 29 * 86400
+    assert apitokens.list_tokens()[0]["last_ip"] == "1.2.3.4"
+    assert apitokens.check(tok + "x") is None and apitokens.check("falsch") is None
+    assert apitokens.revoke(e["id"]) and apitokens.check(tok) is None
+
+
+def test_expired_disabled_deleted_user(db):
+    uid = auth.create_user({"username": "a", "role": "admin"})
+    tok, e = apitokens.create(uid, "x")
+    store.db().execute("UPDATE api_tokens SET expires=? WHERE id=?", (time.time() - 1, e["id"]))
+    assert apitokens.check(tok) is None and apitokens.list_tokens()[0]["expired"]
+    tok2, _ = apitokens.create(uid, "y")
+    auth.update_user(uid, {"enabled": False})
+    assert apitokens.check(tok2) is None
+    auth.delete_user(uid)
+    assert apitokens.list_tokens() == []                    # ON DELETE CASCADE
+
+
+def test_validation(db):
+    uid = auth.create_user({"username": "a", "role": "admin"})
+    for args in [("", "read"), ("x" * 81, "read"), ("ok", "admin")]:
+        with pytest.raises(apitokens.TokenError):
+            apitokens.create(uid, *args)
+    with pytest.raises(apitokens.TokenError):
+        apitokens.create(uid, "ok", "read", 0)
+    with pytest.raises(apitokens.TokenError):
+        apitokens.create(999, "ok")
+
+
+def test_v1_with_token(env):
+    c, _, ids = env
+    tok, _ = apitokens.create(ids["editor"], "skript")
+    h = bearer(tok)
+    r = c.get("/api/v1/info", headers=h)
+    assert r.status_code == 200 and r.json()["auth"] == "token" and r.json()["role"] == "bearbeiter"
+    r = c.get("/api/v1/connections", headers=h).json()
+    assert r[0]["name"] == "SPS" and r[0]["variables"] == 2 and r[0]["running"]
+    r = c.get("/api/v1/variables?connection=SPS", headers=h).json()
+    assert {v["name"]: v["unit"] for v in r} == {"Leistung": "W", "Zähler": "kWh"}
+    r = c.get("/api/v1/values", headers=h).json()
+    assert len(r) == 1 and r[0]["value"] == 1234.5 and r[0]["unit"] == "W" and r[0]["time"].endswith("Z")
+    assert c.get(f"/api/v1/values?connection={ids['cid']}&variable=Zähler", headers=h).json() == []
+    assert c.get(f"/api/v1/values/{ids['v1']}", headers=h).json()["variable"] == "Leistung"
+    assert c.get(f"/api/v1/values/{ids['v2']}", headers=h).status_code == 404
+    assert c.get("/api/v1/values?connection=Gibtsnicht", headers=h).status_code == 404
+    assert c.get("/api/v1/targets", headers=h).json() == []
+    assert c.get("/api/v1/history?connection=SPS&variable=Leistung", headers=h).status_code == 404   # keine DB
+
+
+def test_history_and_consumption(env, monkeypatch):
+    c, main, ids = env
+    store.create_target({"name": "Influx", "type": "influxdb", "enabled": True, "params": {"url": "http://x", "bucket": "b"}})
+    calls = []
+
+    async def fake_hist(tid, conn, meas, fields, s, e, points):
+        calls.append((tid, conn, meas, fields, round(e - s)))
+        return {f: [[int(s * 1000), 1.0]] for f in fields}, 60
+
+    async def fake_cons(tid, conn, meas, fields, s, e, period):
+        return {f: [[s, s + 86400, 2.5, 10.0, 12.5]] for f in fields}
+    monkeypatch.setitem(main.api_v1._ctx, "history", fake_hist)
+    monkeypatch.setitem(main.api_v1._ctx, "consumption", fake_cons)
+    tok, _ = apitokens.create(ids["admin"], "x")
+    h = bearer(tok)
+    r = c.get("/api/v1/history?connection=SPS&variable=Leistung&variable=Zähler&start=-2h", headers=h)
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert j["bucket_s"] == 60 and j["series"]["Leistung"]["unit"] == "W" and len(j["series"]["Zähler"]["points"]) == 1
+    assert calls[0][2] == "SPS" and calls[0][4] == 7200
+    assert c.get("/api/v1/history?connection=SPS&variable=Nix", headers=h).status_code == 404
+    assert c.get("/api/v1/history?connection=SPS&variable=Leistung&start=quatsch", headers=h).status_code == 400
+    assert c.get("/api/v1/history?connection=SPS&variable=Leistung&start=-1h&end=-2h", headers=h).status_code == 400
+    r = c.get("/api/v1/consumption?connection=SPS&variable=Zähler&period=monat", headers=h).json()
+    assert r["series"]["Zähler"]["bars"][0]["consumption"] == 2.5 and r["series"]["Zähler"]["unit"] == "kWh"
+    assert c.get("/api/v1/consumption?connection=SPS&variable=Zähler&period=x", headers=h).status_code == 422
+
+
+def test_parse_time():
+    from app.api_v1 import parse_time
+    assert parse_time("-24h", 0, now=100000) == 100000 - 86400
+    assert parse_time("-30m", 0, now=10000) == 8200
+    assert parse_time("1700000000000", 0) == 1700000000
+    assert parse_time("2026-01-01T00:00:00Z", 0) == 1767225600
+    assert parse_time(None, 5) == 5 and parse_time("now", 0, now=7) == 7
+
+
+def test_rights(env):
+    c, _, ids = env
+    tv, _ = apitokens.create(ids["viewer"], "v")
+    assert c.get("/api/v1/values", headers=bearer(tv)).status_code == 403          # Betrachter: nur Ansichten
+    tr, _ = apitokens.create(ids["admin"], "r", "read")
+    tw, _ = apitokens.create(ids["admin"], "w", "write")
+    body = {"name": "x", "user_id": ids["admin"]}
+    # Lese-Token: keine Änderungen, aber lesende POSTs (Verlauf) und GET der normalen API
+    assert c.get("/api/connections", headers=bearer(tr)).status_code == 200
+    r = c.post(f"/api/connections/{ids['cid']}/stop", headers=bearer(tr))
+    assert r.status_code == 403 and "nur lesend" in r.json()["detail"]
+    # Schreib-Token ohne X-DC (kein Browser), Änderung im Protokoll mit Token-Namen
+    assert c.post(f"/api/connections/{ids['cid']}/stop", headers=bearer(tw)).status_code == 200
+    assert any("Token „w“" in a["username"] for a in auth.list_audit())
+    # Tokens/Benutzer nie mit Token verwalten
+    assert c.post("/api/tokens", json=body, headers=bearer(tw)).status_code == 403
+    assert c.get("/api/users", headers=bearer(tw)).status_code == 403
+    # Bearbeiter-Token: Admin-Bereiche gesperrt
+    te, _ = apitokens.create(ids["editor"], "e", "write")
+    assert c.get("/api/export", headers=bearer(te)).status_code == 403
+
+
+def test_wrong_tokens_lock_ip(env):
+    c, _, ids = env
+    tok, _ = apitokens.create(ids["admin"], "x")
+    for _ in range(20):
+        assert c.get("/api/v1/info", headers=bearer("dct_falsch")).status_code == 401
+    assert c.get("/api/v1/info", headers=bearer(tok)).status_code == 401              # gesperrt
+    auth._FAILS.clear()
+    assert c.get("/api/v1/info", headers=bearer(tok)).status_code == 200
+
+
+def test_token_admin_api(env):
+    c, _, ids = env
+    r = c.post("/api/login", json={"username": "admin", "password": "geheim123"}, headers={"X-DC": "1"})
+    assert r.status_code == 200
+    h = {"X-DC": "1"}
+    r = c.post("/api/tokens", json={"name": "n8n", "user_id": ids["editor"], "scope": "read", "days": 90}, headers=h)
+    assert r.status_code == 200 and r.json()["token"].startswith("dct_")
+    tok, tid = r.json()["token"], r.json()["id"]
+    lst = c.get("/api/tokens").json()
+    assert lst["tokens"][0]["username"] == "bea" and "token" not in lst["tokens"][0] and len(lst["users"]) == 3
+    assert c.post("/api/tokens", json={"name": "x", "user_id": ids["editor"], "scope": "root"}, headers=h).status_code == 422
+    assert c.delete(f"/api/tokens/{tid}", headers=h).status_code == 200
+    assert c.delete(f"/api/tokens/{tid}", headers=h).status_code == 404
+    c.cookies.clear()
+    assert c.get("/api/v1/info", headers=bearer(tok)).status_code == 401
+    # Bearbeiter darf keine Tokens verwalten
+    c.post("/api/login", json={"username": "bea", "password": "geheim123"}, headers={"X-DC": "1"})
+    assert c.get("/api/tokens").status_code == 403
+
+
+def test_metrics_with_api_token(env, monkeypatch):
+    c, main, ids = env
+    monkeypatch.setattr(main.manager, "diagnostics", lambda: [])
+    monkeypatch.setattr(main.targets, "diagnostics", lambda: [])
+    ta, _ = apitokens.create(ids["editor"], "prom")
+    tv, _ = apitokens.create(ids["viewer"], "v")
+    assert c.get("/metrics", headers=bearer(ta)).status_code == 200
+    assert c.get("/metrics", headers=bearer(tv)).status_code == 401
+
+
+def test_openapi_and_docs(env):
+    c, _, ids = env
+    assert c.get("/api/v1/openapi.json").status_code == 401
+    assert c.get("/api-docs", follow_redirects=False).status_code == 303          # Anmeldeseite
+    tok, _ = apitokens.create(ids["editor"], "x")
+    spec = c.get("/api/v1/openapi.json", headers=bearer(tok)).json()
+    paths = set(spec["paths"])
+    assert {"/api/v1/values", "/api/v1/history", "/api/v1/consumption", "/health", "/metrics"} <= paths
+    assert not any(p.startswith("/api/tokens") or p.startswith("/api/users") for p in paths)
+    assert spec["components"]["securitySchemes"]["token"]["scheme"] == "bearer"
+    assert c.get("/docs", headers=bearer(tok), follow_redirects=False).headers["location"] == "/api-docs"
+
+
+def test_restore_does_not_revive_revoked(env):
+    from app import backup
+    _, _, ids = env
+    tok, e = apitokens.create(ids["admin"], "alt")
+    b = backup.create("manuell")
+    apitokens.revoke(e["id"])
+    tok2, _ = apitokens.create(ids["admin"], "neu")
+    backup.restore(b["name"])
+    assert apitokens.check(tok) is None

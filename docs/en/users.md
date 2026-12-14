@@ -8,7 +8,7 @@ Applies to all versions. The interface is **never reachable without login**; the
 | **Editor** | connections, variables, history, views, dashboards, downloading reports (no databases, notifications, backup, users, SQL sources) |
 | **Viewer** | only shared views under `/ansicht` and shared dashboards, time range freely selectable; no API access |
 
-* Tab **Users**: create, lock, reset password, change role. Everyone can change their own password (min. 8 characters). Passwords are stored only as a hash (PBKDF2).
+* Tab **Users**: create, lock, reset password, change role. Everyone can change their own password (min. 8 characters). Passwords are stored only as a hash (PBKDF2-HMAC-SHA256, 600,000 rounds; older hashes are upgraded automatically at the next login).
 * After 5 failed attempts the user name is locked for 5 minutes (20 failed attempts per IP). Sessions expire after 12 h without use (`SESSION_HOURS`).
 * **Audit log:** logins, failed attempts and every change with user and time (last 5000 entries).
 * The last active admin cannot be deleted, locked or demoted.
@@ -36,7 +36,8 @@ Without further measures a user disabled in the domain would keep their session 
 | **Re-check every (min)** | 15 | Using the service account, the collector checks every domain user with a session or API token: account gone, disabled, expired (`accountExpires`) or in none of the configured groups any more → sessions end, tokens stop working (user list: *blocked (domain)* with reason). 0 = off. |
 | **Grace period on outage (h)** | 24 | Domain unreachable: nothing is changed, sessions and tokens stay valid for this long after the last successful check, then they are blocked until the domain answers again. |
 
-* If the account comes back, the next check or login re-enables access; tokens do not have to be recreated. A role change from the groups applies immediately. If the password was changed in the domain after the session started (`pwdLastSet`), the sessions end (tokens stay).
+* If the account comes back, the next check or login re-enables access; tokens do not have to be recreated. A role change from the groups applies immediately. If the password was changed in the domain after the session started, or reset by a domain admin ("must change password", `pwdLastSet` = 0), the sessions end (tokens stay).
+* The re-check searches with the name used at the last login (column `users.ad_login`, created at start; users from v0.25.0 get it at their next login). A custom user filter on another attribute (e.g. `mail`) therefore also works for the re-check. After restoring a backup a re-check runs immediately.
 * **Without a service account** no re-check is possible (the collector does not know the user's password); the card says so and only the absolute session time applies. If domain login is switched off, sessions and tokens of domain users stop working.
 * Local users and the emergency admin (`WEBUI_PASSWORD`) are never affected.
 * **Check now** starts the check immediately and shows the state (last check, blocked users). Blocking, releasing, role changes, ended sessions and outage/return of the domain are written to the audit log (user *Domain*), an outage only once per fault. Login also rejects expired domain accounts.

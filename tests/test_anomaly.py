@@ -296,3 +296,15 @@ def test_api_anlernen_aus_datenbank(api, monkeypatch):
     assert calls[0] == ("WP", "WP", ("Leistung",), 3600, "mean") and calls[-1][2] == ("Einstrahlung",)
     p = c.get(f"/api/notify/anomalies/{rid}/profile", headers=ha).json()
     assert p["rows"][12][1] == pytest.approx(0.8)
+
+
+def test_regel_id_nur_buchstaben_und_ziffern():
+    """IDs aus einer Importdatei dürfen keine Pfadzeichen tragen (sie stehen in API-Adressen)."""
+    from app.alarms import clean_rule as clean_alarm
+    for bad in ("../alarms/x", "a/b", "a b", "x" * 17, "<img>", ""):
+        a = clean_rule({"id": bad, "name": "x", "vid": 1})
+        b = clean_alarm({"id": bad, "name": "x", "vid": 1, "op": ">", "limit": 1})
+        for rid in (a["id"], b["id"]):
+            assert rid != bad and rid.isalnum() and len(rid) == 8
+    assert clean_rule({"id": "0123abcd", "name": "x", "vid": 1})["id"] == "0123abcd"
+    assert clean_alarm({"id": "r1", "name": "x", "vid": 1, "op": ">", "limit": 1})["id"] == "r1"

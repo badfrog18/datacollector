@@ -1,7 +1,7 @@
 # Security
 
 * **Login always on**, roles are checked by the server on every request ([Users](users.md)).
-* The interface never shows **passwords and tokens** of devices and databases. If the address, port or encryption of a connection changes, the password must be entered again – so nobody can redirect a connection to their own machine and have the password sent there.
+* The interface never shows **passwords, tokens and header values** of devices and databases. If the address, port or encryption of a connection changes, the password must be entered again – so nobody can redirect a connection to their own machine and have the password sent there. The same applies to the "Additional headers" of HTTP connections: values are shown as `********` (names stay visible), also in `GET /api/connections`.
 * **Export** contains no passwords, tokens or HTTP headers.
 * **Configuration backups**, on the other hand, contain passwords/tokens and password hashes (without sessions) so that a restore is complete. Only admins can download, upload and restore them; files are 0600, the folder 0700. Uploaded files are checked before restoring (SQLite, integrity, tables, no triggers/views, version). See [Configuration backup](backup.md).
 * **API tokens** ([REST API](api.md), [MCP](mcp.md)): stored only as SHA-256, never more rights than their user, scope *read only* or *read and change*, with expiry and revocable. Blocked with a token: managing users/tokens, domain login, own password, and downloading, uploading, restoring backups and backup settings. Read tokens cannot trigger tests, browsing or ETS import. 20 wrong tokens lock the IP for 5 min.
@@ -12,7 +12,7 @@
 * **Additional backup destination:** backups AES-256 encrypted by default, passphrase never in the log or the interface ([configuration backup](backup.md)).
 * **Formulas** are evaluated by an own parser, never with `eval` – no code can be executed through a formula.
 * **Connection test/diagnostics:** admin and editor only; ping runs without a shell and only with a validated IP address, passwords in error messages are masked.
-* **CSRF protection** (custom header + origin check), security headers (CSP, `X-Frame-Options`), optional `ALLOWED_HOSTS`.
+* **CSRF protection** (custom header + origin check), security headers (CSP, `X-Frame-Options`), optional `ALLOWED_HOSTS`. Over HTTPS (direct or via reverse proxy with `X-Forwarded-Proto: https`) also `Strict-Transport-Security` (HSTS, 1 year).
 * **HTTPS:** Docker/Pi with `HTTPS=1` (self-signed certificate in `<data folder>/tls/`, fingerprint in the log) or your own certificate with `TLS_CERT`/`TLS_KEY`. Windows: tick *HTTPS* for web access. For access from the internet put a reverse proxy in front (e.g. Nginx Proxy Manager, SWAG).
 * **Docker** runs as `PUID`/`PGID` (default 99/100), not as root. Passed-through USB devices get the required group automatically.
 * **File permissions:** configuration and buffer are readable only by the collector. The Windows service restricts its data folder to *SYSTEM and Administrators only*.

@@ -23,10 +23,17 @@ from . import store
 
 OPS = (">", "<", "=", "!=", "stale")
 TIME_RX = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+ID_RX = re.compile(r"^[0-9A-Za-z]{1,16}$")
 MAX_RULES = 200
 
 
 # ---------------- Regeln prüfen ----------------
+def _rule_id(rid) -> str:
+    """ID nur aus Buchstaben/Ziffern übernehmen (steht in Adressen und Schlüsseln), sonst neu vergeben."""
+    rid = str(rid or "")
+    return rid if ID_RX.match(rid) else uuid.uuid4().hex[:8]
+
+
 def clean_rule(r: dict) -> dict:
     """Regel aus der API prüfen und normalisieren. Wirft ValueError mit verständlichem Text."""
     name = str(r.get("name") or "").strip()[:100]
@@ -58,7 +65,7 @@ def clean_rule(r: dict) -> dict:
     if wf or wt:
         if not (TIME_RX.match(wf) and TIME_RX.match(wt)) or wf == wt:
             raise ValueError("Zeitfenster bitte als HH:MM bis HH:MM angeben (Beginn ≠ Ende)")
-    return {"id": str(r.get("id") or "")[:16] or uuid.uuid4().hex[:8], "name": name,
+    return {"id": _rule_id(r.get("id")), "name": name,
             "enabled": bool(r.get("enabled", True)), "vid": vid, "op": op, "limit": limit,
             "hyst": hyst if op in (">", "<") else 0, "delay_min": delay, "window_from": wf, "window_to": wt}
 

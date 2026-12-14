@@ -27,7 +27,7 @@ ROLES = ("admin", "bearbeiter", "betrachter")
 ROLE_LABEL = {"admin": "Admin", "bearbeiter": "Bearbeiter", "betrachter": "Betrachter"}
 RANK = {"betrachter": 1, "bearbeiter": 2, "admin": 3}
 SESSION_S = float(os.environ.get("SESSION_HOURS", "12")) * 3600
-PBKDF2_ITER = 240_000
+PBKDF2_ITER = 600_000   # OWASP-Empfehlung für PBKDF2-HMAC-SHA256; ältere Hashes stellt login() um
 
 # Notfall-/Alt-Zugang über Umgebungsvariablen (wie bis v0.15)
 ENV_USER = os.environ.get("WEBUI_USER", "admin")
@@ -52,6 +52,14 @@ def check_pw(pw: str, stored: str) -> bool:
         calc = hashlib.pbkdf2_hmac("sha256", pw.encode(), bytes.fromhex(salt), int(it))
         return hmac.compare_digest(calc.hex(), dk)
     except Exception:
+        return False
+
+
+def pw_outdated(stored: str) -> bool:
+    """Hash mit weniger Runden als heute üblich (wird bei der nächsten Anmeldung neu berechnet)."""
+    try:
+        return int(stored.split("$")[1]) < PBKDF2_ITER
+    except (IndexError, ValueError, AttributeError):
         return False
 
 
@@ -104,7 +112,8 @@ def create_user(data):
 
 def update_user(uid, data):
     cols, vals = [], []
-    for k in ("display", "pw_hash", "role", "enabled", "views", "last_login", "source", "lang", "ad_checked", "ad_block"):
+    for k in ("display", "pw_hash", "role", "enabled", "views", "last_login", "source", "lang", "ad_checked", "ad_block",
+              "ad_login"):
         if k in data:
             v = data[k]
             if k == "views":
@@ -328,7 +337,10 @@ def login(username: str, password: str):
         if not u["enabled"]:
             raise LoginError("Benutzer ist gesperrt")
         if u["pw_hash"] and check_pw(password, u["pw_hash"]):
-            update_user(u["id"], {"last_login": time.time()})
+            upd = {"last_login": time.time()}
+            if pw_outdated(u["pw_hash"]):
+                upd["pw_hash"] = hash_pw(password)
+            update_user(u["id"], upd)
             return u
         raise LoginError("Benutzername oder Passwort falsch")
     cfg = ldap_settings()
@@ -343,10 +355,10 @@ def login(username: str, password: str):
         now = time.time()
         if u:
             update_user(u["id"], {"role": info["role"], "display": info["display"], "last_login": now,
-                                  "ad_checked": now, "ad_block": ""})
+                                  "ad_checked": now, "ad_block": "", "ad_login": info.get("login") or ""})
         else:
             uid = create_user({"username": name, "display": info["display"], "role": info["role"], "source": "ad"})
-            update_user(uid, {"last_login": now, "ad_checked": now})
+            update_user(uid, {"last_login": now, "ad_checked": now, "ad_login": info.get("login") or ""})
         return get_user(username=name)
     raise LoginError("Benutzername oder Passwort falsch")
 
@@ -508,6 +520,24 @@ def _filetime(v) -> float | None:
     return n / 1e7 - 11644473600
 
 
+def _zero_time(v) -> bool:
+    """pwdLastSet = 0: „Benutzer muss Kennwort bei der nächsten Anmeldung ändern“ (vom Admin zurückgesetzt)."""
+    import datetime as _dt
+    if isinstance(v, _dt.datetime):
+        return v.year <= 1601
+    try:
+        return v is not None and v != "" and int(v) == 0
+    except (TypeError, ValueError):
+        return False
+
+
+def _account_name(entry) -> str:
+    for a in ("sAMAccountName", "uid"):
+        if a in entry and entry[a].value not in (None, [], ""):
+            return str(entry[a].value)
+    return ""
+
+
 def _evaluate(conn, cfg, entry, username, resolved=None):
     """Konto- und Gruppenstand eines gefundenen Verzeichniseintrags (für Anmeldung und Neuprüfung)."""
     def raw(a):
@@ -534,8 +564,10 @@ def _evaluate(conn, cfg, entry, username, resolved=None):
         v = raw(a)
         return str(v) if v is not None else ""
     return {"username": val("sAMAccountName") or val("uid") or username, "display": val("displayName") or val("cn"),
+            "login": username,   # so wurde der Eintrag über den Benutzerfilter gefunden (für die Neuprüfung)
             "role": role, "dn": entry.entry_dn, "disabled": bool(uac & 2),
             "expired": bool(exp and exp < time.time()), "pwd_last_set": _filetime(raw("pwdLastSet")),
+            "pwd_must_change": _zero_time(raw("pwdLastSet")),
             "groups": sorted(groups), "group_dns": dict(resolved)}
 
 
@@ -548,17 +580,26 @@ def ldap_service_conn(cfg):
     return _bind(cfg, cfg["bind_user"], cfg.get("bind_password", ""))
 
 
-def ldap_lookup(conn, cfg, username, resolved=None):
+def ldap_lookup(conn, cfg, username, resolved=None, login=None):
     """Benutzer per Dienstkonto nachschlagen -> Stand wie _evaluate oder None (nicht mehr vorhanden).
-    Verbindungsfehler werfen ldap3-Ausnahmen bzw. LoginError (Aufrufer wertet als „nicht erreichbar“)."""
-    flt = (cfg.get("user_filter") or LDAP_DEFAULT["user_filter"]).replace("{user}", _esc(username))
-    ok = conn.search(cfg["base_dn"], flt, attributes=ATTRS, size_limit=2)
-    res = conn.result or {}
-    if not ok and res.get("result") not in (0, 4, 32, None):   # 4 = sizeLimit, 32 = noSuchObject
-        raise LoginError(f"Suche fehlgeschlagen: {res.get('description', '')}")
-    if not conn.entries:
-        return None
-    return _evaluate(conn, cfg, conn.entries[0], username, resolved)
+    Verbindungsfehler werfen ldap3-Ausnahmen bzw. LoginError (Aufrufer wertet als „nicht erreichbar“).
+
+    Gesucht wird wie bei der Anmeldung über den Benutzerfilter, und zwar mit dem Namen, mit dem sich der
+    Benutzer zuletzt angemeldet hat (`login`, z. B. die E-Mail-Adresse bei einem Filter auf mail). Der Filter
+    bleibt damit wirksam (auch Einschränkungen wie memberOf). Gewertet wird nur der Eintrag, dessen Kontoname
+    zum gespeicherten Benutzer passt – nie ein fremder Treffer."""
+    names = [n for n in dict.fromkeys([login or "", username]) if n]
+    for name in names:
+        flt = (cfg.get("user_filter") or LDAP_DEFAULT["user_filter"]).replace("{user}", _esc(name))
+        ok = conn.search(cfg["base_dn"], flt, attributes=ATTRS, size_limit=5)
+        res = conn.result or {}
+        if not ok and res.get("result") not in (0, 4, 32, None):   # 4 = sizeLimit, 32 = noSuchObject
+            raise LoginError(f"Suche fehlgeschlagen: {res.get('description', '')}")
+        for entry in list(conn.entries):
+            acct = _account_name(entry)
+            if not acct or acct.lower() == username.lower():
+                return _evaluate(conn, cfg, entry, name, resolved)
+    return None
 
 
 # ---------- Ansichten ----------

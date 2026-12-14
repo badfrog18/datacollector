@@ -40,6 +40,7 @@ PROFILES = ("day", "workweek", "week")
 DIRECTIONS = ("both", "high", "low")
 SLOTS = {"level": (15, 30, 60), "cycles": (60, 120, 240)}
 TIME_RX = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+ID_RX = re.compile(r"^[0-9A-Za-z]{1,16}$")
 MAX_RULES = 50
 TICK_S = 10            # Abtastung im Überwachungs-Thread
 COVER = 0.5            # Anteil des Rasters mit gültigen Werten, damit das Raster zählt
@@ -66,6 +67,12 @@ def _num(x, what, lo=None, hi=None) -> float:
     if (lo is not None and v < lo) or (hi is not None and v > hi):
         raise ValueError(f"{what}: erlaubt {lo:g} bis {hi:g}")
     return v
+
+
+def _rule_id(rid) -> str:
+    """ID nur aus Buchstaben/Ziffern übernehmen (steht in Adressen und Schlüsseln), sonst neu vergeben."""
+    rid = str(rid or "")
+    return rid if ID_RX.match(rid) else uuid.uuid4().hex[:8]
 
 
 def clean_rule(r: dict) -> dict:
@@ -99,7 +106,7 @@ def clean_rule(r: dict) -> dict:
     if wf or wt:
         if not (TIME_RX.match(wf) and TIME_RX.match(wt)) or wf == wt:
             raise ValueError("Zeitfenster bitte als HH:MM bis HH:MM angeben (Beginn ≠ Ende)")
-    return {"id": str(r.get("id") or "")[:16] or uuid.uuid4().hex[:8], "name": name,
+    return {"id": _rule_id(r.get("id")), "name": name,
             "enabled": bool(r.get("enabled", True)), "vid": vid, "mode": mode, "ref_vid": ref_vid,
             "ref_min": _num(r.get("ref_min") or 0, "Bezug mindestens", 0, 1e15) if ref_vid else 0.0,
             "on_above": _num(r.get("on_above") or 0, "Einschaltschwelle") if mode == "cycles" else 0.0,

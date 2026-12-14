@@ -204,7 +204,8 @@ def test_get_connection_masks_header_values(tmp_path, monkeypatch):
         store.create_connection({"name": "API", "type": "http_json", "enabled": False, "interval_s": 5, "measurement": "",
                                  "tags": {}, "params": {"url": "http://127.0.0.1/x", "headers": "X-Api-Key: geheim\nAccept: a/b"}})
         c = mcp_server._ctx["mask"](store.list_connections()[0])
-        assert "geheim" in c["params"]["headers"]            # die Oberfläche bekommt sie (zum Bearbeiten)
+        assert "geheim" not in c["params"]["headers"]        # auch die Oberfläche bekommt nur die Namen
+        assert c["params"]["headers"] == "X-Api-Key: ********\nAccept: ********"
         tok = mcp_server._user_var.set({"username": "a", "role": "admin"})
         try:
             import asyncio

@@ -8,7 +8,8 @@ Dienstkonto und prüft jeden Domänenbenutzer, der eine Sitzung oder ein API-Tok
   -> Zugang gesperrt (`users.ad_block`), Sitzungen beendet, Tokens gelten nicht mehr. Kommt das Konto
   in der Domäne zurück, gibt die nächste Prüfung bzw. Anmeldung den Zugang wieder frei.
 - Rolle aus den Gruppen geändert -> Rolle übernehmen (gilt sofort für Sitzung und Tokens).
-- Passwort in der Domäne nach Sitzungsbeginn geändert -> Sitzungen beenden (Tokens bleiben).
+- Passwort in der Domäne nach Sitzungsbeginn geändert oder zurückgesetzt („muss Kennwort ändern“,
+  pwdLastSet = 0) -> Sitzungen beenden (Tokens bleiben).
 - Domäne nicht erreichbar -> nichts ändern; nach `offline_grace_h` Stunden ohne erfolgreiche Prüfung
   lässt auth.ad_denied() Sitzungen und Tokens nicht mehr zu (lokale Benutzer und der Notfall-Admin
   sind davon nicht betroffen).
@@ -61,7 +62,7 @@ def _block(u, reason):
 
 
 def _check_user(conn, cfg, u, resolved, now):
-    info = auth.ldap_lookup(conn, cfg, u["username"], resolved)
+    info = auth.ldap_lookup(conn, cfg, u["username"], resolved, login=u.get("ad_login"))
     if info is None:
         return _block(u, "Domänenkonto nicht mehr vorhanden")
     if info["disabled"]:
@@ -82,7 +83,11 @@ def _check_user(conn, cfg, u, resolved, now):
         upd["display"] = info["display"]
     auth.update_user(u["id"], upd)
     pls = info.get("pwd_last_set")
-    if pls:
+    if info.get("pwd_must_change"):
+        n = auth.end_sessions(u["id"])
+        if n:
+            auth.audit(WHO, "Sitzungen beendet", f"{u['username']}: Kennwort muss in der Domäne geändert werden ({n})")
+    elif pls:
         n = auth.end_sessions(u["id"], before=pls)
         if n:
             auth.audit(WHO, "Sitzungen beendet", f"{u['username']}: Passwort in der Domäne geändert ({n})")

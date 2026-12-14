@@ -49,7 +49,7 @@ logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
 log = logging.getLogger("datacollector")
 diag.install_log_handler()
 STATIC = os.path.join(os.path.dirname(__file__), "static")
-VERSION = "0.25.0"
+VERSION = "0.25.1"
 
 
 @asynccontextmanager
@@ -211,7 +211,10 @@ def _token_user(request: Request, tok: str | None = None, via: str = "bearer"):
         return None
     r = apitokens.check(tok, _client_ip(request))
     if not r:
-        auth.failed(key)
+        # Echtes Token eines gesperrten Benutzers ist kein Rateversuch: sonst sperrt ein Skript mit so einem
+        # Token alle anderen Token-Zugriffe von derselben Adresse (z. B. hinter einem Reverse-Proxy).
+        if not apitokens.known(tok):
+            auth.failed(key)
         return None
     auth.cleared(key)
     u, info = r
@@ -321,6 +324,8 @@ async def auth_mw(request: Request, call_next):
     resp = await _auth_mw(request, call_next)
     for k, v in SEC_HEADERS.items():
         resp.headers.setdefault(k, v)
+    if _is_https(request):   # nur über HTTPS (direkt oder hinter Reverse-Proxy); über HTTP ignorieren Browser den Kopf
+        resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
     if request.url.path.startswith("/api/") or request.url.path in ("/health", "/metrics"):
         resp.headers.setdefault("Cache-Control", "no-store")
     return resp
@@ -811,6 +816,8 @@ def _mask(conn):
         for f in cls.connection_fields:
             if f.type == "password" and p.get(f.key):
                 p[f.key] = SECRET
+            elif f.key == secretutil.HEADERS_KEY and p.get(f.key):
+                p[f.key] = secretutil.mask_headers(p[f.key])
         conn["params"] = p
     return conn
 
@@ -1002,6 +1009,8 @@ def connections():
 def create_conn(c: ConnectionIn, request: Request):
     _sql_guard(request, c.type)
     _validate(c)
+    if secretutil.masked_header_names((c.params or {}).get(secretutil.HEADERS_KEY)):
+        raise HTTPException(400, "Zusätzliche Header: Werte bitte neu eingeben")
     try:
         cid = store.create_connection(c.model_dump())
     except Exception as e:
@@ -1133,7 +1142,7 @@ async def diagnose_new(d: DiagIn, request: Request):
     if d.type not in REGISTRY:
         raise HTTPException(400, f"Unbekannter Verbindungstyp {d.type}")
     _sql_guard(request, d.type)
-    if any(v == SECRET for v in (d.params or {}).values()):
+    if secretutil.has_masked(d.params):
         raise HTTPException(400, "Bitte Passwort/Token neu eingeben")
     return await run_in_threadpool(diag.run_test, {"type": d.type, "params": _clean(d.params or {})}, [])
 
@@ -2451,6 +2460,7 @@ def _after_restore():
     manager._last_written.clear()
     targets.reload()
     manager.start_all()
+    adcheck.kick()              # Benutzer/Sperren stammen aus der Sicherung: Domänenbenutzer sofort neu prüfen
 
 
 @app.post("/api/backups/{name}/restore")

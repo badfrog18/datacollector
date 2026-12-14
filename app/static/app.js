@@ -15,8 +15,8 @@ async function api(path, opts = {}) {
 let PLUGINS = {}, CONNS = [], STATUS = {}, SEL = null, TTYPES = {}, TARGETS = [], TSTATUS = {}, TSEL = null;
 
 // ---------- Tabs ----------
-$$(".tab").forEach(b => b.onclick = () => {
-  $$(".tab").forEach(x => x.classList.toggle("active", x === b));
+$$(".tab[data-view]").forEach(b => b.onclick = () => {
+  $$(".tab[data-view]").forEach(x => x.classList.toggle("active", x === b));
   $$(".view").forEach(v => v.classList.toggle("hidden", v.id !== "view-" + b.dataset.view));
   if (b.dataset.view === "targets") loadTargets();
   if (b.dataset.view === "notify") loadNotify();

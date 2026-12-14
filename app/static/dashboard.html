@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="de" class="i18n-wait">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b6bcb">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Datencollector">
+<title>Dashboard – Datencollector</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" href="/static/favicon-32.png">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/i18n.js"></script>
+</head>
+<body class="dashpage">
+<header>
+  <h1>Datencollector</h1>
+  <nav><span class="tab active">Dashboard</span><a href="/ansicht" class="tab">Verlauf</a><a href="/" id="toAdmin" class="tab hidden">Einstellungen</a></nav>
+  <div class="row usermenu"><span class="langSlot"></span><span id="who" class="muted notr"></span>
+    <button id="logoutBtn" class="hidden">Abmelden</button></div>
+</header>
+<main>
+  <div class="row space dbar">
+    <div class="row">
+      <select id="dSel" translate="no" aria-label="Dashboard"></select>
+      <button id="dNew" class="hidden">+ Dashboard</button>
+      <button id="dEdit" class="hidden">Bearbeiten</button>
+    </div>
+    <div class="row hidden" id="dEditBar">
+      <button id="dAdd" class="primary">+ Kachel</button>
+      <button id="dProps">Eigenschaften …</button>
+      <button id="dDel" class="danger">Dashboard löschen</button>
+      <button id="dDone">Fertig</button>
+    </div>
+  </div>
+  <p class="help" id="dInfo"></p>
+  <div id="dGrid" class="dgrid"></div>
+</main>
+<dialog id="dlg"><form method="dialog" id="dlgForm" class="grid"></form></dialog>
+<script src="/static/dashboard.js"></script>
+</body>
+</html>

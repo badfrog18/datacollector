@@ -12,7 +12,7 @@ async function api(path, opts = {}) {
   return data;
 }
 
-let PLUGINS = {}, CONNS = [], STATUS = {}, SEL = null, TTYPES = {}, TARGETS = [], TSTATUS = {}, TSEL = null;
+let PLUGINS = {}, CONNS = [], STATUS = {}, SEL = null, TTYPES = {}, TARGETS = [], TSTATUS = {}, TSEL = null, DTPL = {items: [], builtin: []};
 
 // ---------- Tabs ----------
 $$(".tab[data-view]").forEach(b => b.onclick = () => {
@@ -102,6 +102,7 @@ async function loadAll() {
   TARGETS = tgs;
   PLUGINS = Object.fromEntries(plugins.map(p => [p.type_id, p]));
   CONNS = conns;
+  await loadTemplates();
   renderList();
   if (SEL) renderDetail();
 }
@@ -180,6 +181,8 @@ $("#newConn").onclick = () => {
     <span class="help" id="typeDesc"></span></label>
     ${commonConnFields({})}
     <div id="typeFields" class="full grid"></div>
+    <label class="full hidden" id="newTplLbl">Variablen aus eigener Gerätevorlage<select name="_dtpl"></select>
+      <span class="help">Legt alle Variablen der Vorlage gleich mit an.</span></label>
     <div class="full row"><button type="button" id="newConnTest">Verbindung testen</button></div><div id="newConnDiag" class="full"></div>`,
     async form => {
       const p = PLUGINS[form.elements._type.value];
@@ -189,6 +192,11 @@ $("#newConn").onclick = () => {
         tags: strToTags(form.elements._tags.value), params: readFields(form, p.connection_fields), targets: readTargets(form),
         write: readWrite(form)}});
       SEL = res.id;
+      const tid = form.elements._dtpl.value;
+      if (tid) {
+        const r = await api(`/api/connections/${res.id}/device-templates/${tid}/items`);
+        await api(`/api/connections/${res.id}/variables/bulk`, {method: "POST", body: r.items.map(foundToVar)});
+      }
       await loadAll();
     },
     form => {
@@ -196,6 +204,9 @@ $("#newConn").onclick = () => {
         const p = PLUGINS[form.elements._type.value];
         $("#typeDesc").textContent = p.description;
         $("#typeFields").innerHTML = p.connection_fields.map(f => fieldHtml(f)).join("");
+        const own = tplFamily(p.type_id) === "modbus" ? [] : tplsFor(p.type_id);   // Modbus: über „Gerätevorlage“
+        form.elements._dtpl.innerHTML = `<option value="">keine</option>` + own.map(t => `<option value="${esc(t.id)}">${esc(t.name)} (${t.count})</option>`).join("");
+        $("#newTplLbl").classList.toggle("hidden", !own.length);
       };
       form.elements._type.onchange = upd; upd();
       $("#newConnTest").onclick = async e => {
@@ -248,6 +259,10 @@ function renderDetail() {
   $(".etsBtn", box).onclick = () => $(".etsFile", box).click();
   $(".etsFile", box).onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) etsImport(c, box, f, ""); };
   $(".addVar", box).onclick = () => editVar(c);
+  $(".tplSave", box).classList.toggle("hidden", !p.templates);
+  $(".tplApply", box).classList.toggle("hidden", !p.templates || !tplsFor(c.type).length);
+  $(".tplSave", box).onclick = () => saveTemplateDialog(c, box);
+  $(".tplApply", box).onclick = () => applyTemplateDialog(c, box);
   renderVars(c, box);
   updateDetailStatus();
 }
@@ -502,12 +517,102 @@ function showFound(c, box, items, msg) {
   $(".browseAdd", card).onclick = async () => {
     const sel = [...SEL].sort((a, b) => a - b).map(n => items[n]);
     if (!sel.length) return;
-    const vars = sel.map(i => ({name: i.name.replace(/[^\p{L}\p{N}_.\[\]-]/gu, "_"), enabled: true, measurement: "", tags: {}, scale: i.scale ?? 1, offset: 0, params: i.params, unit: i.unit || "", ...(i.meter ? {meter: i.meter} : {})}));
+    const vars = sel.map(foundToVar);
     const res = await api(`/api/connections/${c.id}/variables/bulk`, {method: "POST", body: vars});
     card.classList.add("hidden");
     await loadAll(); flash($("#connDetail"), `${res.created} Variablen übernommen.` + (res.skipped.length ? ` Übersprungen: ${res.skipped.join(", ")}` : ""));
   };
 }
+
+const foundToVar = i => ({name: i.name.replace(/[^\p{L}\p{N}_.\[\]-]/gu, "_"), enabled: true, measurement: "", tags: {},
+  scale: i.scale ?? 1, offset: i.offset ?? 0, params: i.params, unit: i.unit || "", ...(i.meter ? {meter: i.meter} : {}), ...(i.write ? {write: i.write} : {})});
+
+// ---------- Eigene Gerätevorlagen ----------
+const tplFamily = t => (t === "modbus_tcp" || t === "modbus_rtu") ? "modbus" : t;
+const tplsFor = type => DTPL.items.filter(t => t.family === tplFamily(type));
+async function loadTemplates() { try { DTPL = await api("/api/device-templates"); } catch (e) { DTPL = {items: [], builtin: []}; } }
+
+function saveTemplateDialog(c, box) {
+  const ids = $$(".vsel:checked", box).map(i => +i.closest("tr").dataset.vid);
+  if (!c.variables.length) return flash(box, "Keine Variablen für die Vorlage");
+  openDialog(`<h2 class="full">Als Gerätevorlage speichern</h2>
+    <p class="help full">Gespeichert werden nur die Variablen (Adresse, Datentyp, Byte-Reihenfolge, Faktor, Offset, Einheit, Zähler) – keine IP, Benutzer oder Passwörter.</p>
+    <label class="full">Name *<input name="t_name" maxlength="100" required value="${esc(c.name)}"></label>
+    <label class="full">Beschreibung<textarea name="t_desc" rows="3" maxlength="1000" placeholder="z. B. Gerät, Firmware, Unit-ID, Quelle der Registerliste"></textarea></label>
+    ${ids.length ? `<label class="full inline"><input type="checkbox" name="t_sel" checked> Nur die ${ids.length} ausgewählten Variablen</label>` : ""}`,
+    async form => {
+      const E = form.elements;
+      const r = await api(`/api/connections/${c.id}/device-template`, {method: "POST", body: {
+        name: E.t_name.value, description: E.t_desc.value, ids: E.t_sel?.checked ? ids : null}});
+      await loadAll(); flash($("#connDetail"), `Vorlage „${r.name}“ mit ${r.count} Variablen gespeichert.`);
+    });
+}
+
+function applyTemplateDialog(c, box) {
+  const own = tplsFor(c.type);
+  if (!own.length) return flash(box, "Keine passende eigene Gerätevorlage. Unter „Gerätevorlagen“ importieren oder hier „Als Vorlage speichern“.");
+  openDialog(`<h2 class="full">Variablen aus Gerätevorlage</h2>
+    <label class="full">Vorlage<select name="t_id">${own.map(t => `<option value="${esc(t.id)}">${esc(t.name)} (${t.count})</option>`).join("")}</select></label>
+    <p class="help full" id="tplDesc"></p>`,
+    async form => {
+      const r = await api(`/api/connections/${c.id}/device-templates/${form.elements.t_id.value}/items`);
+      const t = own.find(x => x.id === form.elements.t_id.value);
+      setTimeout(() => showFound(c, $("#connDetail"), r.items, `${r.items.length} Variablen aus Vorlage ${t.name}. Gewünschte anhaken und übernehmen.`), 0);
+    },
+    form => {
+      const upd = () => { $("#tplDesc").textContent = own.find(x => x.id === form.elements.t_id.value)?.description || ""; };
+      form.elements.t_id.onchange = upd; upd();
+      $("button[value=ok]", form).textContent = "Weiter";
+    });
+}
+
+function manageTemplates() {
+  const row = t => `<tr data-tid="${esc(t.id)}"><td><b translate="no">${esc(t.name)}</b>${t.description ? `<br><span class="help">${esc(t.description)}</span>` : ""}</td>
+    <td>${esc(PLUGINS[t.type]?.label || t.type)}</td><td>${t.count}</td>
+    <td><div class="row"><button type="button" class="tExp">Exportieren</button><button type="button" class="tRen">Umbenennen</button><button type="button" class="tDel danger">✕</button></div></td></tr>`;
+  openDialog(`<h2 class="full">Gerätevorlagen</h2>
+    <p class="help full">Eigene Vorlagen entstehen über „Als Vorlage speichern …“ bei einer Verbindung oder per Import einer JSON-Datei. Modbus-Vorlagen erscheinen beim Anlegen unter „Gerätevorlage“ mit dem Zusatz „Eigene:“, alle anderen unter „Variablen aus eigener Gerätevorlage“ bzw. „Aus Vorlage …“.</p>
+    <div class="full tablewrap"><table class="dtab"><thead><tr><th>Name</th><th>Typ</th><th>Variablen</th><th></th></tr></thead>
+      <tbody id="tplRows">${DTPL.items.map(row).join("") || `<tr><td colspan="4" class="muted">Noch keine eigenen Vorlagen.</td></tr>`}</tbody></table></div>
+    <div class="full row"><label class="button">Vorlage importieren (JSON)<input type="file" accept=".json,application/json" id="tplFile" class="hidden"></label>
+      <span class="muted" id="tplMsg"></span></div><p class="help full" id="tplNotes"></p>
+    <div class="full row"><label>Eingebaute Modbus-Vorlage als Ausgangspunkt exportieren<select id="tplBuiltin">${DTPL.builtin.map(n => `<option>${esc(n)}</option>`).join("")}</select></label>
+      <button type="button" id="tplBuiltinExp">Exportieren</button></div>`,
+    async () => {},
+    form => {
+      $("button[value=ok]", form).classList.add("hidden");
+      $("button[value=cancel]", form).textContent = "Schließen";
+      const msg = t => { $("#tplMsg").textContent = t; $("#tplNotes").textContent = ""; };
+      const refresh = async () => { await loadAll(); $("#tplRows").innerHTML = DTPL.items.map(row).join("") || `<tr><td colspan="4" class="muted">Noch keine eigenen Vorlagen.</td></tr>`; wire(); };
+      const wire = () => $$("#tplRows tr[data-tid]").forEach(tr => {
+        const t = DTPL.items.find(x => x.id === tr.dataset.tid);
+        $(".tExp", tr).onclick = () => { location.href = `/api/device-templates/${encodeURIComponent(t.id)}/export`; };
+        $(".tDel", tr).onclick = async () => { if (confirm(`Vorlage "${t.name}" löschen?`)) { await api(`/api/device-templates/${encodeURIComponent(t.id)}`, {method: "DELETE"}); await refresh(); } };
+        $(".tRen", tr).onclick = async () => {
+          const n = prompt("Neuer Name", t.name);
+          if (n == null || !n.trim()) return;
+          try { await api(`/api/device-templates/${encodeURIComponent(t.id)}`, {method: "PUT", body: {name: n.trim(), description: t.description}}); await refresh(); }
+          catch (err) { msg("Fehler: " + err.message); }
+        };
+      });
+      wire();
+      $("#tplBuiltinExp").onclick = () => { location.href = "/api/device-templates/builtin/export?name=" + encodeURIComponent($("#tplBuiltin").value); };
+      $("#tplFile").onchange = async e => {
+        const f = e.target.files[0]; e.target.value = "";
+        if (!f) return;
+        if (f.size > 1024 * 1024) return msg("Datei zu groß (max. 1 MB)");
+        try {
+          const r = await fetch("/api/device-templates/import", {method: "POST", body: await f.text(), headers: {"Content-Type": "application/json", "X-DC": "1"}});
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(d.detail || r.statusText);
+          await refresh();
+          msg(`Vorlage „${d.name}“ mit ${d.count} Variablen importiert.`);
+          $("#tplNotes").textContent = d.notes.join(" ");
+        } catch (err) { msg("Import fehlgeschlagen: " + err.message); }
+      };
+    });
+}
+$("#tplManage").onclick = e => { e.preventDefault(); manageTemplates(); };
 
 function flash(box, msg) { const el = $(".result", box); if (el) el.textContent = msg; }
 

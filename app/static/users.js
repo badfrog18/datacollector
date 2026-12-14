@@ -69,8 +69,28 @@
     $$("#tokList [data-revoke]").forEach(b => b.onclick = async () => {
       const t = TOK.tokens.find(x => x.id === +b.dataset.revoke);
       if (!confirm(`Token „${t.name}“ widerrufen? Skripte mit diesem Token erhalten sofort keinen Zugriff mehr.`)) return;
-      try { await api(`/api/tokens/${t.id}`, {method: "DELETE"}); $("#tokOut").classList.add("hidden"); loadTokens(); } catch (e) { alert(e.message); }
+      try { await api(`/api/tokens/${t.id}`, {method: "DELETE"}); hideTokenOut(); loadTokens(); } catch (e) { alert(e.message); }
     });
+  }
+  // Klartext-Token und QR nur einmal zeigen: weg mit „Fertig“, beim Reiterwechsel und sobald das Token benutzt wurde
+  let tokWatch = null;
+  function hideTokenOut() {
+    clearInterval(tokWatch); tokWatch = null;
+    $("#tokOut").classList.add("hidden");
+    $("#tokValue").value = ""; $("#tokExample").textContent = ""; $("#tokQr").removeAttribute("src");
+  }
+  $("#tokHide").onclick = hideTokenOut;
+  $$(".tab[data-view]").forEach(b => b.addEventListener("click", () => { if (b.dataset.view !== "users") hideTokenOut(); }));
+  function watchTokenUse(id) {
+    clearInterval(tokWatch);
+    tokWatch = setInterval(async () => {
+      if ($("#tokOut").classList.contains("hidden")) { clearInterval(tokWatch); return; }
+      try {
+        const d = await api("/api/tokens");
+        const t = d.tokens.find(x => x.id === id);
+        if (!t || t.last_used) { hideTokenOut(); loadTokens(); }
+      } catch (e) { /* nächster Versuch */ }
+    }, 5000);
   }
   // QR-Code für die Android-App: datacollector://pair?url=…&token=…&name=… (wird nur im Browser erzeugt)
   function showPairQr(token, name) {
@@ -109,6 +129,7 @@
           + `# n8n: HTTP Request → Authentication: Generic Credential Type → Bearer Auth`;
         showPairQr(r.token, r.name);
         $("#tokOut").classList.remove("hidden");
+        watchTokenUse(r.id);
         await loadTokens();
         setTimeout(() => $("#tokValue").select(), 50);
       });

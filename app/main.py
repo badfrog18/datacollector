@@ -22,7 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.routing import Route
 from pydantic import BaseModel, Field as PField
 
-from . import auth, diag, secretutil, store, updates
+from . import adcheck, auth, diag, secretutil, store, updates
 from .collector import browse_connection, manager, test_connection
 from .plugins import REGISTRY, load_plugins
 from .targets import TARGET_TYPES, targets
@@ -70,12 +70,14 @@ async def lifespan(app):
     remote_backup.start()
     retention.start()
     report_mod.start(VERSION)
+    adcheck.start()
     log.info("Datencollector %s gestartet", VERSION)
     yield
     backup.stop()
     remote_backup.stop()
     retention.stop()
     report_mod.stop()
+    adcheck.stop()
     manager.stop_all()
     targets.stop_all()
 
@@ -247,6 +249,7 @@ AUDIT_TEXT = [
     (r"/api/targets/\d+/retention/run", "Verdichtung gestartet"),
     (r"/api/buffer", "Puffer geändert"), (r"/api/import", "Konfiguration eingespielt"),
     (r"/api/users.*", "Benutzer geändert"), (r"/api/auth/.*", "Domänen-Anmeldung geändert"),
+    (r"/api/auth/ldap/recheck", "Neuprüfung der Domänenbenutzer gestartet"),
     (r"/api/views.*", "Ansicht geändert"), (r"/api/me/password", "eigenes Passwort geändert"), (r"/api/me/lang", "Sprache geändert"),
     (r"/api/web-access", "Web-Zugang geändert"), (r"/api/update/install", "Update installiert"),
     (r"/api/update/settings", "Update-Suche geändert"),
@@ -615,6 +618,9 @@ class LdapIn(BaseModel):
     group_editor: str = ""
     group_viewer: str = ""
     default_role: str = ""
+    session_max_h: int = PField(12, ge=0, le=720)
+    recheck_min: int = PField(15, ge=0, le=1440)
+    offline_grace_h: int = PField(24, ge=0, le=720)
 
 
 def _ldap_merge(l: LdapIn):
@@ -631,13 +637,26 @@ def _ldap_merge(l: LdapIn):
     d["user_filter"] = d["user_filter"].strip() or auth.LDAP_DEFAULT["user_filter"]
     if "{user}" not in d["user_filter"]:
         raise HTTPException(400, "Der Benutzerfilter muss {user} enthalten")
+    if 0 < d["recheck_min"] < 5:
+        raise HTTPException(400, "Neuprüfung: 0 (aus) oder 5 bis 1440 Minuten")
     return d
+
+
+def _ldap_state():
+    cfg = auth.ldap_settings()
+    st = dict(adcheck.state)
+    st["enabled"] = bool(cfg.get("enabled"))
+    st["active"] = auth.recheck_active(cfg)
+    st["no_service_account"] = bool(cfg.get("enabled") and not cfg.get("bind_user"))
+    st["blocked_users"] = [u["username"] for u in auth.list_users() if u["source"] == "ad" and u.get("ad_block")]
+    return st
 
 
 @app.get("/api/auth/ldap")
 def ldap_get():
     d = auth.ldap_settings()
     d["bind_password"] = SECRET if d.get("bind_password") else ""
+    d["recheck_state"] = _ldap_state()
     return d
 
 
@@ -649,8 +668,20 @@ def ldap_put(l: LdapIn):
             raise HTTPException(400, "Server und Basis-DN eintragen")
         if not auth.admin_count() and not auth.ENV_PASS:
             raise HTTPException(400, "Zuerst einen lokalen Admin anlegen (Rückfallebene, falls die Domäne nicht erreichbar ist)")
+    was = auth.recheck_active()
     store.set_setting("ldap", d)
+    if auth.recheck_active(d) and not was:
+        # Kulanzzeit beginnt frühestens jetzt (sonst wären Tokens bis zur ersten Prüfung gesperrt)
+        store.set_setting("ad_recheck_since", time.time())
+    adcheck.kick()
     return {"ok": True}
+
+
+@app.post("/api/auth/ldap/recheck")
+async def ldap_recheck():
+    """Domänenbenutzer sofort neu prüfen (Konto, Gruppen, Rolle)."""
+    await run_in_threadpool(adcheck.run_once)
+    return _ldap_state()
 
 
 class LdapTest(BaseModel):

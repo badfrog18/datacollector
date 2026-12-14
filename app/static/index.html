@@ -188,6 +188,12 @@
       <p class="help">Meldet über die Kanäle oben, wenn eine Variable einen Grenzwert über- oder unterschreitet oder keine neuen Werte mehr liefert.</p>
       <p class="help">Gemeldet wird beim Kommen und (mit Entwarnung) beim Gehen, dazwischen nur als Erinnerung. Ausfälle ganzer Verbindungen meldet die Überwachung links.</p>
     </div>
+    <div class="card">
+      <div class="row space"><h2>Anomalie-Erkennung</h2><button id="newAnomaly" class="primary">+ Regel</button></div>
+      <table><thead><tr><th>Aktiv</th><th>Name</th><th>Variable</th><th>Zustand</th><th>Letztes Raster</th><th></th></tr></thead>
+        <tbody id="anomalyList"></tbody></table>
+      <p class="help">Lernt je Variable ein Tages- oder Wochenprofil und meldet über die Kanäle oben, wenn der Verlauf ungewöhnlich ist. In der Lernphase meldet die Regel nichts.</p>
+    </div>
     </div>
   </section>
 
@@ -366,6 +372,7 @@
 <script src="/static/users.js"></script>
 <script src="/static/diag.js"></script>
 <script src="/static/alarms.js"></script>
+<script src="/static/anomalies.js"></script>
 <script src="/static/reports.js"></script>
 </body>
 </html>

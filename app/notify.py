@@ -14,7 +14,7 @@ import time
 import uuid
 from urllib.parse import quote, urlparse
 
-from . import alarms, store
+from . import alarms, anomaly, store
 from .plugins.base import Field
 
 log = logging.getLogger(__name__)
@@ -174,6 +174,7 @@ class Monitor:
         self.get_values = get_values
         self.alarms = alarms.AlarmEngine(store.get_setting("alarm_active", {}) or {})
         self._saved_active = self.alarms.active_ids()
+        self.anomaly = anomaly.Engine()
         self.lock = threading.Lock()
         self.since: dict[str, float] = {}
         self.alerted: dict[str, float] = {}
@@ -197,6 +198,10 @@ class Monitor:
                 self.check_alarms()
             except Exception as e:
                 log.warning("Grenzwert-Prüfung fehlgeschlagen: %s", e)
+            try:
+                self.check_anomalies()
+            except Exception as e:
+                log.warning("Anomalie-Prüfung fehlgeschlagen: %s", e)
 
     def reset_alarm(self, rid: str):
         with self.lock:
@@ -231,6 +236,33 @@ class Monitor:
                                          units.get(rule["vid"], ""))
             res = send(chans, title, body)
             self.last_send = {"ts": now, "title": title.split(": ", 1)[-1], "result": res}
+
+    def check_anomalies(self, now: float | None = None):
+        if self.get_values is None:
+            return
+        rules = anomaly.get_rules()
+        if not rules and not self.anomaly.st:
+            self.anomaly.set_rules([])
+            return
+        cfg = get_cfg()
+        now = time.time() if now is None else now
+        res = self.get_values()
+        values, running, names = res[:3]
+        units = res[3] if len(res) > 3 else {}
+        events = self.anomaly.tick(rules, values, running, now, float(cfg.get("repeat_h") or 0) * 3600)
+        chans = [c for c in cfg["channels"] if c.get("enabled", True)]
+        host = socket.gethostname()
+        for kind, rule, info in events:
+            log.info("Anomalie %s: %s (Wert %s, üblich %s)", kind, rule["name"], info.get("q"), info.get("med"))
+            if not (cfg.get("enabled") and chans) or (kind in ("go", "window") and not cfg.get("recovery")):
+                continue
+            title, body = anomaly.message(kind, rule, info, names.get(rule["vid"], f"Variable {rule['vid']}"), host,
+                                          units.get(rule["vid"], ""), names.get(rule.get("ref_vid"), ""))
+            res = send(chans, title, body)
+            self.last_send = {"ts": now, "title": title.split(": ", 1)[-1], "result": res}
+
+    def anomaly_snapshot(self):
+        return self.anomaly.snapshot(anomaly.get_rules(), time.time())
 
     def alarm_snapshot(self):
         with self.lock:

@@ -4,6 +4,13 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+### Neu
+- **Anomalie-Erkennung** (Reiter „Benachrichtigung“, opt-in je Regel): der Collector lernt je Variable ein Tagesprofil (jeder Tag gleich, Werktag/Wochenende oder je Wochentag) und meldet ungewöhnliche Verläufe über die vorhandenen Kanäle (apprise, E-Mail …). Ohne ML-Bibliotheken: robuste Statistik je Zeitraster (Median und MAD der letzten 7–120 Lerntage, Standard 28), das Profil folgt so den Jahreszeiten.
+- Zwei Arten: **Verlauf** (Mittelwert je 15/30/60 min, z. B. Verbrauch nachts zu hoch) und **Schaltspiele** (Einschaltvorgänge je 60/120/240 min mit Einschaltschwelle, z. B. Wärmepumpe taktet). Optional **Bezugsvariable**: gelernt wird Wert ÷ Bezug (z. B. PV-Leistung ÷ Einstrahlung oder String A ÷ String B), damit trübe Tage keinen Alarm auslösen; Raster mit Bezug unter „Bezug mindestens“ zählen nicht.
+- Ohne Spam: Richtung (zu hoch/zu niedrig/beides), Empfindlichkeit (Vielfaches der Streuung), automatische oder feste Mindestabweichung, Meldung erst nach n auffälligen Rastern in Folge, Entwarnung erst unter 75 % der Schwelle, Erinnerung im Abstand der allgemeinen Einstellung, optionales Zeitfenster. Raster mit zu wenig Werten (Verbindung gestoppt, Lücke) zählen weder für die Meldung noch fürs Lernen. In der Lernphase meldet die Regel nichts; der Lernstand steht in der Liste.
+- **Profil-Ansicht** je Regel: üblicher Wert und Bereich ohne Meldung je Raster, dazu die heutigen Raster (auffällige rot). **Aus Datenbank anlernen** (InfluxDB/SQL) ersetzt das Profil durch die letzten Lerntage aus dem Verlauf, die Regel ist danach sofort scharf; „Neu lernen“ verwirft das Profil. Ändern sich Variable, Art, Bezug, Schwelle, Raster oder Profil, wird automatisch neu gelernt.
+- Gelerntes Profil und offene Meldungen überstehen Neustarts (settings `anomaly_state:<id>`), Regeln in settings `anomaly`. Export/Import der Konfiguration enthält die Regeln (Variablen über Namen). API (nur Admin): `POST /api/notify/anomalies`, `DELETE /api/notify/anomalies/{id}`, `GET …/{id}/profile`, `POST …/{id}/learn`, `POST …/{id}/reset`; `GET /api/notify` liefert `anomalies` und `anomaly_state`. Höchstens 50 Regeln. Tests in tests/test_anomaly.py.
+
 ### Sicherheit
 - **Domänenbenutzer (AD/LDAP) verlieren den Zugang, sobald sie in der Domäne gesperrt werden** (offener mittlerer Befund aus der Prüfung zu v0.24.0). Bisher behielt ein deaktivierter oder aus der Gruppe entfernter Benutzer seine gleitende Sitzung und seine API-Tokens.
 - **Absolute Sitzungsdauer** für Domänenbenutzer (neu „Sitzung höchstens“, Standard 12 h, 0 = nur gleitend wie bisher): danach neu anmelden, auch bei laufender Nutzung. Lokale Benutzer unverändert.

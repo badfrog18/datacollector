@@ -28,6 +28,7 @@ installieren sie unverändert aus PyPI.
 | smbprotocol, pyspnego, cryptography | Zusätzliches Sicherungsziel: SMB-Freigabe | MIT, MIT, Apache-2.0 **oder** BSD-3-Clause |
 | minio, urllib3, certifi, argon2-cffi, pycryptodome | Zusätzliches Sicherungsziel: S3-kompatibler Speicher | Apache-2.0, MIT, MPL-2.0, MIT, BSD/Public Domain |
 | fpdf2, fonttools, Pillow | Verbrauchsberichte als PDF | LGPL-3.0, MIT, MIT-CMU |
+| mcp, mcp-types (offizielle MCP-Python-SDK), sse-starlette, httpx2, httpcore2, PyJWT, jsonschema, referencing, rpds-py, attrs, python-multipart, truststore, opentelemetry-api | MCP-Server `/mcp` für KI-Assistenten | MIT, MIT, BSD-3-Clause, BSD-3-Clause, BSD-3-Clause, MIT, MIT, MIT, MIT, MIT, Apache-2.0, MIT, Apache-2.0 |
 | DejaVu Sans Condensed (in `app/fonts/`) | Schrift der PDF-Berichte (alle Sprachen) | Bitstream-Vera-Lizenz, frei weitergebbar (siehe `app/fonts/LICENSE-DejaVu.txt`) |
 | uPlot (in `app/static/`) | Verlaufsdiagramme | MIT (siehe `uPlot.LICENSE`) |
 | Swagger UI 5.36 (in `app/static/swagger/`) | OpenAPI-Doku unter /api-docs | Apache-2.0 (siehe `LICENSE`, `NOTICE`; enthaltene Bibliotheken in `swagger-ui-bundle.js.LICENSE.txt`: MIT bzw. DOMPurify Apache-2.0/MPL-2.0) |

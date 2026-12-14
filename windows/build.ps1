@@ -9,6 +9,7 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed --name Datencolle
   --add-data "app\static;app\static" --add-data "app\fonts;app\fonts" `
   --collect-submodules app --collect-submodules uvicorn --collect-all s7commplus --collect-submodules asyncua --collect-all apprise --collect-data snap7 --collect-data s7 `
   --collect-submodules pymodbus --collect-submodules paho --collect-submodules influxdb_client --collect-submodules requests --collect-all pysnmp --collect-submodules pyasn1 --collect-submodules serial --collect-submodules ldap3 --collect-submodules xknx --collect-submodules pyzipper --collect-submodules Cryptodome --collect-submodules defusedxml --collect-submodules smbclient --collect-submodules smbprotocol --collect-submodules spnego --collect-submodules minio --collect-submodules bacpypes3 --collect-submodules pycomm3 --collect-all fpdf --collect-submodules fontTools `
+  --collect-submodules mcp --collect-submodules mcp_types --collect-submodules sse_starlette --collect-submodules opentelemetry --copy-metadata opentelemetry-api --collect-all jsonschema_specifications --collect-submodules jwt `
   --collect-submodules psycopg --hidden-import psycopg_binary --hidden-import psycopg_binary._psycopg --hidden-import psycopg_binary.pq --collect-binaries psycopg_binary --hidden-import pymssql._pymssql `
   --hidden-import pystray._win32 --hidden-import win32timezone --hidden-import servicemanager --hidden-import win32serviceutil --hidden-import win32event `
   windows\launcher.py

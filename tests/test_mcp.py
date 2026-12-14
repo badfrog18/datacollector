@@ -1,0 +1,194 @@
+"""MCP-Server /mcp (app/mcp_server.py): Rechte, Werkzeuge, Limits."""
+import json
+import os
+import sys
+import time
+
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from app import apitokens, auth, store  # noqa: E402
+
+H = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
+
+
+@pytest.fixture()
+def env(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from app import main, mcp_server
+    from app.plugins import load_plugins
+    monkeypatch.setattr(store, "DB_PATH", str(tmp_path / "collector.db"))
+    monkeypatch.setattr(store, "_db", None)
+    auth._FAILS.clear()
+    mcp_server.RATE.hits.clear()
+    load_plugins()
+    store.db()
+    admin = auth.create_user({"username": "admin", "pw_hash": auth.hash_pw("geheim123"), "role": "admin"})
+    editor = auth.create_user({"username": "bea", "pw_hash": auth.hash_pw("geheim123"), "role": "bearbeiter"})
+    viewer = auth.create_user({"username": "bet", "pw_hash": auth.hash_pw("geheim123"), "role": "betrachter"})
+    cid = store.create_connection({"name": "SPS", "type": "http_json", "enabled": False, "interval_s": 1,
+                                   "measurement": "", "tags": {},
+                                   "params": {"base_url": "http://10.0.0.5/data", "auth": "Basic", "password": "streng-geheim"}})
+    v1 = store.create_variable(cid, {"name": "Leistung", "params": {"json_path": "p"}, "unit": "W"})
+    store.create_variable(cid, {"name": "Zähler", "params": {"json_path": "e"}, "unit": "kWh"})
+    now = time.time()
+    monkeypatch.setattr(main.manager, "status", lambda: {cid: {
+        "running": True, "state": "verbunden", "error": None, "last_read": now,
+        "values": {str(v1): {"value": 1234.5, "error": None, "ts": now}}}})
+    monkeypatch.setattr(main.manager, "restart_if_running", lambda cid: None)
+    monkeypatch.setattr(main.manager, "start", lambda cid: None)
+    monkeypatch.setattr(main.manager, "stop", lambda cid: None)
+    tok = {name: apitokens.create(uid, name, scope, 30)[0] for name, uid, scope in (
+        ("ar", admin, "read"), ("aw", admin, "write"), ("er", editor, "read"), ("ew", editor, "write"),
+        ("vw", viewer, "write"))}
+    yield TestClient(main.app), main, tok, cid
+    if store._db is not None:
+        store._db.close()
+    store._db = None
+
+
+def rpc(client, token, method, params=None, headers=None):
+    h = {**H, **(headers or {})}
+    if token:
+        h["Authorization"] = f"Bearer {token}"
+    return client.post("/mcp", headers=h, json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}})
+
+
+def call(client, token, tool, **args):
+    r = rpc(client, token, "tools/call", {"name": tool, "arguments": args})
+    assert r.status_code == 200, r.text
+    res = r.json()["result"]
+    text = res["content"][0]["text"]
+    if res.get("isError"):
+        return None, text
+    return json.loads(text), None
+
+
+def tool_names(client, token):
+    r = rpc(client, token, "tools/list")
+    assert r.status_code == 200, r.text
+    return {t["name"] for t in r.json()["result"]["tools"]}
+
+
+def test_auth_and_roles(env):
+    c, main, tok, cid = env
+    assert rpc(c, None, "tools/list").status_code == 401
+    assert rpc(c, "dct_falsch" + "x" * 40, "tools/list").status_code == 401
+    assert rpc(c, tok["vw"], "tools/list").status_code == 403           # Betrachter: kein Zugriff
+    r = rpc(c, tok["ar"], "initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                         "clientInfo": {"name": "t", "version": "1"}})
+    assert r.status_code == 200 and r.json()["result"]["serverInfo"]["name"] == "datencollector"
+    # fremde Webseite (Origin) darf nicht
+    assert rpc(c, tok["ar"], "tools/list", headers={"Origin": "http://evil.example"}).status_code == 403
+
+
+def test_write_tools_hidden_for_read_token(env):
+    c, main, tok, cid = env
+    from app import mcp_server
+    read = tool_names(c, tok["ar"])
+    assert "get_history" in read and not (read & mcp_server.WRITE_TOOLS)
+    assert mcp_server.WRITE_TOOLS <= tool_names(c, tok["ew"])
+    assert not any("delete" in n for n in tool_names(c, tok["aw"]))
+    data, err = call(c, tok["ar"], "create_connection", name="X", type="simulator")
+    assert data is None and "write access" in err
+    assert not any(x["name"] == "X" for x in store.list_connections())
+
+
+def test_read_tools(env):
+    c, main, tok, cid = env
+    d, _ = call(c, tok["er"], "list_connections")
+    assert d[0]["name"] == "SPS" and d[0]["variables"] == 2 and d[0]["state"] == "verbunden"
+    d, _ = call(c, tok["er"], "get_connection", connection="SPS")
+    assert d["params"]["password"] == "********" and "streng-geheim" not in json.dumps(d)
+    d, _ = call(c, tok["er"], "list_variables", search="zäh")
+    assert [v["name"] for v in d["items"]] == ["Zähler"] and d["items"][0]["unit"] == "kWh"
+    d, _ = call(c, tok["er"], "get_current_values", connection="SPS")
+    assert d["items"][0]["value"] == 1234.5 and d["items"][0]["unit"] == "W"
+    d, _ = call(c, tok["er"], "list_connection_types", type="http_json")
+    assert any(f["key"] == "base_url" for f in d["connection_params"])
+    d, err = call(c, tok["er"], "get_connection", connection="Gibtsnicht")
+    assert d is None and "not found" in err
+    d, _ = call(c, tok["er"], "get_diagnostics", log_lines=5)
+    assert "system" in d and d["connections"][0]["name"] == "SPS"
+    d, _ = call(c, tok["er"], "get_alarms")
+    assert d == []
+
+
+def test_history_and_limits(env, monkeypatch):
+    c, main, tok, cid = env
+    from app import api_v1, mcp_server
+    store.create_target({"name": "Influx", "type": "influxdb", "enabled": True, "params": {}})
+
+    async def fake_hist(tid, conn, meas, fields, s, e, points):
+        return {f: [[int((s + i * 60) * 1000), float(i)] for i in range(points)] for f in fields}, 60
+    monkeypatch.setitem(api_v1._ctx, "history", fake_hist)
+    d, _ = call(c, tok["ar"], "get_history", connection="SPS", variables=["Leistung"], points=50)
+    s = d["series"]["Leistung"]
+    assert s["unit"] == "W" and len(s["points"]) == 50 and s["stats"]["max"] == 49 and s["stats"]["min"] == 0
+    assert s["points"][0][0].endswith("Z")
+    d, _ = call(c, tok["ar"], "get_history", connection="SPS", variables=["Leistung"], summary_only=True)
+    assert "points" not in d["series"]["Leistung"]
+    d, err = call(c, tok["ar"], "get_history", connection="SPS", variables=["Leistung"], points=5000)
+    assert d is None                                         # über dem Limit von 1000
+    monkeypatch.setattr(mcp_server, "MAX_CHARS", 500)
+    d, err = call(c, tok["ar"], "get_history", connection="SPS", variables=["Leistung"], points=200)
+    assert d is None and "too large" in err
+
+
+def test_configure(env):
+    c, main, tok, cid = env
+    d, err = call(c, tok["ew"], "create_connection", name="Sim", type="simulator", interval_s=2)
+    assert err is None and d["enabled"] is False
+    new = next(x for x in store.list_connections() if x["name"] == "Sim")
+    assert new["interval_s"] == 2
+    d, err = call(c, tok["ew"], "create_connection", name="Sim", type="simulator")
+    assert "already exists" in err
+    d, err = call(c, tok["ew"], "create_connection", name="Kaputt", type="gibtsnicht")
+    assert d is None and "Unbekannter Verbindungstyp" in err
+    # SQL als Quelle nur Admin
+    sql = next((k for k, cls in main.REGISTRY.items() if main._is_sql_source(k)), None)
+    if sql:
+        d, err = call(c, tok["ew"], "create_connection", name="Q", type=sql, params={"host": "x"})
+        assert d is None and "Admin" in err
+    # Ändern: Passwort bleibt, Adresswechsel ohne neues Passwort abgelehnt
+    d, err = call(c, tok["ew"], "update_connection", connection="SPS", interval_s=10)
+    assert err is None
+    sps = store.get_connection(cid)
+    assert sps["interval_s"] == 10 and sps["params"]["password"] == "streng-geheim"
+    d, err = call(c, tok["ew"], "update_connection", connection="SPS", params={"base_url": "http://evil.example/"})
+    assert d is None and "Passwort" in err
+    assert store.get_connection(cid)["params"]["base_url"] == "http://10.0.0.5/data"
+    # Variablen anlegen
+    d, err = call(c, tok["ew"], "add_variables", connection="Sim", variables=[
+        {"name": "Sinus", "params": {}, "unit": "W"}, {"name": "Zähler", "params": {}, "unit": "kWh", "meter": "strom_bezug"}])
+    assert err is None and d["created"] == ["Sinus", "Zähler"]
+    vs = {v["name"]: v for v in store.list_variables(new["id"])}
+    assert vs["Zähler"]["meter"]["kind"] == "strom_bezug" and vs["Zähler"]["unit"] == "kWh"
+    d, _ = call(c, tok["ew"], "add_variables", connection="Sim", variables=[{"name": "Sinus"}])
+    assert d["created"] == [] and d["skipped"][0]["reason"] == "exists"
+    # Änderungsprotokoll mit Token-Name
+    rows = store.db().execute("SELECT username, action FROM audit ORDER BY id").fetchall()
+    assert any("Token „ew“" in r[0] and r[1] == "MCP: Verbindung angelegt" for r in rows)
+    assert any(r[1] == "MCP: Variablen angelegt" for r in rows)
+    assert not any(r[1] == "Änderung" for r in rows)
+
+
+def test_test_connection_redacts(env, monkeypatch):
+    c, main, tok, cid = env
+    from app import diag
+    monkeypatch.setattr(diag, "run_test", lambda conn, vs, running=False: {
+        "ok": False, "values": {}, "info": {},
+        "steps": [{"id": "handshake", "status": "fail", "detail": "http://u:pw@host/?password=abc failed"}]})
+    d, err = call(c, tok["aw"], "test_connection", connection="SPS")
+    assert err is None and "abc" not in json.dumps(d) and ":pw@" not in json.dumps(d)
+
+
+def test_rate_limit(env, monkeypatch):
+    c, main, tok, cid = env
+    from app import mcp_server
+    monkeypatch.setattr(mcp_server.RATE, "per_min", 3)
+    codes = [rpc(c, tok["ar"], "tools/list").status_code for _ in range(4)]
+    assert codes == [200, 200, 200, 429]
+    assert rpc(c, tok["er"], "tools/list").status_code == 200       # anderer Token, eigenes Kontingent
+

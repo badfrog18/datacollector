@@ -1038,7 +1038,7 @@
  "Web-Zugang geändert": "Webový přístup změněn",
  "Web-Zugang im Netzwerk (Windows)": "Webový přístup v síti (Windows)",
  "Webhook-URL": "URL webhooku",
- "Wechselrichter, Zähler, Wärmepumpen usw. über Modbus TCP (Port 502). Vorlagen für SMA, Fronius, SolarEdge/SunSpec und Eastron-Zähler.": "Střídače, měřiče, tepelná čerpadla atd. přes Modbus TCP (port 502). Šablony pro SMA, Fronius, SolarEdge/SunSpec a elektroměry Eastron.",
+ "Wechselrichter, Zähler, Wärmepumpen usw. über Modbus TCP (Port 502). Gerätevorlagen für Wechselrichter, Zähler, Wallboxen und Wärmepumpen.": "Střídače, měřiče, tepelná čerpadla apod. přes Modbus TCP (port 502). Šablony zařízení pro střídače, měřiče, wallboxy a tepelná čerpadla.",
  "Wechselrichter-Nr. (DeviceId)": "Č. střídače (DeviceId)",
  "Wenn du das liest, funktioniert die Benachrichtigung. 👍": "Pokud čtete toto, oznámení fungují. 👍",
  "Wert": "Hodnota",
@@ -1311,5 +1311,6 @@
  "„{0}“ ist in einer Leseabfrage nicht erlaubt": "„{0}“ není v čtecím dotazu povoleno",
  "⚠️ Datencollector: {0} gestört": "⚠️ Datencollector: {0} – porucha",
  "✅ Datencollector: {0} beendet": "✅ Datencollector: {0} ukončen",
- "✅ Datencollector: {0} wieder OK": "✅ Datencollector: {0} opět OK"
+ "✅ Datencollector: {0} wieder OK": "✅ Datencollector: {0} opět OK",
+ "Unit-ID / Slave-ID": "Unit-ID / Slave-ID"
 }

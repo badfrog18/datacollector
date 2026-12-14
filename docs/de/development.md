@@ -29,6 +29,8 @@ class MeinTyp(ConnectionPlugin):
 * Optional `supports_browse = True` und `browse()` für „Variablen suchen“: Liste von `{"name", "label", "info", "params", "scale"?, "group"?, "meter"?}`.
 * Formulare entstehen automatisch aus `connection_fields`/`variable_fields`.
 * Neue Texte in `app/static/lang/*.json` übersetzen (`tools/i18n_check.py`).
+* Optional `validate_variable(params)`: prüft Variablen-Parameter beim Speichern (Exception mit Meldung = abgelehnt), z. B. die Formel-Syntax.
+* Optional `endpoint()` bzw. die Klassenattribute `transport` (`"tcp"`/`"udp"`) und `default_port`, damit *Verbindung testen* weiß, wohin die Verbindung geht. Standard: Felder `host`/`port`/`url`.
 * Unter Windows den neuen `type_id` im Selbsttest (`app/win_main.py`) ergänzen.
 
 ## Wiki pflegen
@@ -36,7 +38,7 @@ class MeinTyp(ConnectionPlugin):
 Das Wiki liegt in `docs/de` und `docs/en` (gleiche Dateinamen in beiden Sprachen). Die Einstellungs-Tabellen zwischen `<!-- AUTO:… -->` werden erzeugt:
 
 ```sh
-python tools/gen_docs.py           # Tabellen aus dem Programm neu erzeugen
+python tools/gen_docs.py           # Tabellen aus dem Programm neu erzeugen (--check prüft nur)
 pip install mkdocs-material mkdocs-static-i18n
 mkdocs serve                       # Vorschau unter http://127.0.0.1:8000
 ```

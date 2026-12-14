@@ -11,7 +11,7 @@ Der Datencollector läuft auf vier Arten. Die Oberfläche ist überall gleich.
 
 ## Unraid
 
-Sobald der Datencollector in **Community Applications** aufgenommen ist: dort nach „Datencollector“ suchen und *Installieren*. Bis dahin die Vorlage von Hand holen (Terminal):
+In **Community Applications** nach „Datencollector“ suchen und *Installieren*. Alternativ die Vorlage von Hand holen (Terminal):
 
 ```sh
 mkdir -p /boot/config/plugins/dockerMan/templates-user
@@ -23,6 +23,7 @@ Dann **Docker → Container hinzufügen → Vorlage „Datencollector“**, Port
 
 * **Update:** Docker-Reiter → *Nach Updates suchen* → *Update anwenden*. Danach die Oberfläche mit Strg+F5 neu laden.
 * **USB-Geräte** (RS485-Adapter, Lesekopf): in der Vorlage *Add another Path, Port, Variable, Label or Device* → *Device* → z. B. `/dev/serial/by-id/usb-…`.
+* **Sicherungen auf eine andere Freigabe:** unter *Show more settings* den **Backup folder** ändern, siehe [Konfig-Sicherung](backup.md).
 * **KNX-Routing, KEBA (UDP 7090):** Netzwerktyp *Host* verwenden (siehe [KNX](connections/knx.md), [Energie](connections/energy.md)).
 
 ## Docker / Docker Compose
@@ -48,6 +49,7 @@ Ein Beispiel für Compose liegt im Repository (`docker-compose.yml`). Das Image 
 | `FORWARDED_ALLOW_IPS` | – | IPs von Reverse-Proxies, deren `X-Forwarded-*` gelten |
 | `UPDATE_CHECK` | `1` | `0` schaltet die Versionsabfrage bei GitHub ab |
 | `PUID` / `PGID` | `99` / `100` | Benutzer, unter dem der Container läuft |
+| `BACKUP_DIR` | `<Datenordner>/backups` | Ordner für die [Konfig-Sicherung](backup.md), z. B. `/backups` mit eigenem Volume |
 | `LOG_LEVEL` | `INFO` | `DEBUG` für mehr Details |
 
 ## Windows

@@ -34,7 +34,7 @@ The UI language is selected at the top right (and on the login page), see [Langu
 
 ## 5. Test and start
 
-**Test read** reads everything once without writing. Then **Start**. The list shows every value live.
+**Test connection** checks address, reachability, port and protocol step by step and reads all variables once without writing (see [Connection test and diagnostics](diagnostics.md)). Then **Start**. The list shows every value live.
 
 ### Connection status
 

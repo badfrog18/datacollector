@@ -81,6 +81,7 @@ nav:
       - connections/meter-readers.md
       - connections/smarthome.md
       - connections/http-json.md
+      - connections/formula.md
       - connections/sql-source.md
       - connections/simulator.md
   - Daten:
@@ -88,9 +89,12 @@ nav:
       - writing.md
       - history.md
       - meters.md
+      - grafana.md
   - Betrieb:
       - users.md
       - notifications.md
+      - diagnostics.md
+      - backup.md
       - updates.md
       - security.md
       - languages.md

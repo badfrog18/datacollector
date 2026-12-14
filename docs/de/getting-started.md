@@ -34,7 +34,7 @@ Reiter **Datenbanken → + Neue Datenbank**: Typ wählen, Zugangsdaten eintragen
 
 ## 5. Testen und starten
 
-**Test lesen** liest alles einmal, ohne zu schreiben. Dann **Starten**. Die Liste zeigt jeden Wert live.
+**Verbindung testen** prüft Schritt für Schritt Adresse, Erreichbarkeit, Port und Protokoll und liest alle Variablen einmal, ohne zu schreiben (siehe [Verbindungstest und Diagnose](diagnostics.md)). Dann **Starten**. Die Liste zeigt jeden Wert live.
 
 ### Status einer Verbindung
 

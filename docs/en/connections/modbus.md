@@ -33,11 +33,24 @@ Choose a **device template** in the connection; **Search variables** then lists 
 | Webasto Unite / Vestel EVC04 | 255 | Load Management → Modbus TCP. |
 | Webasto Next | 255 | Enable Modbus in the app/web interface. |
 | Mennekes AMTRON Compact 2.0s | 50 | Modbus TCP in the web interface. |
+| Huawei SUN2000 | 1 | Via SDongle/Smart Dongle. Grid/battery values only with smart meter (DTSU666-H) or LUNA2000. |
+| Kostal Plenticore / plus / G3 | 71 | **Port 1502.** Word order CDAB by default. |
+| Victron GX (Cerbo GX, Venus OS) | 100 | Enable Modbus TCP on the GX device. |
+| Sungrow SH hybrid (RT/RS) | 1 | 32-bit values with low word first. |
+| SolaX X1/X3 Hybrid G3/G4 | 1 | Voltage L2/L3 only on X3. G5/G6 and X1-Mini differ. |
+| GoodWe ET/EH/BT/BH | 247 | Only with LAN module or firmware with Modbus TCP; older Wi-Fi sticks speak UDP 8899 only. |
+| Growatt (protocol V1.24) | 1 | Usually RS485 (9600 baud) via Modbus RTU. |
+| Lambda EU-L | 1 | First module (heat pump 1, boiler 1, heating circuit 1). Set energy counters to CDAB if values look wrong. |
+| iDM Navigator 2.0 | 1 | Enable Modbus TCP in the Navigator. |
+| Stiebel Eltron WPM via ISG | 1 | ISG web/plus required. Total counters = kWh part + 1000 × MWh part. Not for ventilation units (LWZ). |
+| Nibe S series | 1 | S1155/S1255/S1156/S1256/S320/S325/S330/S332, SMO S40 with built-in Modbus TCP. |
+
+The templates from Huawei on are based on the manufacturer documentation and not yet tested on real hardware (📄 in the [device list](https://github.com/badfrog18/datacollector/blob/main/GERAETE.md)). Feedback welcome as a GitHub issue.
 
 ## Settings
 
 <!-- AUTO:conn:modbus_tcp -->
-**Modbus TCP** – Inverters, meters, heat pumps etc. via Modbus TCP (port 502). Templates for SMA, Fronius, SolarEdge/SunSpec and Eastron meters.
+**Modbus TCP** – Inverters, meters, heat pumps etc. via Modbus TCP (port 502). Device templates for inverters, meters, wallboxes and heat pumps.
 
 **Search variables** is supported.
 

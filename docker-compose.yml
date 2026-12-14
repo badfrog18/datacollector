@@ -24,6 +24,8 @@ services:
       # optional: Notfall-Zugang als Admin (Benutzer werden in der WebUI verwaltet)
       # - WEBUI_USER=admin
       # - WEBUI_PASSWORD=geheim
+      # optional: Konfig-Sicherungen in eigenen Ordner (zusätzlich Volume /pfad/backups:/backups)
+      # - BACKUP_DIR=/backups
       # optional: InfluxDB vorbelegen (sonst in der WebUI eintragen)
       # - INFLUX_URL=http://192.168.x.x:8086
       # - INFLUX_ORG=home

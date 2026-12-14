@@ -1038,7 +1038,7 @@
  "Web-Zugang geändert": "Webtoegang gewijzigd",
  "Web-Zugang im Netzwerk (Windows)": "Webtoegang in het netwerk (Windows)",
  "Webhook-URL": "Webhook-URL",
- "Wechselrichter, Zähler, Wärmepumpen usw. über Modbus TCP (Port 502). Vorlagen für SMA, Fronius, SolarEdge/SunSpec und Eastron-Zähler.": "Omvormers, meters, warmtepompen enz. via Modbus TCP (poort 502). Sjablonen voor SMA, Fronius, SolarEdge/SunSpec en Eastron-meters.",
+ "Wechselrichter, Zähler, Wärmepumpen usw. über Modbus TCP (Port 502). Gerätevorlagen für Wechselrichter, Zähler, Wallboxen und Wärmepumpen.": "Omvormers, meters, warmtepompen enz. via Modbus TCP (poort 502). Apparaatsjablonen voor omvormers, meters, laadpalen en warmtepompen.",
  "Wechselrichter-Nr. (DeviceId)": "Omvormernr. (DeviceId)",
  "Wenn du das liest, funktioniert die Benachrichtigung. 👍": "Als je dit leest, werken de meldingen. 👍",
  "Wert": "Waarde",
@@ -1311,5 +1311,6 @@
  "„{0}“ ist in einer Leseabfrage nicht erlaubt": "„{0}” is niet toegestaan in een leesquery",
  "⚠️ Datencollector: {0} gestört": "⚠️ Datencollector: {0} gestoord",
  "✅ Datencollector: {0} beendet": "✅ Datencollector: {0} beëindigd",
- "✅ Datencollector: {0} wieder OK": "✅ Datencollector: {0} weer OK"
+ "✅ Datencollector: {0} wieder OK": "✅ Datencollector: {0} weer OK",
+ "Unit-ID / Slave-ID": "Unit-ID / Slave-ID"
 }

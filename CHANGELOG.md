@@ -4,6 +4,10 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.23.0] – 2026-12-14
+
+Keine inkompatiblen Änderungen (kein BREAKING). Update wie gewohnt; die Konfiguration wird beim Start automatisch übernommen.
+
 ### Neu
 - **Verbindung testen** (ersetzt „Test lesen“): prüft aus dem Container bzw. Dienst heraus in Stufen *Adresse auflösen (DNS) → Ping → Port (TCP) bzw. serielle Schnittstelle → Protokoll-Verbindung → Testwert* und erklärt Fehler je Stufe, z. B. „No route to host“ (Gerät/VLAN/Firewall/Docker-Netz), „Connection refused“ (Port zu/Dienst aus), Zeitüberschreitung, DNS. Zeigt auch die eigene Absender-IP. Nutzt die Werte aus dem Formular, auch ungespeichert; im Dialog „Neue Verbindung“ schon vor dem Speichern. UDP-Geräte (SNMP, KEBA, KNX-Tunneling) überspringen den Port-Test. Ping geht ohne Root (unprivilegiertes ICMP) oder wird übersprungen.
 - **Diagnose-Seite** (neuer Reiter): je Verbindung Status, Lesedauer (letzte/Ø/max der letzten 60), Zyklen, verbunden seit, Neuverbindungen, Variablen mit Fehler und Test-Knopf; je Datenbank Schreib- und Eingangsrate (Datensätze/min, Mittel 5 min), Puffer-Füllstand, verworfene Datensätze; Verlauf der letzten Fehler; letzte Warnungen aus dem Protokoll; Systeminfo (Version, Laufzeit, freier Speicher). Aktualisiert sich alle 5 s.
@@ -26,9 +30,17 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 - Docker-Image basiert jetzt auf Python 3.13 (vorher 3.12); alle Abhängigkeiten haben Wheels für amd64 und arm64. Windows-EXE bleibt vorerst auf 3.12 (#1).
 - paho-mqtt 2.2 (Fehlerbehebungen bei Keepalive, QoS-2-Zählung und fehlerhaften Paketen) (#8).
 - CI: GitHub Actions auf aktuelle Major-Versionen (Node 24) angehoben, weiter auf Commit-SHAs gepinnt: checkout 7.0.1, setup-python 7.1.0, setup-qemu 4.4.0, setup-buildx 4.4.1, login 4.8.0, metadata 6.2.0 (#2–#7).
+- Unraid-Vorlage: neue Felder *Backup folder* (`/backups`) und `BACKUP_DIR` für die Konfig-Sicherung auf einer eigenen Freigabe (Standard weiter im appdata-Ordner).
+- Modbus TCP: Beschreibung nennt alle Arten von Gerätevorlagen.
+- Wiki: neue Seiten *Berechnet (Formel)*, *Verbindungstest und Diagnose*, *Konfig-Sicherung*, *Grafana-Dashboards*; Grenzwert-Alarme, neue Modbus-Vorlagen, `BACKUP_DIR`, Plugin-Hooks und Sicherheitshinweise ergänzt. README (EN/DE) auf den neuen Stand gebracht.
 - Unraid-Vorlage und CA-Profil verweisen für Support jetzt auf den Forum-Thread https://forums.unraid.net/topic/201595-support-badfrog18-datencollector/ (vorher GitHub-Issues).
 
+### Sicherheit
+- Konfig-Sicherung: hochgeladene Dateien mit Triggern oder Views werden abgelehnt. Sie wären beim Wiederherstellen in die laufende Datenbank übernommen worden und dort bei Zugriffen mitgelaufen (nur Admins können hochladen; Schwere mittel).
+
 ### Behoben
+- Docker: ein mit `BACKUP_DIR` gesetzter eigener Sicherungsordner wurde von Docker als root angelegt, die Sicherung scheiterte dann an fehlenden Rechten. Der Container übernimmt den Ordner jetzt beim Start für `PUID`/`PGID`.
+- Übersetzung „Unit-ID / Slave-ID“ fehlte in sechs Sprachen.
 - Benachrichtigungen: mehrzeilige Störungs- und Entwarnungsmeldungen wurden nicht übersetzt (nur einzelne Zeilen), wenn als Sprache nicht Deutsch eingestellt war.
 - Passwörter/Tokens in Fehlermeldungen (z. B. Tasmota-URL mit `?password=…`) werden im Verbindungsstatus, in der Diagnose und im Testergebnis durch `***` ersetzt.
 - JSON-Pfad: Schlüssel mit Punkten (z. B. OBIS-Kennzahlen `1.8.0` vom AMIS-Leser) werden jetzt gelesen, statt mit `KeyError '1'` zu scheitern. Betrifft MQTT und alle HTTP/JSON-Quellen. Danke an @ChristianAT (#10).

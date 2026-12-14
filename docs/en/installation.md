@@ -11,7 +11,7 @@ Datencollector runs in four ways. The web UI is the same everywhere.
 
 ## Unraid
 
-Once Datencollector is listed in **Community Applications**: search for "Datencollector" and click *Install*. Until then fetch the template manually (terminal):
+Search for "Datencollector" in **Community Applications** and click *Install*. Alternatively fetch the template manually (terminal):
 
 ```sh
 mkdir -p /boot/config/plugins/dockerMan/templates-user
@@ -23,6 +23,7 @@ Then **Docker → Add Container → template "Datencollector"**, check the port 
 
 * **Update:** Docker tab → *Check for updates* → *Apply update*. Then reload the web UI with Ctrl+F5.
 * **USB devices** (RS485 adapter, IR head): in the template *Add another Path, Port, Variable, Label or Device* → *Device* → e.g. `/dev/serial/by-id/usb-…`.
+* **Backups on another share:** change **Backup folder** under *Show more settings*, see [Configuration backup](backup.md).
 * **KNX routing, KEBA (UDP 7090):** use network type *Host* (see [KNX](connections/knx.md), [Energy](connections/energy.md)).
 
 ## Docker / Docker Compose
@@ -48,6 +49,7 @@ A compose example is in the repository (`docker-compose.yml`). Images are availa
 | `FORWARDED_ALLOW_IPS` | – | Reverse-proxy IPs whose `X-Forwarded-*` headers are trusted |
 | `UPDATE_CHECK` | `1` | `0` disables the GitHub version check |
 | `PUID` / `PGID` | `99` / `100` | User the container runs as |
+| `BACKUP_DIR` | `<data folder>/backups` | Folder for the [configuration backup](backup.md), e.g. `/backups` with its own volume |
 | `LOG_LEVEL` | `INFO` | `DEBUG` for more detail |
 
 ## Windows

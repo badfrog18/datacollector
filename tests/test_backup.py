@@ -94,6 +94,17 @@ def test_upload_pruefung(db):
     assert not [f for f in os.listdir(backup.backup_dir()) if f.endswith(".tmp")]
 
 
+def test_upload_mit_trigger_abgelehnt(db):
+    import sqlite3
+    p = os.path.join(backup.backup_dir(), backup.create("manuell")["name"])
+    c = sqlite3.connect(p)
+    c.execute("CREATE TRIGGER t AFTER INSERT ON audit BEGIN DELETE FROM users; END")
+    c.commit()
+    c.close()
+    with pytest.raises(backup.BackupError):
+        backup.save_upload(open(p, "rb").read())
+
+
 def test_neuere_version_abgelehnt(db, monkeypatch):
     name = backup.create("manuell")["name"]
     monkeypatch.setattr(backup, "_version", "0.22.0")

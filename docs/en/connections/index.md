@@ -14,6 +14,7 @@ Each type has its own settings. The tables on these pages are generated directly
 | [Meter reading heads](meter-readers.md) | SML/D0 reading head, Tasmota reading head, AI-on-the-Edge | electricity, water, gas meters |
 | [Smart home](smarthome.md) | Shelly, Tasmota, Home Assistant, IP-Symcon | plugs, relays, sensors |
 | [HTTP/REST (JSON)](http-json.md) | HTTP/REST | anything with a JSON interface |
+| [Calculated (formula)](formula.md) | Formula | self-consumption, sums, differences from other values |
 | [SQL as a source](sql-source.md) | MSSQL, MariaDB, PostgreSQL | values from other databases |
 | [Simulator](simulator.md) | Simulator | test values without a device |
 

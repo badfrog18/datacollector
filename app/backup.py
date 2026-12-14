@@ -206,12 +206,17 @@ def check_file(p: str) -> dict:
             if c.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
                 raise BackupError("Sicherungsdatei ist beschädigt")
             tables = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            # Trigger/Views gibt es im eigenen Schema nicht; aus einer fremden Datei würden sie beim
+            # Wiederherstellen in die laufende Datenbank übernommen und dort bei jedem Zugriff mitlaufen.
+            extra = c.execute("SELECT count(*) FROM sqlite_master WHERE type IN ('trigger','view')").fetchone()[0]
         finally:
             c.close()
     except sqlite3.DatabaseError as e:
         raise BackupError(f"Sicherungsdatei nicht lesbar: {e}")
     if not REQUIRED_TABLES <= tables:
         raise BackupError("Keine Sicherungsdatei des Datencollectors (Tabellen fehlen)")
+    if extra:
+        raise BackupError("Keine Sicherungsdatei des Datencollectors (enthält Trigger oder Views)")
     meta = _meta(p)
     bv, cv = _vtuple(meta.get("version")), _vtuple(_version)
     if bv and cv and bv > cv:

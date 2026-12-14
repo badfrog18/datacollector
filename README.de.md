@@ -4,10 +4,12 @@
 
 Liest Werte aus Geräten und schreibt sie in eine oder mehrere Datenbanken. Läuft als Docker-Container (z. B. auf Unraid), als Windows-Programm oder direkt auf einem Raspberry Pi.
 
-* **Quellen (Verbindungen):** Siemens S7 (S7CommPlus), Siemens S7 (PUT/GET), Modbus TCP mit Gerätevorlagen (SMA, Fronius, SolarEdge/SunSpec, Eastron, Wallboxen KEBA, Alfen, Phoenix/Wallbe, Webasto, Mennekes), Modbus RTU (RS485), MQTT, OPC UA, SNMP, Fronius (Solar API), KEBA-Wallbox (UDP), go-e Charger, evcc, HTTP/REST (JSON), Shelly, Tasmota, Home Assistant, IP-Symcon, KNX (KNXnet/IP), Stromzähler-Lesekopf (SML/D0, USB/TCP/WLAN), Wasserzähler (AI-on-the-Edge), SQL-Abfragen (MSSQL/MariaDB/PostgreSQL), Simulator
+* **Quellen (Verbindungen):** Siemens S7 (S7CommPlus), Siemens S7 (PUT/GET), Modbus TCP mit Gerätevorlagen (Wechselrichter SMA, Fronius, SolarEdge/SunSpec, Huawei, Kostal, Victron, Sungrow, SolaX, GoodWe, Growatt; Zähler Eastron; Wallboxen KEBA, Alfen, Phoenix/Wallbe, Webasto, Mennekes; Wärmepumpen Lambda, iDM, Stiebel Eltron, Nibe), Modbus RTU (RS485), MQTT, OPC UA, SNMP, Fronius (Solar API), KEBA-Wallbox (UDP), go-e Charger, evcc, HTTP/REST (JSON), Shelly, Tasmota, Home Assistant, IP-Symcon, KNX (KNXnet/IP), Stromzähler-Lesekopf (SML/D0, USB/TCP/WLAN), Wasserzähler (AI-on-the-Edge), SQL-Abfragen (MSSQL/MariaDB/PostgreSQL), berechnete Variablen (Formeln), Simulator
 * **Geräteliste:** alle unterstützten Geräte mit Schnittstelle und Teststand stehen in [GERAETE.md](GERAETE.md).
 * **Ziele (Datenbanken):** InfluxDB 2.x, Microsoft SQL Server, MariaDB/MySQL, PostgreSQL – pro Verbindung auswählbar
 * **Verlauf und Benutzer:** Diagramme direkt aus der Datenbank, voreingestellte Ansichten für Betrachter im Browser, Benutzerverwaltung mit Rollen (Admin/Bearbeiter/Betrachter) und Anmeldung mit Active-Directory-Konto
+* **Überwachung:** Verbindungstest in Stufen (DNS → Ping → Port → Protokoll → Testwert) mit Fehlererklärung, Diagnose-Seite (Lesedauern, Schreibraten, Puffer, letzte Fehler), Benachrichtigung bei Störungen und Grenzwert-Alarme je Variable
+* **Konfig-Sicherung:** täglich automatisch, Herunterladen, Hochladen, Wiederherstellen; fertige **Grafana-Dashboards** für alle Datenbanken unter [grafana/](grafana/README.md)
 * **Sprachen:** Deutsch, English, Français, Italiano, Español, Nederlands, Polski, Čeština – pro Benutzer umschaltbar (siehe *Sprache*)
 
 Alles wird über die Weboberfläche eingerichtet: Verbindung anlegen, Variablen wählen, starten.
@@ -25,6 +27,10 @@ Alles wird über die Weboberfläche eingerichtet: Verbindung anlegen, Variablen 
 | `app/targets.py` | Schreibziele (InfluxDB, MSSQL, MariaDB, PostgreSQL), je Ziel eigener Schreib-Thread und Puffer |
 | `app/diskqueue.py` | Festplatten-Puffer bei Datenbank-Ausfall (`/data/puffer/`) |
 | `app/notify.py` | Benachrichtigungen bei Störungen |
+| `app/alarms.py` | Grenzwert-Alarme je Variable (Auswertung) |
+| `app/formula.py` | Formel-Parser für berechnete Variablen (ohne `eval`) |
+| `app/diag.py` | Verbindungstest in Stufen, Diagnose-Daten, Maskierung von Geheimnissen |
+| `app/backup.py` | Automatische Konfig-Sicherung und Wiederherstellen |
 | `app/auth.py` | Benutzer, Rollen, Anmeldung (lokal und Active Directory/LDAP), Ansichten, Änderungsprotokoll |
 | `app/i18n.py` | Übersetzung für Benachrichtigungen und das Windows-Tray |
 | `app/static/i18n.js` | Sprachumschaltung der Weboberfläche |
@@ -39,6 +45,8 @@ Alles wird über die Weboberfläche eingerichtet: Verbindung anlegen, Variablen 
 | `unraid/CA-EINREICHUNG.md` | Anleitung und Forum-Text für die Aufnahme in Community Applications |
 | `docs/de/`, `docs/en/`, `mkdocs.yml` | Wiki (MkDocs), wird bei jedem Push als GitHub Pages veröffentlicht |
 | `tools/gen_docs.py` | Erzeugt die Einstellungs-Tabellen im Wiki aus den Plugins |
+| `grafana/`, `tools/gen_grafana.py` | Grafana-Dashboards (DE/EN) und ihr Generator |
+| `tests/` | Tests (`pytest`) |
 | `docs/img/` | Bildschirmfotos für GitHub-Seite und Wiki (Demo-Daten) |
 | `ca_profile.xml` | Repo-Profil für Unraid Community Applications |
 | `docker-compose.yml` | Beispiel für Docker Compose |
@@ -50,7 +58,7 @@ Alles wird über die Weboberfläche eingerichtet: Verbindung anlegen, Variablen 
 
 Bei jedem Push auf `main` baut GitHub Actions das Image `ghcr.io/badfrog18/datacollector:latest`.
 
-Sobald der Datencollector in **Community Applications** aufgenommen ist, reicht dort die Suche nach „Datencollector“ und *Installieren*; dann entfällt Schritt 1. Stand der Aufnahme und Vorgehen: [unraid/CA-EINREICHUNG.md](unraid/CA-EINREICHUNG.md).
+Der Datencollector ist in **Community Applications** enthalten: dort nach „Datencollector“ suchen und *Installieren*; dann entfällt Schritt 1.
 
 1. Vorlage auf den Unraid-Server holen (Terminal):
    ```
@@ -58,7 +66,7 @@ Sobald der Datencollector in **Community Applications** aufgenommen ist, reicht 
    wget -O /boot/config/plugins/dockerMan/templates-user/my-Datencollector.xml \
      https://raw.githubusercontent.com/badfrog18/datacollector/main/unraid/datacollector.xml
    ```
-2. Unraid: **Docker → Container hinzufügen → Vorlage „Datencollector“**. Port (Standard 8090) setzen, anwenden. Das Feld *Emergency admin password* (erweiterte Ansicht) ist nur ein Notfall-Zugang und bleibt am besten leer. Die Vorlage ist für Community Applications englisch beschriftet; die Sprache der Weboberfläche ist oben rechts umschaltbar.
+2. Unraid: **Docker → Container hinzufügen → Vorlage „Datencollector“**. Port (Standard 8090) setzen, anwenden. Das Feld *Emergency admin password* (erweiterte Ansicht) ist nur ein Notfall-Zugang und bleibt am besten leer. Die Vorlage ist für Community Applications englisch beschriftet; die Sprache der Weboberfläche ist oben rechts umschaltbar. Unter *Backup folder* (erweiterte Ansicht) können die Konfig-Sicherungen auf eine andere Freigabe gelegt werden.
 3. WebUI öffnen: `http://<unraid-ip>:8090`. Beim ersten Start fragt sie nach dem **Einrichtungscode**: Er steht im Container-Log (Docker → Datencollector → *Logs*, Zeile „ERSTEINRICHTUNG“) und in `/mnt/user/appdata/datacollector/EINRICHTUNGSCODE.txt`. Code eingeben und den ersten Admin anlegen.
 
 **Update:** In Unraid im Docker-Reiter „Nach Updates suchen“ und beim Container „Update anwenden“ klicken (oder „Aktualisierung erzwingen“). Danach die Weboberfläche mit Strg+F5 neu laden. Die Konfiguration bleibt in `/mnt/user/appdata/datacollector`. Die laufende Version steht unter `http://<unraid-ip>:8090/api/status`.
@@ -72,7 +80,9 @@ Ohne GitHub geht es weiterhin lokal: Ordner nach `/mnt/user/appdata/datacollecto
 2. **+ Neue Verbindung** → Typ wählen (z. B. *Siemens S7 (S7CommPlus)*, *Fronius (Solar API)*, *Modbus TCP*), IP bzw. Zugangsdaten eintragen. Die Hinweise zu den einzelnen Typen stehen weiter unten.
 3. **Variablen suchen** liest die verfügbaren Werte aus dem Gerät (bei der SPS die Symboltabelle, bei Modbus die gewählte Gerätevorlage) – anhaken und übernehmen. Oder **+ Variable** und Adresse eintippen.
 4. In den Einstellungen der Verbindung unter **Schreiben nach** die Datenbanken anhaken. Nichts angehakt = in alle aktiven Datenbanken.
-5. **Test lesen** prüft alles einmal, ohne zu schreiben. Dann **Starten**.
+5. **Verbindung testen** prüft Adresse, Erreichbarkeit, Port und Protokoll in Stufen und liest alles einmal, ohne zu schreiben. Dann **Starten**.
+
+Weitere Funktionen mit eigener Wiki-Seite: [Verbindungstest und Diagnose](https://badfrog18.github.io/datacollector/diagnostics/), [Berechnet (Formel)](https://badfrog18.github.io/datacollector/connections/formula/), [Konfig-Sicherung](https://badfrog18.github.io/datacollector/backup/), [Grafana-Dashboards](https://badfrog18.github.io/datacollector/grafana/).
 
 ### Adressen (Siemens S7)
 
@@ -208,6 +218,8 @@ Reiter **Benachrichtigung**: Kanäle anlegen (E-Mail/SMTP, Pushover, Telegram, n
 Ist eine gestartete Verbindung oder eine aktive Datenbank länger als die eingestellte Zeit (Standard 5 min) gestört oder ein Puffer über der Warnschwelle, kommt eine Meldung mit Fehlertext; optional eine Erinnerung alle x Stunden und eine Entwarnung, sobald es wieder läuft.
 Die Sprache der Meldungen wird im selben Reiter unter *Sprache der Meldungen* eingestellt (unabhängig von der Sprache der Oberfläche).
 
+**Grenzwert-Alarme:** im selben Reiter Regeln je Variable mit *über*, *unter*, *gleich*, *ungleich* oder *kein neuer Wert seit X min*, mit Hysterese, Verzögerung und optionalem Zeitfenster (z. B. „PV unter 50 W zwischen 10:00 und 16:00“). Meldung beim Kommen und mit Entwarnung beim Gehen. Details im [Wiki](https://badfrog18.github.io/datacollector/notifications/).
+
 ## Sprache
 
 Die Weboberfläche gibt es auf Deutsch, Englisch, Französisch, Italienisch, Spanisch, Niederländisch, Polnisch und Tschechisch. Die Auswahl steht oben rechts im Benutzermenü und auf der Anmeldeseite.
@@ -252,6 +264,19 @@ Bei Modbus TCP und Modbus RTU kann in der Verbindung eine **Gerätevorlage** gew
 | Webasto Unite / Vestel EVC04 | 255 | Modbus in der Weboberfläche (Load Management → Modbus TCP) aktivieren. |
 | Webasto Next | 255 | Modbus in der App/Weboberfläche aktivieren. |
 | Mennekes AMTRON Compact 2.0s | 50 | Modbus TCP in der Weboberfläche aktivieren. |
+| Huawei SUN2000 | 1 | Über SDongle/Smart Dongle. Netz-/Akkuwerte nur mit Smart Meter bzw. LUNA2000. |
+| Kostal Plenticore / plus / G3 | 71 | **Port 1502**, Wortreihenfolge ab Werk CDAB. |
+| Victron GX | 100 | Modbus TCP im GX-Gerät einschalten. |
+| Sungrow SH-Hybrid | 1 | 32-Bit-Werte mit niederwertigem Wort zuerst. |
+| SolaX X1/X3 Hybrid G3/G4 | 1 | Input-Register. G5/G6 und X1-Mini weichen ab. |
+| GoodWe ET/EH/BT/BH | 247 | Nur mit LAN-Modul bzw. Firmware mit Modbus TCP. |
+| Growatt (V1.24) | 1 | Meist RS485 über Modbus RTU. |
+| Lambda EU-L | 1 | Erstes Modul (Wärmepumpe, Boiler, Heizkreis 1). |
+| iDM Navigator 2.0 | 1 | Modbus TCP im Navigator freischalten. |
+| Stiebel Eltron WPM über ISG | 1 | ISG web/plus nötig; nicht für Lüftungsgeräte (LWZ). |
+| Nibe S-Serie | 1 | Eingebautes Modbus TCP. |
+
+Die Vorlagen ab Huawei sind nach Herstellerdoku erstellt und noch nicht an echter Hardware getestet (📄 in [GERAETE.md](GERAETE.md)).
 
 Eigene Variablen können zwei neue Felder nutzen: **Skalierungsregister (SunSpec)** – Wert = Rohwert × 10^SF – und **Ungültiger Rohwert** (z. B. `0x8000`), der dann nicht geschrieben wird.
 
@@ -435,7 +460,7 @@ class MeinTyp(ConnectionPlugin):
         return {v["id"]: 42 for v in variables}
 ```
 
-`read()` liefert pro Variable einen Wert oder eine Exception; fehlt eine Variable im Ergebnis, wird für sie in diesem Zyklus nichts geschrieben. Optional `supports_browse = True` und `browse()` für „Variablen suchen“.
+`read()` liefert pro Variable einen Wert oder eine Exception; fehlt eine Variable im Ergebnis, wird für sie in diesem Zyklus nichts geschrieben. Optional `supports_browse = True` und `browse()` für „Variablen suchen“, `validate_variable(params)` zum Prüfen beim Speichern und `endpoint()`/`transport`/`default_port` für *Verbindung testen*.
 
 Image neu bauen, fertig – Formulare in der WebUI entstehen automatisch aus `connection_fields`/`variable_fields`.
 
@@ -451,6 +476,8 @@ Der Collector fragt alle 12 Stunden bei GitHub nach der neuesten Version (nur di
 * **Anmeldung immer aktiv**, Rollen werden bei jedem Aufruf im Server geprüft (siehe *Benutzer und Anmeldung*).
 * **Passwörter und Tokens** von Geräten und Datenbanken zeigt die Oberfläche nie an (`********`). Wird die Adresse, der Port oder die Verschlüsselung einer Verbindung geändert, muss das Passwort neu eingegeben werden – so kann niemand eine Verbindung auf einen eigenen Rechner umbiegen und sich das gespeicherte Passwort schicken lassen.
 * **Export** (*Sicherung*) enthält keine Passwörter, Tokens und HTTP-Header. Nach einem Import diese neu eintragen.
+* **Konfig-Sicherungen** enthalten dagegen Passwörter/Tokens und Passwort-Hashes (ohne Sitzungen), damit das Wiederherstellen vollständig ist. Nur Admins dürfen sie herunterladen, hochladen und einspielen; Dateien 0600, Ordner 0700. Hochgeladene Dateien werden vorher geprüft (SQLite, Integrität, Tabellen, keine Trigger/Views, Version). Sicherungsordner bzw. Freigabe entsprechend schützen.
+* **Formeln** werden mit einem eigenen Parser ausgewertet, nie mit `eval`.
 * **Sprachdateien** sind reine Daten: Übersetzungen werden nur als Text eingesetzt (nie als HTML), der Sprachcode wird streng geprüft (keine Pfade).
 * Schutz gegen Fremdseiten-Angriffe (CSRF: eigener Kopf + Origin-Prüfung), Sicherheits-Header (CSP, `X-Frame-Options`). Optional `ALLOWED_HOSTS=collector.firma.local,192.168.178.60` – dann werden nur diese Hostnamen angenommen.
 * **HTTPS:** Docker/Pi mit `HTTPS=1` (selbstsigniertes Zertifikat wird in `<Datenordner>/tls/` erzeugt, Fingerprint im Log) oder eigenes Zertifikat mit `TLS_CERT=/data/cert.pem` und `TLS_KEY=/data/key.pem`. Windows: beim *Web-Zugang im Netzwerk* Häkchen *HTTPS*. Bei Docker auf Unraid ist der Port dann `https://<unraid-ip>:8090`.

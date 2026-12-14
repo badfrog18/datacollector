@@ -1039,7 +1039,7 @@
  "Web-Zugang geändert": "Web access changed",
  "Web-Zugang im Netzwerk (Windows)": "Web access in the network (Windows)",
  "Webhook-URL": "Webhook URL",
- "Wechselrichter, Zähler, Wärmepumpen usw. über Modbus TCP (Port 502). Vorlagen für SMA, Fronius, SolarEdge/SunSpec und Eastron-Zähler.": "Inverters, meters, heat pumps etc. via Modbus TCP (port 502). Templates for SMA, Fronius, SolarEdge/SunSpec and Eastron meters.",
+ "Wechselrichter, Zähler, Wärmepumpen usw. über Modbus TCP (Port 502). Gerätevorlagen für Wechselrichter, Zähler, Wallboxen und Wärmepumpen.": "Inverters, meters, heat pumps etc. via Modbus TCP (port 502). Device templates for inverters, meters, wallboxes and heat pumps.",
  "Wechselrichter-Nr. (DeviceId)": "Inverter no. (DeviceId)",
  "Wenn du das liest, funktioniert die Benachrichtigung. 👍": "If you read this, notifications work. 👍",
  "Wert": "Value",

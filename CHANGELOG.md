@@ -4,6 +4,17 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+### Sicherheit
+- **Domänenbenutzer (AD/LDAP) verlieren den Zugang, sobald sie in der Domäne gesperrt werden** (offener mittlerer Befund aus der Prüfung zu v0.24.0). Bisher behielt ein deaktivierter oder aus der Gruppe entfernter Benutzer seine gleitende Sitzung und seine API-Tokens.
+- **Absolute Sitzungsdauer** für Domänenbenutzer (neu „Sitzung höchstens“, Standard 12 h, 0 = nur gleitend wie bisher): danach neu anmelden, auch bei laufender Nutzung. Lokale Benutzer unverändert.
+- **Regelmäßige Neuprüfung** mit dem Dienstkonto (neu „Neuprüfung alle“, Standard 15 min, 0 = aus) für jeden Domänenbenutzer mit Sitzung oder API-Token: Konto nicht mehr vorhanden, deaktiviert, abgelaufen (`accountExpires`) oder in keiner eingetragenen Gruppe mehr → Sitzungen enden, Tokens gelten nicht mehr (Benutzerliste zeigt „gesperrt (Domäne)“ mit Grund). Kommt das Konto zurück, gibt die nächste Prüfung oder Anmeldung den Zugang wieder frei, Tokens müssen nicht neu angelegt werden. Rolle aus den Gruppen geändert → wird sofort übernommen. Passwort in der Domäne nach Sitzungsbeginn geändert (`pwdLastSet`) → Sitzungen enden, Tokens bleiben.
+- **Domäne nicht erreichbar:** nichts wird geändert, Sitzungen und Tokens gelten noch die Kulanzzeit lang (neu „Kulanzzeit bei Ausfall“, Standard 24 h ab der letzten erfolgreichen Prüfung), danach werden sie gesperrt, bis die Domäne wieder antwortet. Lokale Benutzer und der Notfall-Admin (`WEBUI_PASSWORD`) sind nie betroffen.
+- Ohne Dienstkonto ist keine Neuprüfung möglich (der Collector kennt das Benutzerpasswort nicht); die Karte weist darauf hin, die absolute Sitzungsdauer gilt trotzdem. Domänen-Anmeldung abgeschaltet → Sitzungen und Tokens von Domänenbenutzern gelten nicht mehr.
+- Anmeldung lehnt jetzt auch abgelaufene Domänenkonten ab (`accountExpires`).
+- Protokoll: Sperren, Freigeben, Rollenwechsel, beendete Sitzungen, Ausfall und Wiederkehr der Domäne stehen im Änderungsprotokoll (Benutzer „Domäne“), Ausfall nur einmal je Störung.
+- Karte „Anmeldung mit Domänenkonto“: Stand der letzten Prüfung, gesperrte Benutzer, Knopf „Jetzt prüfen“. API: neue Felder `session_max_h`, `recheck_min`, `offline_grace_h` und `recheck_state` (nur lesen) in `GET/PUT /api/auth/ldap`, neu `POST /api/auth/ldap/recheck` (nur Admin, nicht mit API-Token). `GET /api/users` liefert zusätzlich `ad_block` und `ad_checked`.
+- Datenbank: neue Spalten `users.ad_checked`, `users.ad_block`, `sessions.created` (werden beim Start angelegt). Bestehende Sitzungen bekommen als Beginn ihren letzten Verlängerungszeitpunkt, die Kulanzzeit bestehender Domänenbenutzer beginnt mit dem Update. Kein BREAKING. Tests in tests/test_adcheck.py (ldap3-Mock).
+
 ## [0.24.0] – 2026-12-14
 
 Keine inkompatiblen Änderungen (kein BREAKING). Update wie gewohnt; neue Tabellen/Spalten legt der Collector beim Start bzw. beim ersten Schreiben selbst an. **Grafana-Dashboards neu importieren** (InfluxDB-Fehler behoben, Einheit im Namen).

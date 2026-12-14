@@ -72,7 +72,10 @@ def _user_row(r):
 
 
 def public_user(u):
-    return {k: u[k] for k in ("id", "username", "display", "role", "source", "enabled", "views", "last_login")}
+    out = {k: u[k] for k in ("id", "username", "display", "role", "source", "enabled", "views", "last_login")}
+    out["ad_checked"] = u.get("ad_checked")
+    out["ad_block"] = u.get("ad_block") or ""
+    return out
 
 
 def list_users():
@@ -101,7 +104,7 @@ def create_user(data):
 
 def update_user(uid, data):
     cols, vals = [], []
-    for k in ("display", "pw_hash", "role", "enabled", "views", "last_login", "source", "lang"):
+    for k in ("display", "pw_hash", "role", "enabled", "views", "last_login", "source", "lang", "ad_checked", "ad_block"):
         if k in data:
             v = data[k]
             if k == "views":
@@ -146,8 +149,8 @@ def new_session(uid) -> str:
     with store._lock:
         now = time.time()
         store.db().execute("DELETE FROM sessions WHERE expires<?", (now,))
-        store.db().execute("INSERT INTO sessions(token,user_id,expires) VALUES(?,?,?)",
-                           (hashlib.sha256(tok.encode()).hexdigest(), uid, now + SESSION_S))
+        store.db().execute("INSERT INTO sessions(token,user_id,expires,created) VALUES(?,?,?,?)",
+                           (hashlib.sha256(tok.encode()).hexdigest(), uid, now + SESSION_S, now))
         store.db().commit()
     return tok
 
@@ -157,15 +160,62 @@ def session_user(tok):
         return None
     h = hashlib.sha256(tok.encode()).hexdigest()
     with store._lock:
-        r = store.db().execute("SELECT user_id, expires FROM sessions WHERE token=?", (h,)).fetchone()
+        r = store.db().execute("SELECT user_id, expires, created FROM sessions WHERE token=?", (h,)).fetchone()
         if not r or r["expires"] < time.time():
             return None
-        # gleitende Sitzung: bei Nutzung verlängern (höchstens einmal pro Minute schreiben)
-        if r["expires"] - time.time() < SESSION_S - 60:
+    u = get_user(r["user_id"])
+    if not u or not u["enabled"]:
+        return None
+    if u["source"] == "ad":
+        # Domänenbenutzer: absolute Höchstdauer und Ergebnis der regelmäßigen Neuprüfung (adcheck)
+        cfg = ldap_settings()
+        max_s = float(cfg.get("session_max_h") or 0) * 3600
+        if (max_s and time.time() - (r["created"] or 0) > max_s) or ad_denied(u, cfg):
+            with store._lock:
+                store.db().execute("DELETE FROM sessions WHERE token=?", (h,))
+                store.db().commit()
+            return None
+    # gleitende Sitzung: bei Nutzung verlängern (höchstens einmal pro Minute schreiben)
+    if r["expires"] - time.time() < SESSION_S - 60:
+        with store._lock:
             store.db().execute("UPDATE sessions SET expires=? WHERE token=?", (time.time() + SESSION_S, h))
             store.db().commit()
-    u = get_user(r["user_id"])
-    return u if u and u["enabled"] else None
+    return u
+
+
+def end_sessions(uid, before=None) -> int:
+    """Alle Sitzungen eines Benutzers beenden (optional nur die vor einem Zeitpunkt begonnenen)."""
+    with store._lock:
+        if before is None:
+            cur = store.db().execute("DELETE FROM sessions WHERE user_id=?", (uid,))
+        else:
+            cur = store.db().execute("DELETE FROM sessions WHERE user_id=? AND created<?", (uid, before))
+        store.db().commit()
+    return cur.rowcount
+
+
+def recheck_active(cfg=None) -> bool:
+    """Regelmäßige Neuprüfung der Domänenbenutzer: nur mit Dienstkonto möglich (ohne Benutzerpasswort)."""
+    cfg = cfg or ldap_settings()
+    return bool(cfg.get("enabled") and cfg.get("bind_user") and int(cfg.get("recheck_min") or 0) > 0)
+
+
+def ad_denied(u, cfg=None) -> str | None:
+    """Grund, warum ein Domänenbenutzer gerade keinen Zugang hat (Sitzung und API-Token), sonst None."""
+    if not u or u.get("source") != "ad":
+        return None
+    cfg = cfg or ldap_settings()
+    if not cfg.get("enabled"):
+        return "Domänen-Anmeldung ist abgeschaltet"
+    if u.get("ad_block"):
+        return u["ad_block"]
+    if recheck_active(cfg):
+        since = float(store.get_setting("ad_recheck_since", 0) or 0)
+        last = max(u.get("ad_checked") or 0, u.get("last_login") or 0, since)
+        limit = int(cfg.get("recheck_min") or 0) * 60 + float(cfg.get("offline_grace_h") or 0) * 3600
+        if time.time() - last > limit:
+            return "Domäne seit der Kulanzzeit nicht erreichbar"
+    return None
 
 
 def end_session(tok):
@@ -290,11 +340,13 @@ def login(username: str, password: str):
             raise LoginError("Benutzername oder Passwort falsch")
         if u and not u["enabled"]:
             raise LoginError("Benutzer ist gesperrt")
+        now = time.time()
         if u:
-            update_user(u["id"], {"role": info["role"], "display": info["display"], "last_login": time.time()})
+            update_user(u["id"], {"role": info["role"], "display": info["display"], "last_login": now,
+                                  "ad_checked": now, "ad_block": ""})
         else:
             uid = create_user({"username": name, "display": info["display"], "role": info["role"], "source": "ad"})
-            update_user(uid, {"last_login": time.time()})
+            update_user(uid, {"last_login": now, "ad_checked": now})
         return get_user(username=name)
     raise LoginError("Benutzername oder Passwort falsch")
 
@@ -314,6 +366,9 @@ LDAP_DEFAULT = {
     "group_editor": "",
     "group_viewer": "",
     "default_role": "",           # Rolle für Domänenbenutzer ohne passende Gruppe ("" = kein Zugang)
+    "session_max_h": 12,          # absolute Höchstdauer einer Sitzung von Domänenbenutzern (0 = nur gleitend)
+    "recheck_min": 15,            # Konto, Gruppen und Rolle alle N min neu prüfen (nur mit Dienstkonto, 0 = aus)
+    "offline_grace_h": 24,        # Domäne nicht erreichbar: so lange gelten Sitzungen/Tokens weiter, dann gesperrt
 }
 
 
@@ -396,7 +451,7 @@ def ldap_authenticate(cfg, username, password, detail=False):
         raise LoginError("Domänen-Anmeldung: Server und Basis-DN eintragen")
     username = username.split("@")[0] if cfg.get("domain") and username.lower().endswith("@" + cfg["domain"].lower()) else username
     flt = (cfg.get("user_filter") or LDAP_DEFAULT["user_filter"]).replace("{user}", _esc(username))
-    attrs = ["cn", "displayName", "sAMAccountName", "uid", "userAccountControl"]
+    attrs = ATTRS
     if cfg.get("bind_user"):
         # Dienstkonto sucht den Benutzer, dann Anmeldung mit dessen DN
         svc = _bind(cfg, cfg["bind_user"], cfg.get("bind_password", ""))
@@ -417,33 +472,93 @@ def ldap_authenticate(cfg, username, password, detail=False):
             raise LoginError("Benutzer im Verzeichnis nicht gefunden (Basis-DN/Filter prüfen)")
         entry = conn.entries[0]
     try:
-        uac = int(entry.userAccountControl.value) if "userAccountControl" in entry and entry.userAccountControl.value else 0
-    except Exception:
-        uac = 0
-    if uac & 2:
+        out = _evaluate(conn, cfg, entry, username)
+    finally:
         conn.unbind()
+    if out["disabled"]:
         raise LoginError("Domänenkonto ist deaktiviert")
-    groups = _groups_of(conn, cfg, entry.entry_dn)
-    role, resolved = None, {}
-    for r, key in (("admin", "group_admin"), ("bearbeiter", "group_editor"), ("betrachter", "group_viewer")):
-        dn = _group_dn(conn, cfg, cfg.get(key, ""))
-        resolved[r] = dn
-        if dn and dn.lower() in groups and (role is None or RANK[r] > RANK[role]):
-            role = r
-    conn.unbind()
-    if role is None and cfg.get("default_role") in ROLES:
-        role = cfg["default_role"]
-    def val(a):
-        return str(entry[a].value) if a in entry and entry[a].value else ""
-    name = val("sAMAccountName") or val("uid") or username
-    out = {"username": name, "display": val("displayName") or val("cn"), "role": role, "dn": entry.entry_dn}
+    if out["expired"]:
+        raise LoginError("Domänenkonto ist abgelaufen")
     if detail:
-        out["groups"] = sorted(groups)
-        out["group_dns"] = resolved
         return out
-    if role is None:
+    if out["role"] is None:
         raise LoginError("Keine Berechtigung: Benutzer ist in keiner der eingetragenen Gruppen")
     return out
+
+
+ATTRS = ["cn", "displayName", "sAMAccountName", "uid", "userAccountControl", "accountExpires", "pwdLastSet"]
+_FILETIME_NEVER = (0, 0x7FFFFFFFFFFFFFFF)
+
+
+def _filetime(v) -> float | None:
+    """AD-Zeitwert (FILETIME, 100 ns seit 1601, oder schon datetime) -> Unix-Zeit; 0/„nie“ -> None."""
+    import datetime as _dt
+    if v is None or v == "":
+        return None
+    if isinstance(v, _dt.datetime):
+        if v.year <= 1601 or v.year >= 9999:
+            return None
+        return (v if v.tzinfo else v.replace(tzinfo=_dt.timezone.utc)).timestamp()
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return None
+    if n in _FILETIME_NEVER or n < 0:
+        return None
+    return n / 1e7 - 11644473600
+
+
+def _evaluate(conn, cfg, entry, username, resolved=None):
+    """Konto- und Gruppenstand eines gefundenen Verzeichniseintrags (für Anmeldung und Neuprüfung)."""
+    def raw(a):
+        return entry[a].value if a in entry and entry[a].value not in (None, []) else None
+    try:
+        uac = int(raw("userAccountControl") or 0)
+    except (TypeError, ValueError):
+        uac = 0
+    exp = _filetime(raw("accountExpires"))
+    groups = _groups_of(conn, cfg, entry.entry_dn)
+    if resolved is None:
+        resolved = {}
+    role = None
+    for r, key in (("admin", "group_admin"), ("bearbeiter", "group_editor"), ("betrachter", "group_viewer")):
+        if r not in resolved:
+            resolved[r] = _group_dn(conn, cfg, cfg.get(key, ""))
+        dn = resolved[r]
+        if dn and dn.lower() in groups and (role is None or RANK[r] > RANK[role]):
+            role = r
+    if role is None and cfg.get("default_role") in ROLES:
+        role = cfg["default_role"]
+
+    def val(a):
+        v = raw(a)
+        return str(v) if v is not None else ""
+    return {"username": val("sAMAccountName") or val("uid") or username, "display": val("displayName") or val("cn"),
+            "role": role, "dn": entry.entry_dn, "disabled": bool(uac & 2),
+            "expired": bool(exp and exp < time.time()), "pwd_last_set": _filetime(raw("pwdLastSet")),
+            "groups": sorted(groups), "group_dns": dict(resolved)}
+
+
+def ldap_service_conn(cfg):
+    """Verbindung mit dem Dienstkonto (für die Neuprüfung). Wirft LoginError, wenn nicht möglich."""
+    if not cfg.get("bind_user"):
+        raise LoginError("Kein Dienstkonto eingetragen")
+    if not cfg.get("server") or not cfg.get("base_dn"):
+        raise LoginError("Domänen-Anmeldung: Server und Basis-DN eintragen")
+    return _bind(cfg, cfg["bind_user"], cfg.get("bind_password", ""))
+
+
+def ldap_lookup(conn, cfg, username, resolved=None):
+    """Benutzer per Dienstkonto nachschlagen -> Stand wie _evaluate oder None (nicht mehr vorhanden).
+    Verbindungsfehler werfen ldap3-Ausnahmen bzw. LoginError (Aufrufer wertet als „nicht erreichbar“)."""
+    flt = (cfg.get("user_filter") or LDAP_DEFAULT["user_filter"]).replace("{user}", _esc(username))
+    ok = conn.search(cfg["base_dn"], flt, attributes=ATTRS, size_limit=2)
+    res = conn.result or {}
+    if not ok and res.get("result") not in (0, 4, 32, None):   # 4 = sizeLimit, 32 = noSuchObject
+        raise LoginError(f"Suche fehlgeschlagen: {res.get('description', '')}")
+    if not conn.entries:
+        return None
+    return _evaluate(conn, cfg, conn.entries[0], username, resolved)
 
 
 # ---------- Ansichten ----------

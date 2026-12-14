@@ -281,9 +281,14 @@
           <label>AD-Gruppe für Betrachter<input name="group_viewer" placeholder="Collector-Betrachter"></label>
           <label>Ohne passende Gruppe<select name="default_role"><option value="">kein Zugang</option><option value="betrachter">Betrachter</option><option value="bearbeiter">Bearbeiter</option></select></label>
           <p class="help full">Gruppenname (cn) oder kompletter DN. Verschachtelte Gruppen werden berücksichtigt. Die Rolle wird bei jeder Anmeldung aus den Gruppen übernommen; Ansichten können danach in der Benutzerliste zusätzlich freigegeben werden.</p>
+          <label>Sitzung höchstens (h)<input name="session_max_h" type="number" min="0" max="720" step="1"><span class="help">Danach muss sich ein Domänenbenutzer neu anmelden, auch wenn er aktiv ist. 0 = nur gleitend</span></label>
+          <label>Neuprüfung alle (min)<input name="recheck_min" type="number" min="0" max="1440" step="1"><span class="help">Konto, Gruppen und Rolle von Benutzern mit Sitzung oder API-Token. Braucht das Dienstkonto. 0 = aus</span></label>
+          <label>Kulanzzeit bei Ausfall (h)<input name="offline_grace_h" type="number" min="0" max="720" step="1"><span class="help">Domäne nicht erreichbar: so lange gelten Sitzungen und Tokens weiter, dann gesperrt. Lokale Benutzer sind nicht betroffen</span></label>
+          <p class="help full">Gesperrt, deaktiviert, abgelaufen oder aus allen Gruppen entfernt: Sitzungen enden und API-Tokens gelten nicht mehr. Passwort in der Domäne geändert: Sitzungen enden.</p>
           <div class="full row"><button class="primary">Speichern</button>
             <input id="ldapTestUser" placeholder="Test: Benutzer"><input id="ldapTestPw" type="password" placeholder="Passwort" autocomplete="new-password"><button type="button" id="ldapTestBtn">Anmeldung testen</button></div>
         </form>
+        <div class="row"><span class="help" id="ldapRecheckInfo"></span><button type="button" id="ldapRecheckBtn">Jetzt prüfen</button></div>
         <pre class="result" id="ldapResult"></pre>
       </div>
       <div class="card hidden" id="webAccessCard">

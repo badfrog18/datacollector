@@ -5,6 +5,7 @@ import json
 import os
 import sqlite3
 import threading
+import time
 
 from . import units
 
@@ -54,7 +55,9 @@ CREATE TABLE IF NOT EXISTS users (
     enabled INTEGER NOT NULL DEFAULT 1,
     views TEXT NOT NULL DEFAULT '[]',
     last_login REAL,
-    lang TEXT NOT NULL DEFAULT ''
+    lang TEXT NOT NULL DEFAULT '',
+    ad_checked REAL,
+    ad_block TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS views (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -69,7 +72,8 @@ CREATE TABLE IF NOT EXISTS views (
 CREATE TABLE IF NOT EXISTS sessions (
     token TEXT PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    expires REAL NOT NULL
+    expires REAL NOT NULL,
+    created REAL NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS api_tokens (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -129,6 +133,17 @@ def db():
                 _db.execute("ALTER TABLE views ADD COLUMN period TEXT NOT NULL DEFAULT ''")
             if "lang" not in [r["name"] for r in _db.execute("PRAGMA table_info(users)")]:  # Sprache, seit v0.21
                 _db.execute("ALTER TABLE users ADD COLUMN lang TEXT NOT NULL DEFAULT ''")
+            ucols = [r["name"] for r in _db.execute("PRAGMA table_info(users)")]
+            if "ad_checked" not in ucols:  # Neuprüfung von Domänenbenutzern, seit v0.25
+                _db.execute("ALTER TABLE users ADD COLUMN ad_checked REAL")
+                _db.execute("UPDATE users SET ad_checked=? WHERE source='ad'", (time.time(),))
+            if "ad_block" not in ucols:
+                _db.execute("ALTER TABLE users ADD COLUMN ad_block TEXT NOT NULL DEFAULT ''")
+            if "created" not in [r["name"] for r in _db.execute("PRAGMA table_info(sessions)")]:
+                # Beginn der Sitzung (absolute Höchstdauer); alte Sitzungen: ungefähr aus dem Ablauf (gleitend 12 h)
+                _db.execute("ALTER TABLE sessions ADD COLUMN created REAL NOT NULL DEFAULT 0")
+                _db.execute("UPDATE sessions SET created=expires-?",
+                            (float(os.environ.get("SESSION_HOURS", "12")) * 3600,))
             _db.commit()
             _migrate_influx(_db)
         return _db

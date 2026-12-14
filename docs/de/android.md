@@ -18,7 +18,7 @@ Die App kommt als APK, nicht über einen Store:
 2. In der App **QR-Code scannen**, oder Adresse und Token (`dct_…`) von Hand eingeben.
 3. Die App testet die Verbindung und speichert das Token **AES-GCM-verschlüsselt** mit einem Schlüssel im Android Keystore (keine Android-Sicherung). Eine bestehende Kopplung wird erst nach Rückfrage ersetzt. Bei `http://` mit nicht privater Adresse warnt die App.
 
-Das Token gilt wie ein Token des Benutzers; „nur lesen“ genügt. **Betrachter-Tokens** zeigen die für Betrachter freigegebenen Dashboards und Ansichten, **Admin/Bearbeiter** zusätzlich Alarm-Meldungen. Beim Entkoppeln das Token bitte auch in der Weboberfläche widerrufen. Ein ungültig gewordenes Token (widerrufen, abgelaufen, Benutzer gesperrt) meldet die App mit „Kopplung nicht mehr gültig“.
+Das Token gilt wie ein Token des Benutzers; „nur lesen“ genügt, am besten das eines Betrachters (sofern keine Alarme gebraucht werden). Ohne HTTPS nur im LAN oder per VPN koppeln. Ein Kopplungslink (`datacollector://pair…`) fragt immer mit der Zieladresse nach. **Betrachter-Tokens** zeigen die für Betrachter freigegebenen Dashboards und Ansichten, **Admin/Bearbeiter** zusätzlich Alarm-Meldungen. Beim Entkoppeln das Token bitte auch in der Weboberfläche widerrufen. Ein ungültig gewordenes Token (widerrufen, abgelaufen, Benutzer gesperrt) meldet die App mit „Kopplung nicht mehr gültig“.
 
 ## Dashboard, Ansichten, Weboberfläche
 

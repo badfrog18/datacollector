@@ -3,7 +3,7 @@
 Echt getestet. Der Collector **abonniert** Topics und merkt sich die letzte Nachricht. Pro Abfrageintervall wird dieser Wert geschrieben; mit „MQTT-Werte schreiben: nur neue Nachrichten“ nur, wenn seit dem letzten Zyklus etwas Neues kam.
 
 * **Topic:** Wildcards `+`/`#` sind erlaubt, dann zählt die neueste passende Nachricht.
-* **JSON-Pfad** (optional): `ENERGY.Power`, `sensors[0].value`.
+* **JSON-Pfad** (optional): `ENERGY.Power`, `sensors[0].value`. Schlüssel mit Punkten wie die OBIS-Kennzahl `1.8.0` gehen direkt (`1.8.0`, verschachtelt `SML.1.8.0`).
 * **Datentyp** auto/zahl/bool/text. `ON/OFF`, `true/false`, `ein/aus` werden zu bool.
 * **Variablen suchen** lauscht 5 s auf dem Topic-Filter (Standard `#`) und listet alle Topics bzw. JSON-Felder mit aktuellem Wert.
 * **Max. Alter:** verhindert, dass alte (z. B. retained) Werte endlos weitergeschrieben werden, wenn ein Gerät offline ist.
@@ -17,6 +17,8 @@ Echt getestet. Der Collector **abonniert** Topics und merkt sich die letzte Nach
 | Zigbee2MQTT-Thermometer | `zigbee2mqtt/wohnzimmer` | `temperature` |
 | openWB 2.x Ladeleistung | `openWB/chargepoint/1/get/power` | – |
 | openWB 1.9 Zählerstand | `openWB/lp/1/kWhCounter` | – |
+| AMIS-Leser (Netz OÖ), Bezug in Wh | `amis/data` | `1.8.0` |
+| AMIS-Leser, Saldo in W | `amis/data` | `saldo` |
 
 ## Einstellungen
 

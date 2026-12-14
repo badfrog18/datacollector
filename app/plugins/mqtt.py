@@ -19,13 +19,37 @@ _PATH_RE = re.compile(r"[^.\[\]]+|\[\d+\]")
 
 
 def json_path(obj, path: str):
+    """Wert per Pfad aus JSON holen, z. B. ENERGY.Power oder sensors[0].value.
+
+    Schlüssel dürfen selbst Punkte enthalten (OBIS-Kennzahlen wie "1.8.0" beim
+    AMIS-Leser oder SML-Leseköpfen): pro Ebene wird zuerst der längste passende
+    Schlüssel gesucht, z. B. "1.8.0" vor "1".
+    """
     if not path:
         return obj
-    for tok in _PATH_RE.findall(path):
+    toks = _PATH_RE.findall(path)
+    i = 0
+    while i < len(toks):
+        tok = toks[i]
         if tok.startswith("["):
             obj = obj[int(tok[1:-1])]
+            i += 1
+            continue
+        if isinstance(obj, dict):
+            end = i + 1
+            while end < len(toks) and not toks[end].startswith("["):
+                end += 1
+            for j in range(end, i, -1):        # längster Schlüssel zuerst
+                key = ".".join(toks[i:j])
+                if key in obj:
+                    obj = obj[key]
+                    i = j
+                    break
+            else:
+                raise KeyError(tok)
         else:
             obj = obj[tok]
+            i += 1
     return obj
 
 

@@ -266,6 +266,8 @@ def restore(name: str, before=None, after=None) -> dict:
                     # Laufzeitdaten statt Konfiguration: Änderungsprotokoll und Zählerstände bleiben aktuell
                     audit = live.execute("SELECT ts,username,action,detail FROM audit ORDER BY id").fetchall()
                     meters = live.execute("SELECT key,value FROM settings WHERE key LIKE 'meter_state:%'").fetchall()
+                    # widerrufene API-Tokens dürfen durch eine ältere Sicherung nicht wieder gültig werden
+                    tok_live = {r[0] for r in live.execute("SELECT token_hash FROM api_tokens")}
                     src.backup(live)                  # ersetzt den gesamten Inhalt der laufenden Datenbank
                     live = store.reopen()             # Schema/Migrationen für Sicherungen älterer Versionen
                     live.execute("DELETE FROM sessions")
@@ -274,6 +276,9 @@ def restore(name: str, before=None, after=None) -> dict:
                     live.executemany("INSERT INTO audit(ts,username,action,detail) VALUES(?,?,?,?)", [tuple(r) for r in audit])
                     live.execute("DELETE FROM settings WHERE key LIKE 'meter_state:%'")
                     live.executemany("INSERT INTO settings(key,value) VALUES(?,?)", [tuple(r) for r in meters])
+                    for (h,) in live.execute("SELECT token_hash FROM api_tokens").fetchall():
+                        if h not in tok_live:
+                            live.execute("DELETE FROM api_tokens WHERE token_hash=?", (h,))
                     live.commit()
             finally:
                 src.close()

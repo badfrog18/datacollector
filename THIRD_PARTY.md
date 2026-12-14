@@ -30,6 +30,7 @@ installieren sie unverändert aus PyPI.
 | fpdf2, fonttools, Pillow | Verbrauchsberichte als PDF | LGPL-3.0, MIT, MIT-CMU |
 | DejaVu Sans Condensed (in `app/fonts/`) | Schrift der PDF-Berichte (alle Sprachen) | Bitstream-Vera-Lizenz, frei weitergebbar (siehe `app/fonts/LICENSE-DejaVu.txt`) |
 | uPlot (in `app/static/`) | Verlaufsdiagramme | MIT (siehe `uPlot.LICENSE`) |
+| Swagger UI 5.36 (in `app/static/swagger/`) | OpenAPI-Doku unter /api-docs | Apache-2.0 (siehe `LICENSE`, `NOTICE`; enthaltene Bibliotheken in `swagger-ui-bundle.js.LICENSE.txt`: MIT bzw. DOMPurify Apache-2.0/MPL-2.0) |
 | pywebview, pystray, Pillow, pywin32 | nur Windows-Programm | BSD-3-Clause, LGPL-3.0, MIT-CMU, PSF |
 | PyInstaller | nur zum Bauen der EXE | GPL-2.0 mit Ausnahme für erzeugte Programme |
 

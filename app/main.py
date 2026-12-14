@@ -35,6 +35,8 @@ from . import meter as meter_mod
 from . import units
 from . import targets as targets_mod
 from . import health as health_mod
+from . import apitokens
+from . import api_v1
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
                     format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -72,7 +74,7 @@ async def lifespan(app):
     targets.stop_all()
 
 
-app = FastAPI(title="Datencollector", version=VERSION, lifespan=lifespan)
+app = FastAPI(title="Datencollector", version=VERSION, lifespan=lifespan, docs_url=None, redoc_url=None)
 
 
 def _monitor_states():
@@ -132,7 +134,7 @@ ADMIN_ONLY = [("*", r"/api/users.*"), ("*", r"/api/auth/.*"), ("GET", r"/api/aud
               ("POST", r"/api/targets.*"), ("PUT", r"/api/targets/.*"), ("DELETE", r"/api/targets/.*"),
               ("*", r"/api/notify.*"), ("PUT", r"/api/buffer"), ("GET", r"/api/export"), ("POST", r"/api/import"),
               ("*", r"/api/web-access"), ("*", r"/api/update.*"), ("*", r"/api/backups.*"),
-              ("*", r"/api/monitoring.*"),
+              ("*", r"/api/monitoring.*"), ("*", r"/api/tokens.*"),
               ("POST", r"/api/reports"), ("DELETE", r"/api/reports/[^/]+"), ("POST", r"/api/reports/[^/]+/send")]
 # Aufrufe, die nur lesen, obwohl sie POST sind (nicht ins Änderungsprotokoll)
 READ_POSTS = [r"/api/history", r"/api/history/consumption", r"/api/views/\d+/history", r"/api/connections/\d+/test", r"/api/connections/\d+/browse",
@@ -161,11 +163,35 @@ def _from_browser(request: Request) -> bool:
                 or "text/html" in h.get("accept", ""))
 
 
+# Mit API-Token nicht erreichbar: Tokens/Benutzer verwalten, eigenes Passwort (kein Weg zu dauerhaftem Vollzugriff)
+TOKEN_DENY = [("*", r"/api/tokens.*"), ("*", r"/api/users.*"), ("PUT", r"/api/me/password"), ("*", r"/api/auth/.*")]
+
+
+def _token_user(request: Request):
+    """Authorization: Bearer dct_… -> Benutzer mit "_token" oder None (Fehlversuche sperren die IP)."""
+    tok = health_mod.bearer(request.headers.get("authorization", ""))
+    if not apitokens.looks_like(tok):
+        return None
+    key = f"token:{_client_ip(request)}"
+    if auth.locked(key):
+        return None
+    r = apitokens.check(tok, _client_ip(request))
+    if not r:
+        auth.failed(key)
+        return None
+    auth.cleared(key)
+    u, info = r
+    return {**u, "_token": info}
+
+
 def _current_user(request: Request):
     if auth.local_token() and _client_ip(request) in ("127.0.0.1", "::1") and \
             secrets.compare_digest(request.cookies.get(LOCAL_COOKIE, ""), auth.local_token()):
         return auth.local_window_admin()
     u = auth.session_user(request.cookies.get(COOKIE))
+    if u:
+        return u
+    u = _token_user(request)
     if u:
         return u
     hdr = request.headers.get("authorization", "")
@@ -207,6 +233,7 @@ AUDIT_TEXT = [
     (r"/api/monitoring", "Überwachungszugang geändert"), (r"/api/monitoring/token", "Überwachungs-Token erzeugt bzw. gelöscht"),
     (r"/api/reports", "Bericht gespeichert"), (r"/api/reports/[^/]+", "Bericht gelöscht"),
     (r"/api/reports/[^/]+/send", "Bericht gesendet"),
+    (r"/api/tokens", "API-Token angelegt"), (r"/api/tokens/\d+", "API-Token widerrufen"),
 ]
 
 
@@ -277,14 +304,23 @@ async def _auth_mw(request: Request, call_next):
         return JSONResponse({"detail": "Keine Berechtigung (Betrachter)"}, status_code=403)
     if role == "bearbeiter" and _match(ADMIN_ONLY, method, path):
         return JSONResponse({"detail": "Keine Berechtigung (nur Admin)"}, status_code=403)
-    # CSRF-Schutz: ändernde Aufrufe aus dem Browser brauchen den Kopf X-DC (fremde Seiten können ihn nicht setzen)
-    script = request.headers.get("authorization", "").lower().startswith("basic ") and not _from_browser(request)
+    tok = user.get("_token")
+    if tok:
+        if _match(TOKEN_DENY, method, path):
+            return JSONResponse({"detail": "Mit API-Token nicht erlaubt"}, status_code=403)
+        if tok["scope"] != "write" and method not in ("GET", "HEAD", "OPTIONS") \
+                and not any(re.fullmatch(rx, path) for rx in READ_POSTS):
+            return JSONResponse({"detail": "API-Token ist nur lesend"}, status_code=403)
+    # CSRF-Schutz: ändernde Aufrufe aus dem Browser brauchen den Kopf X-DC (fremde Seiten können ihn nicht setzen).
+    # Bearer-Tokens schickt ein Browser nie von selbst mit, daher wie Skripte behandeln.
+    script = bool(tok) or (request.headers.get("authorization", "").lower().startswith("basic ") and not _from_browser(request))
     if method not in ("GET", "HEAD", "OPTIONS") and not script and request.headers.get("x-dc") != "1":
         return JSONResponse({"detail": "Anfrage abgelehnt (X-DC fehlt)"}, status_code=403)
     request.state.user = user
     resp = await call_next(request)
     if method in ("POST", "PUT", "DELETE") and resp.status_code < 400 and not any(re.fullmatch(rx, path) for rx in READ_POSTS):
-        await run_in_threadpool(auth.audit, user["username"], _audit_text(path), f"{method} {path}")
+        who = user["username"] + (f" (Token „{tok['name']}“)" if tok else "")
+        await run_in_threadpool(auth.audit, who, _audit_text(path), f"{method} {path}")
     return resp
 
 
@@ -752,6 +788,9 @@ def _monitor_access(request: Request) -> bool:
     if health_mod.settings()["access"] == "open":
         return True
     token = health_mod.bearer(request.headers.get("authorization", ""))
+    if apitokens.looks_like(token):    # API-Token eines Admins/Bearbeiters gilt auch hier
+        u = _token_user(request)
+        return bool(u) and u["role"] in ("admin", "bearbeiter")
     if token:
         key = f"monitor:{_client_ip(request)}"
         if auth.locked(key):
@@ -820,6 +859,38 @@ def monitoring_token():
 def monitoring_token_delete():
     health_mod.delete_token()
     return health_mod.public_settings()
+
+
+# ---------- API-Tokens (Admin) ----------
+class TokenIn(BaseModel):
+    name: str = PField(min_length=1, max_length=80)
+    user_id: int
+    scope: str = PField("read", pattern="^(read|write)$")
+    days: int | None = PField(None, ge=1, le=apitokens.MAX_DAYS)
+
+
+@app.get("/api/tokens")
+def tokens_list():
+    return {"tokens": apitokens.list_tokens(),
+            "users": [{"id": u["id"], "username": u["username"], "role": u["role"], "enabled": u["enabled"]}
+                      for u in auth.list_users()]}
+
+
+@app.post("/api/tokens")
+def tokens_create(t: TokenIn):
+    """Neues Token; der Klartext steht nur in dieser Antwort."""
+    try:
+        token, entry = apitokens.create(t.user_id, t.name, t.scope, t.days)
+    except apitokens.TokenError as e:
+        raise HTTPException(400, str(e))
+    return {"token": token, **entry}
+
+
+@app.delete("/api/tokens/{tid}")
+def tokens_delete(tid: int):
+    if not apitokens.revoke(tid):
+        raise HTTPException(404, "Token nicht gefunden")
+    return {"ok": True}
 
 
 @app.get("/api/plugins")
@@ -2006,6 +2077,9 @@ def backups_restore(name: str):
         _backup_err(e)
 
 
+api_v1.bind(manager=manager, history=_history, consumption=_consumption, unit_of=_unit_of,
+            target_types=TARGET_TYPES, version=VERSION)
+app.include_router(api_v1.router)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
@@ -2023,6 +2097,40 @@ def index():
 @app.get("/login")
 def login_page():
     return FileResponse(os.path.join(STATIC, "login.html"), headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/api-docs", include_in_schema=False)
+def api_docs_page():
+    return FileResponse(os.path.join(STATIC, "apidocs.html"), headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/docs", include_in_schema=False)
+def api_docs_redirect():
+    return RedirectResponse("/api-docs", status_code=307)
+
+
+_OPENAPI_V1 = None
+
+
+@app.get("/api/v1/openapi.json", include_in_schema=False)
+def openapi_v1():
+    """OpenAPI-Schema nur der stabilen Endpunkte (/api/v1, /health, /metrics)."""
+    global _OPENAPI_V1
+    if _OPENAPI_V1 is None:
+        from fastapi.openapi.utils import get_openapi
+        routes = list(api_v1.router.routes) + [r for r in app.routes if getattr(r, "path", "") in ("/health", "/metrics")]
+        spec = get_openapi(title="Datencollector API", version=VERSION, routes=routes, description=api_v1.DESCRIPTION,
+                           servers=[{"url": "/"}])
+        spec.setdefault("components", {})["securitySchemes"] = {
+            "token": {"type": "http", "scheme": "bearer", "description": "API token (dct_…), created by an admin under Users → API tokens"},
+            "basic": {"type": "http", "scheme": "basic", "description": "Username and password (scripts only)"},
+        }
+        spec["security"] = [{"token": []}, {"basic": []}]
+        for p in ("/health", "/metrics"):
+            for op in spec["paths"].get(p, {}).values():
+                op["tags"] = ["monitoring"]
+        _OPENAPI_V1 = spec
+    return _OPENAPI_V1
 
 
 @app.get("/ansicht")

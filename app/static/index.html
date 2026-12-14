@@ -254,6 +254,16 @@
         <p class="help" id="envAdminHint"></p>
       </div>
       <div class="card">
+        <div class="row space"><h2>API-Tokens</h2><button id="newToken" class="primary">+ Token</button></div>
+        <p class="help"><span>Für Skripte, n8n, Node-RED oder Home Assistant: Anfragen mit dem Kopf</span> <code translate="no">Authorization: Bearer dct_…</code>. <span>Ein Token hat höchstens die Rechte seines Benutzers. „Nur lesen“ erlaubt keine Änderungen. Gespeichert wird nur ein Hash; das Token wird nur einmal angezeigt.</span> <a href="/api-docs" target="_blank" rel="noopener">API-Dokumentation (OpenAPI)</a></p>
+        <div id="tokOut" class="hidden">
+          <p class="help" style="color:var(--warn)">Das Token wird nur jetzt angezeigt. Bitte kopieren und im Skript bzw. in n8n eintragen.</p>
+          <input id="tokValue" readonly translate="no" class="notr" style="width:100%;font-family:monospace">
+          <pre class="help notr" id="tokExample" translate="no"></pre>
+        </div>
+        <table><thead><tr><th>Name</th><th>Benutzer (Rechte)</th><th>Umfang</th><th>Erstellt</th><th>Läuft ab</th><th>Zuletzt benutzt</th><th></th></tr></thead><tbody id="tokList"></tbody></table>
+      </div>
+      <div class="card">
         <h2>Anmeldung mit Domänenkonto (Active Directory / LDAP)</h2>
         <form id="ldapForm" class="grid">
           <label class="inline full"><input type="checkbox" name="enabled"> Domänen-Anmeldung aktiv</label>

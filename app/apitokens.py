@@ -94,6 +94,16 @@ def looks_like(token: str) -> bool:
     return (token or "").startswith(PREFIX)
 
 
+def known(token: str) -> bool:
+    """Token ist angelegt und nicht abgelaufen (auch wenn sein Benutzer gerade gesperrt ist)."""
+    token = (token or "").strip()
+    if not looks_like(token) or len(token) > 200:
+        return False
+    with store._lock:
+        r = _db().execute("SELECT expires FROM api_tokens WHERE token_hash=?", (_hash(token),)).fetchone()
+    return bool(r) and not (r["expires"] and r["expires"] < time.time())
+
+
 def check(token: str, ip: str = "") -> tuple[dict, dict] | None:
     """Gültiges Token -> (benutzer, token-eintrag), sonst None."""
     token = (token or "").strip()

@@ -57,7 +57,8 @@ CREATE TABLE IF NOT EXISTS users (
     last_login REAL,
     lang TEXT NOT NULL DEFAULT '',
     ad_checked REAL,
-    ad_block TEXT NOT NULL DEFAULT ''
+    ad_block TEXT NOT NULL DEFAULT '',
+    ad_login TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS views (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -139,6 +140,8 @@ def db():
                 _db.execute("UPDATE users SET ad_checked=? WHERE source='ad'", (time.time(),))
             if "ad_block" not in ucols:
                 _db.execute("ALTER TABLE users ADD COLUMN ad_block TEXT NOT NULL DEFAULT ''")
+            if "ad_login" not in ucols:  # Anmeldename für die Neuprüfung über den Benutzerfilter, seit v0.25.1
+                _db.execute("ALTER TABLE users ADD COLUMN ad_login TEXT NOT NULL DEFAULT ''")
             if "created" not in [r["name"] for r in _db.execute("PRAGMA table_info(sessions)")]:
                 # Beginn der Sitzung (absolute Höchstdauer); alte Sitzungen: ungefähr aus dem Ablauf (gleitend 12 h)
                 _db.execute("ALTER TABLE sessions ADD COLUMN created REAL NOT NULL DEFAULT 0")

@@ -24,7 +24,7 @@ class Dir:
     """Verzeichnis-Zustand, aus dem jede Verbindung neu aufgebaut wird (wie ein echter DC zwischen zwei Prüfungen)."""
     def __init__(self):
         self.reachable = True
-        self.users = {"anna": {"uac": "512", "pwd": "0", "exp": "0", "display": "Anna A"}}
+        self.users = {"anna": {"uac": "512", "pwd": filetime(time.time() - 86400), "exp": "0", "display": "Anna A"}}
         self.groups = {"Collector-Admins": [ANNA], "Collector-Betrachter": []}
 
     def conn(self):
@@ -33,6 +33,7 @@ class Dir:
         for name, u in self.users.items():
             c.strategy.add_entry(f"cn={name.capitalize()},ou=u,{BASE}", {
                 "objectClass": "user", "sAMAccountName": name, "displayName": u["display"],
+                "mail": u.get("mail", f"{name}@firma.local"),
                 "userAccountControl": u["uac"], "pwdLastSet": u["pwd"], "accountExpires": u["exp"]})
         for g, members in self.groups.items():
             attrs = {"objectClass": "group", "cn": g, "sAMAccountName": g}
@@ -257,3 +258,61 @@ def test_migration_old_db(tmp_path, monkeypatch):
     finally:
         store._db.close()
         store._db = None
+
+
+def test_must_change_password_ends_sessions(ad):
+    """pwdLastSet = 0 („muss Kennwort ändern“): Sitzungen enden sofort, Tokens bleiben, Zugang nicht gesperrt."""
+    d, uid, sess, tok = ad
+    d.users["anna"]["pwd"] = "0"
+    st = adcheck.run_once()
+    assert st["ok"] and st["blocked"] == 0
+    assert auth.session_user(sess) is None and apitokens.check(tok)
+    assert sum("Kennwort muss in der Domäne geändert werden" in a[2] for a in actions()) == 1
+    adcheck.run_once()   # ohne Sitzung kein weiterer Eintrag
+    assert sum("Kennwort muss in der Domäne geändert werden" in a[2] for a in actions()) == 1
+
+
+def test_recheck_with_custom_filter_uses_login_name(ad):
+    """Eigener Benutzerfilter auf mail: die Neuprüfung sucht mit dem Anmeldenamen, nicht mit dem sAMAccountName."""
+    d, uid, sess, tok = ad
+    cfg = auth.ldap_settings()
+    store.set_setting("ldap", {**cfg, "user_filter": "(&(objectClass=user)(mail={user}))"})
+    auth.update_user(uid, {"ad_login": "anna@firma.local"})
+    st = adcheck.run_once()
+    assert st["ok"] and st["blocked"] == 0 and auth.session_user(sess) and apitokens.check(tok)
+    # ohne gemerkten Anmeldenamen (Benutzer aus v0.25.0) findet der Filter nichts -> wie bisher gesperrt
+    auth.update_user(uid, {"ad_login": ""})
+    assert adcheck.run_once()["blocked"] == 1
+    # Treffer mit fremdem Kontonamen (Adresse inzwischen bei jemand anderem) zählt nie für diesen Benutzer
+    auth.update_user(uid, {"ad_login": "anna@firma.local", "ad_block": ""})
+    d.users["anna"]["mail"] = "alt@firma.local"
+    d.users["berta"] = {"uac": "512", "pwd": filetime(time.time() - 86400), "exp": "0", "display": "Berta",
+                        "mail": "anna@firma.local"}
+    d.groups["Collector-Admins"].append(f"cn=Berta,ou=u,{BASE}")
+    adcheck.run_once()
+    assert auth.get_user(uid)["ad_block"] == "Domänenkonto nicht mehr vorhanden"
+
+
+def test_login_stores_login_name(ad):
+    d, uid, sess, tok = ad
+    cfg = auth.ldap_settings()
+    store.set_setting("ldap", {**cfg, "user_filter": "(&(objectClass=user)(mail={user}))"})
+    u = auth.login("anna@firma.local", "pw")
+    assert u["username"] == "anna" and u["ad_login"] == "anna@firma.local"
+    assert adcheck.run_once()["blocked"] == 0
+
+
+def test_blocked_token_does_not_count_as_guess(ad):
+    """Echtes Token eines gesperrten Domänenbenutzers sperrt nicht die Adresse für andere Tokens."""
+    from fastapi.testclient import TestClient
+    from app import main
+    d, uid, sess, tok = ad
+    auth.update_user(uid, {"ad_block": "Domänenkonto deaktiviert"})
+    c = TestClient(main.app)
+    for _ in range(25):
+        assert c.get("/api/status", headers={"Authorization": "Bearer " + tok}).status_code == 401
+    assert not auth.locked("token:testclient")
+    for _ in range(25):
+        c.get("/api/status", headers={"Authorization": "Bearer dct_" + "x" * 40})
+    assert auth.locked("token:testclient")
+    auth._FAILS.clear()   # Sperre nicht in andere Tests mitnehmen

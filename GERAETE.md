@@ -19,6 +19,9 @@ Wer ein Gerät erfolgreich (oder erfolglos) betreibt: bitte als Issue melden, da
 | Jedes Modbus-RTU-Gerät | Modbus RTU (RS485) | USB-RS485-Adapter oder RS485-zu-TCP | 🧪 |
 | OPC-UA-Server (SPS, Leitsysteme, Gateways) | OPC UA | TCP 4840, None/Sign/SignAndEncrypt | 🧪 |
 | Netzwerkgeräte (Router, Switches, z. B. UniFi), NAS (Synology), USV, Drucker | SNMP v1/v2c/v3 mit automatischer Erkennung (Ports, Datenrate, CPU, RAM, Temperaturen, USV) | UDP 161 | ✅ (UniFi UDM Pro SE) |
+| Allen-Bradley ControlLogix, CompactLogix, GuardLogix, Micro800 | EtherNet/IP (CIP), Steuerung „Allen-Bradley Logix / Micro800“: symbolische Tags inkl. Strukturen, Arrays, Programm-Tags; Tag-Liste durchsuchen | TCP 44818 | 📄 (Bibliothek pycomm3, Plugin mit Attrappe geprüft) |
+| Omron NJ/NX | EtherNet/IP (CIP), Steuerung „Omron NJ/NX“: als Netzwerkvariable veröffentlichte globale Variablen | TCP 44818 | 🧪 (Nachbildung nach CIP-Spezifikation) |
+| Beliebige EtherNet/IP-Geräte (Antriebe, Gateways, E/A-Knoten) | EtherNet/IP (CIP), Steuerung „Generisch“: Objekt-Attribute als @Klasse/Instanz/Attribut | TCP 44818 | 🧪 (Nachbildung nach CIP-Spezifikation) |
 
 ## Gebäudeautomation
 
@@ -26,6 +29,7 @@ Wer ein Gerät erfolgreich (oder erfolglos) betreibt: bitte als Issue melden, da
 |---|---|---|---|
 | KNX über IP-Schnittstelle (MDT, Weinzierl, Gira, Siemens, ABB …) | KNX (KNXnet/IP), Tunneling UDP/TCP, Gruppenadressen per ETS-Import | UDP/TCP 3671, optional KNX IP Secure | ✅ (MDT SCN-IP000.03, Tunneling UDP) |
 | KNX-IP-Router | KNX (KNXnet/IP), Routing | Multicast 224.0.23.12 | 🧪 |
+| BACnet/IP-Geräte der Gebäudeleittechnik (Regler, Zähler, Gateways), MS/TP-Geräte hinter BACnet-Router | BACnet/IP: Present_Value und andere Eigenschaften, gebündelt per ReadPropertyMultiple; Objektliste durchsuchen | UDP 47808 | 🧪 (BACpypes3-Testgerät) |
 
 ## Wechselrichter und Zähler (PV)
 

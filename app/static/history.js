@@ -27,12 +27,18 @@
     $("#hVars").innerHTML = META.connections.map(c => {
       const vars = c.variables.filter(v => !q || (c.connection + " " + v.name).toLowerCase().includes(q));
       if (!vars.length) return "";
-      return `<h3>${esc(c.connection)}</h3>` + vars.map(v => {
+      const item = (v, short) => {
         const k = key(c.connection, v.name), on = SELECTED.some(s => s.k === k);
         const col = on ? COLOR[k] : "transparent";
-        return `<label><input type="checkbox" data-c="${esc(c.connection)}" data-m="${esc(v.measurement)}" data-f="${esc(v.name)}"${on ? " checked" : ""}>
-          <span class="sw" style="background:${col}"></span><span translate="no">${esc(v.name)}</span>${v.meter ? ` <span class="muted" translate="no">${esc(v.meter.unit || "")}</span>` : ""}</label>`;
-      }).join("");
+        return `<label title="${esc(v.name)}"><input type="checkbox" data-c="${esc(c.connection)}" data-m="${esc(v.measurement)}" data-f="${esc(v.name)}"${on ? " checked" : ""}>
+          <span class="sw" style="background:${col}"></span><span class="vn" translate="no">${esc(short).replace(/[_.]/g, "$&<wbr>")}</span>${v.meter ? ` <span class="muted" translate="no">${esc(v.meter.unit || "")}</span>` : ""}</label>`;
+      };
+      // gemeinsames Präfix (Teil vor dem letzten Punkt, z. B. DB-Name) als Zwischenüberschrift, Rest eingerückt
+      const groups = new Map();
+      vars.forEach(v => { const i = v.name.lastIndexOf("."), p = i > 0 ? v.name.slice(0, i) : ""; if (!groups.has(p)) groups.set(p, []); groups.get(p).push(v); });
+      return `<h3>${esc(c.connection)}</h3>` + [...groups].map(([p, vs]) => p && vs.length > 1
+        ? `<h4 translate="no">${esc(p)}</h4><div class="sub">${vs.map(v => item(v, v.name.slice(p.length + 1))).join("")}</div>`
+        : vs.map(v => item(v, v.name)).join("")).join("");
     }).join("") || `<p class="muted">Keine Variablen angelegt.</p>`;
     $$("#hVars input").forEach(i => i.onchange = () => {
       const k = key(i.dataset.c, i.dataset.f);
@@ -50,6 +56,13 @@
       refresh();
     });
   }
+
+  // Seitenleiste in der Breite verstellbar (CSS resize), Breite wird gemerkt
+  const side = $("#view-history aside");
+  try { const w = +localStorage.getItem("dc.historySide"); if (w >= 200) side.style.width = w + "px"; } catch (e) { /* kein Speicher */ }
+  if (window.ResizeObserver) new ResizeObserver(() => {
+    if (side.offsetWidth) try { localStorage.setItem("dc.historySide", side.offsetWidth); } catch (e) { /* kein Speicher */ }
+  }).observe(side);
 
   $("#hMode").innerHTML = DCChart.MODES.map(([v, t]) => `<option value="${v}">${t}</option>`).join("");
   const markRange = () => $$("#hRanges button").forEach(x => x.classList.toggle("sel", +x.dataset.r === RANGE));

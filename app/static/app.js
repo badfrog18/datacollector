@@ -702,6 +702,7 @@ async function loadNotify() {
     $("#notifyMonitor").textContent = (d.length ? "Aktuell gestört: " + d.map(([k, v]) => `${k} (${v} min)`).join(", ") : "Aktuell keine Störung.")
       + (m.last_send ? `\nLetzte Meldung: ${new Date(m.last_send.ts * 1000).toLocaleString(DCI18N.locale())} – ${m.last_send.title}` : "");
   }
+  window.renderAlarms && renderAlarms(NOTIFY);
 }
 
 $("#notifyForm").onsubmit = async e => {

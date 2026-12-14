@@ -24,6 +24,7 @@ from .collector import browse_connection, manager, test_connection
 from .plugins import REGISTRY, load_plugins
 from .targets import TARGET_TYPES, targets
 from . import notify
+from . import alarms as alarms_mod
 from . import i18n
 from . import meter as meter_mod
 from . import targets as targets_mod
@@ -76,7 +77,23 @@ def _monitor_states():
     return out
 
 
-monitor = notify.Monitor(_monitor_states)
+def _monitor_values():
+    """Aktuelle Werte für die Grenzwert-Alarme: (werte, vids laufender Verbindungen, anzeigenamen)."""
+    values, running, names = {}, set(), {}
+    status = manager.status()
+    for c in store.list_connections():
+        st = status.get(c["id"]) or {}
+        for v in store.list_variables(c["id"]):
+            names[v["id"]] = f"{v['name']} ({c['name']})"
+            if st.get("running") and v.get("enabled"):
+                running.add(v["id"])
+                e = (st.get("values") or {}).get(str(v["id"]))
+                if e:
+                    values[v["id"]] = e
+    return values, running, names
+
+
+monitor = notify.Monitor(_monitor_states, _monitor_values)
 
 # ---------- Anmeldung und Rechte ----------
 COOKIE = "dc_session"
@@ -1368,6 +1385,8 @@ def put_buffer(b: BufferSettings):
 @app.get("/api/notify")
 def get_notify():
     return {**notify.masked_cfg(), "monitor": monitor.snapshot(),
+            "alarms": [{**r, "text": alarms_mod.describe(r)} for r in alarms_mod.get_rules()],
+            "alarm_state": monitor.alarm_snapshot(),
             "channel_types": {k: {"label": v["label"], "fields": [f.to_dict() for f in v["fields"]]}
                               for k, v in notify.CHANNEL_TYPES.items()}}
 
@@ -1424,6 +1443,42 @@ def delete_channel(chid: str):
     cfg = notify.get_cfg()
     cfg["channels"] = [c for c in cfg["channels"] if c["id"] != chid]
     notify.save_cfg(cfg)
+    return {"ok": True}
+
+
+class AlarmIn(BaseModel):
+    id: str | None = PField(None, max_length=16, pattern=r"^[0-9a-f]*$")
+    name: str = PField(max_length=100)
+    enabled: bool = True
+    vid: int
+    op: str
+    limit: float | str | None = None
+    hyst: float = 0
+    delay_min: float = PField(0, ge=0, le=7 * 24 * 60)
+    window_from: str = ""
+    window_to: str = ""
+
+
+@app.post("/api/notify/alarms")
+def save_alarm(a: AlarmIn):
+    try:
+        rule = alarms_mod.clean_rule(a.model_dump())
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    if not store.get_variable(rule["vid"]):
+        raise HTTPException(400, "Variable nicht gefunden")
+    rules = alarms_mod.get_rules()
+    if not any(r["id"] == rule["id"] for r in rules) and len(rules) >= alarms_mod.MAX_RULES:
+        raise HTTPException(400, f"Höchstens {alarms_mod.MAX_RULES} Regeln")
+    alarms_mod.save_rules([r for r in rules if r["id"] != rule["id"]] + [rule])
+    monitor.reset_alarm(rule["id"])   # geänderte Regel beginnt von vorn
+    return {"id": rule["id"]}
+
+
+@app.delete("/api/notify/alarms/{rid}")
+def delete_alarm(rid: str):
+    alarms_mod.save_rules([r for r in alarms_mod.get_rules() if r["id"] != rid])
+    monitor.reset_alarm(rid)
     return {"ok": True}
 
 

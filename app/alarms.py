@@ -19,6 +19,8 @@ import math
 import re
 import uuid
 
+from . import store
+
 OPS = (">", "<", "=", "!=", "stale")
 TIME_RX = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 MAX_RULES = 200
@@ -104,6 +106,14 @@ def describe(rule: dict) -> str:
     return s
 
 
+def get_rules() -> list[dict]:
+    return list((store.get_setting("alarms", {}) or {}).get("rules", []))
+
+
+def save_rules(rules: list[dict]):
+    store.set_setting("alarms", {"rules": rules})
+
+
 # ---------------- Auswertung ----------------
 def _value(entry):
     """Gültiger Einzelwert aus dem Werte-Eintrag der Verbindung oder None."""
@@ -147,7 +157,8 @@ class AlarmEngine:
         # last_ok (letzter gültiger Wert, für stale), value, status
         self.st: dict[str, dict] = {}
         for rid, t in (active or {}).items():   # nach Neustart: offene Alarme nicht erneut melden
-            self.st[rid] = {"since": None, "active": True, "alerted": float(t or 0), "last_ok": None}
+            t = float(t or 0)
+            self.st[rid] = {"since": None, "active": True, "alerted": t, "came": t, "last_ok": None}
 
     def reset(self, rid: str):
         self.st.pop(rid, None)
@@ -158,7 +169,7 @@ class AlarmEngine:
     def evaluate(self, rules, values, running, now, minute_of_day, repeat_s=0):
         """values: {vid: eintrag}, running: Menge der vids, deren Verbindung läuft.
 
-        Liefert Ereignisse [(art, regel, wert)] mit art in come, go, window, repeat.
+        Liefert Ereignisse [(art, regel, wert, dauer_min)] mit art in come, go, window, repeat.
         """
         events = []
         ids = {r["id"] for r in rules}
@@ -178,7 +189,7 @@ class AlarmEngine:
                 s["last_ok"] = max(s.get("last_ok") or 0.0, float(now if ts is None else ts))
             if not in_window(r, minute_of_day):
                 if s["active"]:
-                    events.append(("window", r, v))
+                    events.append(("window", r, v, self._dur(s, now)))
                 s.update(since=None, active=False, status="außerhalb Zeitfenster")
                 continue
             if r["vid"] not in running:
@@ -199,17 +210,21 @@ class AlarmEngine:
                 if s["since"] is None:
                     s["since"] = now
                 if not s["active"] and now - s["since"] >= delay:
-                    s.update(active=True, alerted=now)
-                    events.append(("come", r, v))
+                    s.update(active=True, alerted=now, came=s["since"])
+                    events.append(("come", r, v, 0))
                 elif s["active"] and repeat_s and now - s["alerted"] >= repeat_s:
                     s["alerted"] = now
-                    events.append(("repeat", r, v))
+                    events.append(("repeat", r, v, self._dur(s, now)))
                 s["status"] = "Alarm" if s["active"] else "verzögert"
             else:
                 if s["active"]:
-                    events.append(("go", r, v))
+                    events.append(("go", r, v, self._dur(s, now)))
                 s.update(since=None, active=False, status="ok")
         return events
+
+    @staticmethod
+    def _dur(s, now) -> int:
+        return int(max(0.0, now - (s.get("came") or now)) // 60)
 
     def snapshot(self, now):
         return {rid: {"status": s.get("status", "–"), "value": s.get("value"),
@@ -226,6 +241,8 @@ def message(kind: str, rule: dict, value, var_name: str, host: str, minutes: int
             line = f"{var_name}: kein neuer Wert seit {fmt(rule['delay_min'])} min"
         else:
             line = f"{var_name} = {val} (Bedingung: {describe(rule)})"
+        if kind == "repeat":
+            line += f"\nseit ca. {minutes} min"
         return title, f"{line}\nRechner: {host}"
     title = f"✅ Datencollector: {rule['name']} beendet"
     if kind == "window":

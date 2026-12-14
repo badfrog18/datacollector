@@ -9,6 +9,8 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 - **Diagnose-Seite** (neuer Reiter): je Verbindung Status, Lesedauer (letzte/Ø/max der letzten 60), Zyklen, verbunden seit, Neuverbindungen, Variablen mit Fehler und Test-Knopf; je Datenbank Schreib- und Eingangsrate (Datensätze/min, Mittel 5 min), Puffer-Füllstand, verworfene Datensätze; Verlauf der letzten Fehler; letzte Warnungen aus dem Protokoll; Systeminfo (Version, Laufzeit, freier Speicher). Aktualisiert sich alle 5 s.
 - API: `POST /api/connections/{id}/diagnose` (optional `{"params": …}`), `POST /api/connections/diagnose` (`{"type", "params"}`), `GET /api/diagnostics`. Nur Admin und Bearbeiter. `POST /api/connections/{id}/test` bleibt unverändert.
 - Plugins können `endpoint()` bzw. `transport`/`default_port` angeben, damit der Test weiß, wohin die Verbindung geht (Standard: Felder `host`/`port`/`url`).
+- **Grenzwert-Alarme** (Reiter „Benachrichtigung“): Regeln je Variable mit *über*, *unter*, *gleich*, *ungleich* (Zahl oder Text) und *kein neuer Wert seit X min*. Mit Hysterese (Alarm geht erst, wenn der Wert den Grenzwert um diesen Betrag wieder verlassen hat), Verzögerung (Bedingung muss X min ununterbrochen anstehen) und optionalem Zeitfenster (HH:MM–HH:MM, auch über Mitternacht, z. B. „PV unter 50 W zwischen 10:00 und 16:00“). Meldung über die vorhandenen Kanäle beim Kommen und, mit „Entwarnung“, beim Gehen; dazwischen nur Erinnerungen im eingestellten Abstand. Offene Alarme überstehen einen Neustart ohne Doppelmeldung. Gestoppte Verbindungen lösen keinen Grenzwert-Alarm aus (dafür gibt es die Verbindungsüberwachung). Höchstens 200 Regeln. Zustand je Regel in der Tabelle.
+- API: `POST /api/notify/alarms`, `DELETE /api/notify/alarms/{id}`; Regeln und Zustand in `GET /api/notify` (`alarms`, `alarm_state`). Nur Admin. Export/Import enthält die Regeln (Variablen über Verbindungs- und Variablennamen zugeordnet).
 
 ### Geändert
 - Unraid-Vorlage und CA-Profil: Beschreibung nennt jetzt die mehrsprachige Weboberfläche (8 Sprachen) statt „web UI (German)“.
@@ -18,6 +20,7 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 - Unraid-Vorlage und CA-Profil verweisen für Support jetzt auf den Forum-Thread https://forums.unraid.net/topic/201595-support-badfrog18-datencollector/ (vorher GitHub-Issues).
 
 ### Behoben
+- Benachrichtigungen: mehrzeilige Störungs- und Entwarnungsmeldungen wurden nicht übersetzt (nur einzelne Zeilen), wenn als Sprache nicht Deutsch eingestellt war.
 - Passwörter/Tokens in Fehlermeldungen (z. B. Tasmota-URL mit `?password=…`) werden im Verbindungsstatus, in der Diagnose und im Testergebnis durch `***` ersetzt.
 - JSON-Pfad: Schlüssel mit Punkten (z. B. OBIS-Kennzahlen `1.8.0` vom AMIS-Leser) werden jetzt gelesen, statt mit `KeyError '1'` zu scheitern. Betrifft MQTT und alle HTTP/JSON-Quellen. Danke an @ChristianAT (#10).
 

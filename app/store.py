@@ -296,7 +296,11 @@ def export_all():
     nt["channels"] = [{**c, "params": {k: v for k, v in c.get("params", {}).items()
                                        if k not in ("password", "app_token", "bot_token", "token", "webhook", "url")}}
                       for c in nt.get("channels", [])]
-    return {"version": 2, "targets": tg, "connections": conns, "notify": nt}
+    # Grenzwert-Alarme mit Namen statt IDs, damit sie nach dem Import wieder passen
+    vnames = {v["id"]: (c["name"], v["name"]) for c in conns for v in c["variables"]}
+    al = [{**r, "ref": list(vnames[r["vid"]])} for r in (get_setting("alarms", {}) or {}).get("rules", [])
+          if r.get("vid") in vnames]
+    return {"version": 2, "targets": tg, "connections": conns, "notify": nt, "alarms": al}
 
 
 def import_all(data, replace=False):
@@ -306,7 +310,7 @@ def import_all(data, replace=False):
             db().commit()
         if data.get("notify") and not get_setting("notify"):
             set_setting("notify", data["notify"])
-        id_map = {}
+        id_map, var_map = {}, {}
         for t in data.get("targets", []):
             old = t.pop("id", None)
             ex = db().execute("SELECT id FROM targets WHERE name=?", (t["name"],)).fetchone()
@@ -315,6 +319,7 @@ def import_all(data, replace=False):
             c["targets"] = [id_map.get(x, x) for x in c.get("targets", [])]
             variables = c.pop("variables", [])
             c.pop("id", None)
+            orig = c["name"]
             existing = db().execute("SELECT id FROM connections WHERE name=?", (c["name"],)).fetchone()
             if existing:
                 c["name"] = c["name"] + " (Import)"
@@ -322,7 +327,22 @@ def import_all(data, replace=False):
             for v in variables:
                 v.pop("id", None)
                 v.pop("connection_id", None)
-                create_variable(cid, v)
+                var_map[(orig, v.get("name"))] = create_variable(cid, v)
+        rules = data.get("alarms")
+        if isinstance(rules, list) and rules and not (get_setting("alarms", {}) or {}).get("rules"):
+            from .alarms import MAX_RULES, clean_rule
+            out = []
+            for r in rules[:MAX_RULES]:
+                ref = r.get("ref") if isinstance(r, dict) else None
+                vid = var_map.get(tuple(ref)) if isinstance(ref, list) and len(ref) == 2 else None
+                if vid is None:
+                    continue
+                try:
+                    out.append(clean_rule({**r, "vid": vid}))
+                except ValueError:
+                    pass
+            if out:
+                set_setting("alarms", {"rules": out})
 
 
 def secure_files():

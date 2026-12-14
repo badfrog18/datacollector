@@ -1,8 +1,9 @@
-"""Benachrichtigung bei Verbindungsabbrüchen (Bibliothek: apprise).
+"""Benachrichtigung bei Verbindungsabbrüchen und Grenzwert-Alarmen (Bibliothek: apprise).
 
 Überwacht Verbindungen (Quellen) und Datenbanken (Ziele). Ist etwas länger als
 die eingestellte Wartezeit gestört, geht eine Meldung an alle aktiven Kanäle;
-bei Wiederherstellung eine Entwarnung.
+bei Wiederherstellung eine Entwarnung. Dazu kommen die Grenzwert-Regeln je
+Variable (app/alarms.py).
 """
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ import time
 import uuid
 from urllib.parse import quote, urlparse
 
-from . import store
+from . import alarms, store
 from .plugins.base import Field
 
 log = logging.getLogger(__name__)
@@ -163,9 +164,14 @@ def save_cfg(cfg: dict):
 
 # ---------------- Überwachung ----------------
 class Monitor:
-    def __init__(self, get_states):
-        """get_states() -> {schlüssel: (anzeigename, gestört: bool, fehlertext)}"""
+    def __init__(self, get_states, get_values=None):
+        """get_states() -> {schlüssel: (anzeigename, gestört: bool, fehlertext)}
+        get_values() -> ({vid: werte-eintrag}, {vids laufender Verbindungen}, {vid: anzeigename})"""
         self.get_states = get_states
+        self.get_values = get_values
+        self.alarms = alarms.AlarmEngine(store.get_setting("alarm_active", {}) or {})
+        self._saved_active = self.alarms.active_ids()
+        self.lock = threading.Lock()
         self.since: dict[str, float] = {}
         self.alerted: dict[str, float] = {}
         self.last_send: dict | None = None
@@ -184,6 +190,45 @@ class Monitor:
                 self.check()
             except Exception as e:
                 log.warning("Benachrichtigungs-Prüfung fehlgeschlagen: %s", e)
+            try:
+                self.check_alarms()
+            except Exception as e:
+                log.warning("Grenzwert-Prüfung fehlgeschlagen: %s", e)
+
+    def reset_alarm(self, rid: str):
+        with self.lock:
+            self.alarms.reset(rid)
+
+    def check_alarms(self, now: float | None = None):
+        if self.get_values is None:
+            return
+        rules = alarms.get_rules()
+        with self.lock:
+            if not rules and not self.alarms.st:
+                return
+            cfg = get_cfg()
+            now = time.time() if now is None else now
+            lt = time.localtime(now)
+            values, running, names = self.get_values()
+            events = self.alarms.evaluate(rules, values, running, now, lt.tm_hour * 60 + lt.tm_min,
+                                          float(cfg.get("repeat_h") or 0) * 3600)
+            active = self.alarms.active_ids()
+            if set(active) != set(self._saved_active):
+                store.set_setting("alarm_active", active)   # offene Alarme überstehen einen Neustart
+                self._saved_active = active
+        chans = [c for c in cfg["channels"] if c.get("enabled", True)]
+        host = socket.gethostname()
+        for kind, rule, value, minutes in events:
+            log.info("Grenzwert-Alarm %s: %s (Wert %s)", kind, rule["name"], value)
+            if not (cfg.get("enabled") and chans) or (kind in ("go", "window") and not cfg.get("recovery")):
+                continue
+            title, body = alarms.message(kind, rule, value, names.get(rule["vid"], f"Variable {rule['vid']}"), host, minutes)
+            res = send(chans, title, body)
+            self.last_send = {"ts": now, "title": title.split(": ", 1)[-1], "result": res}
+
+    def alarm_snapshot(self):
+        with self.lock:
+            return self.alarms.snapshot(time.time())
 
     def check(self):
         cfg = get_cfg()

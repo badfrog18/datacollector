@@ -2,7 +2,7 @@
 
 Universal adapter for anything that delivers values as JSON over HTTP (inverter APIs, wallboxes, your own scripts).
 
-* **Base URL**, e.g. `http://192.168.178.30/api/v1/data`; method GET or POST (with body); authentication none/Basic/Digest/Bearer token; extra headers (e.g. `X-Api-Key: …`).
+* **Base URL**, e.g. `http://192.168.178.30/api/v1/data`; method GET or POST (with body); authentication none/Basic/Digest/Bearer token; extra headers (e.g. `X-Api-Key: …`; values are shown as `********` after saving and are kept while the line is unchanged – if the address changes, enter them again).
 * Per variable: an optional **path** (appended to the base URL, or a full URL of its own) and a **JSON path** like `data.power` or `sensors[0].value`. If the URL returns only a number, leave the JSON path empty.
 * Each distinct URL is fetched only once per cycle. **Search variables** lists all values of the base URL.
 * HTTPS certificates are verified; this can be turned off with *Verify TLS certificate: no* (only in your own network).

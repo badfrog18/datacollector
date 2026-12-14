@@ -204,7 +204,7 @@ Gilt für alle Versionen (Docker/Unraid, Raspberry Pi, Windows). Die Oberfläche
 | **Bearbeiter** | Verbindungen, Variablen, Verlauf und Ansichten (keine Datenbanken, Benachrichtigung, Sicherung, Benutzer und keine SQL-Abfragen als Quelle) |
 | **Betrachter** | nur die freigegebenen Ansichten unter `/ansicht`, Zeitraum frei wählbar |
 
-* Benutzer anlegen, sperren, Passwort zurücksetzen, Rolle ändern; jeder kann sein eigenes Passwort ändern (mind. 8 Zeichen). Passwörter werden nur als Hash gespeichert (PBKDF2).
+* Benutzer anlegen, sperren, Passwort zurücksetzen, Rolle ändern; jeder kann sein eigenes Passwort ändern (mind. 8 Zeichen). Passwörter werden nur als Hash gespeichert (PBKDF2-HMAC-SHA256, 600.000 Runden; ältere Hashes werden bei der nächsten Anmeldung umgestellt).
 * Nach 5 Fehlversuchen ist der Benutzername 5 Minuten gesperrt (20 Fehlversuche je IP-Adresse). Sitzungen laufen nach 12 h ohne Nutzung ab (`SESSION_HOURS`).
 * **Änderungsprotokoll:** Anmeldungen, Fehlversuche und jede Änderung mit Benutzer und Zeit (die letzten 5000 Einträge).
 * Der letzte aktive Admin kann nicht gelöscht, gesperrt oder herabgestuft werden.
@@ -389,7 +389,7 @@ Zwei Wege, je nach Geschmack auch beide gleichzeitig:
 ## HTTP/REST (JSON)
 
 Universeller Adapter für alles, was Werte als JSON über HTTP liefert (Wechselrichter-APIs, Wallboxen, eigene Skripte).
-* **Basis-URL**, z. B. `http://192.168.178.30/api/v1/data`; Methode GET oder POST (mit Body); Anmeldung keine/Basic/Digest/Bearer-Token; zusätzliche Header (z. B. `X-Api-Key: …`).
+* **Basis-URL**, z. B. `http://192.168.178.30/api/v1/data`; Methode GET oder POST (mit Body); Anmeldung keine/Basic/Digest/Bearer-Token; zusätzliche Header (z. B. `X-Api-Key: …`; Werte werden als `********` angezeigt, bei Adressänderung neu eingeben).
 * Pro Variable: optionaler **Pfad** (wird an die Basis-URL angehängt oder ist eine eigene volle URL) und **JSON-Pfad** wie `data.power` oder `sensors[0].value`. Liefert die URL nur eine Zahl (kein JSON), JSON-Pfad leer lassen.
 * Jede verschiedene URL wird pro Zyklus nur einmal abgerufen. **Variablen suchen** listet alle Werte der Basis-URL.
 

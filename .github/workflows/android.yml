@@ -152,9 +152,16 @@ jobs:
           $ADB exec-out screencap -p > shots/1-dashboard.png
           $ADB shell dumpsys activity activities | grep -m1 -E "topResumedActivity|mResumedActivity" | tee shots/top.txt
           grep -q "MainActivity" shots/top.txt || { echo "::error::Nach der Kopplung ist nicht MainActivity offen"; exit 1; }
+          # Inhalt der WebView über den Bedienbaum prüfen: Dashboard mit Kacheln aus den Testdaten
+          $ADB shell uiautomator dump /sdcard/ui1.xml >/dev/null && $ADB pull /sdcard/ui1.xml shots/ui-dashboard.xml >/dev/null
+          grep -o 'text="[^"]\+"' shots/ui-dashboard.xml | head -40
+          grep -q "PV-Leistung" shots/ui-dashboard.xml || { echo "::error::Dashboard zeigt die Kachel PV-Leistung nicht"; exit 1; }
           $ADB shell am start -W -n $PKG/io.github.badfrog18.datacollector.widget.WidgetConfigActivity --ei appWidgetId 4711
           sleep 8
           $ADB exec-out screencap -p > shots/2-widget-einrichten.png
+          $ADB shell uiautomator dump /sdcard/ui2.xml >/dev/null && $ADB pull /sdcard/ui2.xml shots/ui-widget.xml >/dev/null
+          grep -o 'text="[^"]\+"' shots/ui-widget.xml | head -20
+          grep -q "Übersicht" shots/ui-widget.xml || { echo "::error::Widget-Einrichtung zeigt das Dashboard nicht"; exit 1; }
           $ADB shell input keyevent KEYCODE_BACK
           $ADB shell am start -W -n $PKG/io.github.badfrog18.datacollector.MainActivity
           sleep 3

@@ -26,7 +26,7 @@ Datencollector is a lightweight, plugin-based data logger with a web UI. Add a c
 - **Browse instead of typing addresses** – *Search variables* reads the PLC symbol table, the Modbus template, the MQTT topics, the KNX group addresses …
 - **Built-in history viewer** – charts straight from the database with zoom, tooltips and CSV export, plus **saved views** for read-only users at `/ansicht`.
 - **Utility meters** – electricity (import/export), water, gas and heat: consumption per hour/day/week/month/year as bars, readings table with a configurable reading date, automatic handling of counter overflow, meter replacement, zero readings and outliers.
-- **Dashboard and app** – tiles with live values, gauges and sparklines at `/dashboard`, installable on your phone as a PWA.
+- **Dashboard and app** – tiles with live values, gauges and sparklines at `/dashboard`, installable on your phone as a PWA, or as a native **Android app** (no Google services) with QR pairing, home screen widget and alarm notifications – see the [wiki](https://badfrog18.github.io/datacollector/en/android/).
 - **Consumption reports** – PDF/CSV per day, week, month or year, downloaded or sent on a schedule via e-mail, Telegram & co.
 - **Unit per variable** (W, kWh, °C …) everywhere in the UI, in alarms, reports, SQL column / InfluxDB tag and Grafana; **retention and downsampling** per database (opt-in, preview and confirmation first).
 - **Interfaces** – read-only REST API `/api/v1` with API tokens and OpenAPI docs (`/api-docs`), an **MCP server** at `/mcp` so AI assistants like Claude can query your data, `/health` and Prometheus `/metrics`.

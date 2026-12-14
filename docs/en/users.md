@@ -6,7 +6,7 @@ Applies to all versions. The interface is **never reachable without login**; the
 |---|---|
 | **Admin** | everything: connections, variables, databases, notifications, backup, users, domain login |
 | **Editor** | connections, variables, history, views, dashboards, downloading reports (no databases, notifications, backup, users, SQL sources) |
-| **Viewer** | only shared views under `/ansicht` and shared dashboards, time range freely selectable; no API access |
+| **Viewer** | only shared views under `/ansicht` and shared dashboards, time range freely selectable; no API access (only a token for the [Android app](android.md)) |
 
 * Tab **Users**: create, lock, reset password, change role. Everyone can change their own password (min. 8 characters). Passwords are stored only as a hash (PBKDF2-HMAC-SHA256, 600,000 rounds; older hashes are upgraded automatically at the next login).
 * After 5 failed attempts the user name is locked for 5 minutes (20 failed attempts per IP). Sessions expire after 12 h without use (`SESSION_HOURS`).

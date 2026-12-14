@@ -17,6 +17,7 @@ Der Datencollector liest Werte aus Steuerungen, Wechselrichtern, Wallboxen, Zäh
 | [Datenbanken](databases.md) | InfluxDB und SQL, Tabellen- und Spaltenformat, Rechte |
 | [Schreiben und Puffer](writing.md) | Nur bei Änderung, Totzone, Puffer bei Ausfall, Massenänderungen, CSV |
 | [Verlauf und Ansichten](history.md) | Diagramme, Zoom, CSV, voreingestellte Ansichten für Betrachter |
+| [Android-App](android.md) | Dashboard, Widget und Alarm-Benachrichtigungen auf dem Handy, Kopplung per QR-Code |
 | [Dashboard und App](dashboard.md) | Kacheln mit Live-Werten, Gauges, Verlaufslinien; als App installierbar (PWA) |
 | [Verbrauchsberichte](reports.md) | PDF/CSV je Tag, Woche, Monat, Jahr – zeitgesteuert per Mail/Telegram |
 | [Aufbewahrung und Verdichtung](retention.md) | Alte Rohwerte zu Mittelwerten zusammenfassen, sehr alte löschen |

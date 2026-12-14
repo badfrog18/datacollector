@@ -92,6 +92,7 @@ nav:
       - history.md
       - meters.md
       - dashboard.md
+      - android.md
       - reports.md
       - retention.md
       - grafana.md

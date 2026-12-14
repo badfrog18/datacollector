@@ -4,7 +4,12 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
-Keine inkompatiblen Änderungen (kein BREAKING).
+## [0.26.0] – 2026-12-14
+
+Keine inkompatiblen Änderungen (kein BREAKING). Update wie gewohnt; die Android-App ist optional und kommt als APK am GitHub-Release.
+
+### Dokumentation
+- Wiki DE/EN: neue Seite **Android-App** (Installieren, Koppeln per QR, Widget, Alarme/ntfy, Debug- vs. signierte APK, Sicherheit); API (`/api/v1/alarms`, Betrachter-Tokens), Benutzer, Dashboard und Startseite ergänzt. README (EN/DE) nennen die App.
 
 ### Neu
 - **Android-App** (`android/`, Kotlin, ohne Google-Dienste): Dashboard, Ansichten und Weboberfläche in der App (WebView, auch per `http://` im LAN), Kopplung per **QR-Code** aus der Weboberfläche oder von Hand, **Homescreen-Widget** mit 1–4 Kacheln eines Dashboards (Einheit, Zustand alt/Fehler, letzter Stand bei Ausfall), **Alarm-Benachrichtigungen** per Hintergrundabfrage (WorkManager, 15/30/60/180 min, nur mit Netz) inkl. Meldung „Server nicht erreichbar“ und Hinweis auf ntfy für Sofort-Push. Das Token liegt AES-GCM-verschlüsselt mit Schlüssel im Android Keystore, keine Sicherung. Oberfläche DE/EN. Nur im Emulator bzw. per CI gebaut, nicht auf echten Geräten getestet.

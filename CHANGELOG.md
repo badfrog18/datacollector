@@ -4,6 +4,13 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.25.1] – 2026-12-14
+
+Keine inkompatiblen Änderungen (kein BREAKING). Sicherheits-Update: Update wie gewohnt; die neue Spalte `users.ad_login` legt der Collector beim Start selbst an, Passwort-Hashes werden bei der nächsten Anmeldung umgestellt. HTTP-Verbindungen: Header-Werte erscheinen maskiert; bei Adressänderung neu eingeben.
+
+### Dokumentation
+- Wiki DE/EN und README: Passwort-Hash, HSTS, maskierte Header, AD-Neuprüfung (Anmeldename, `pwdLastSet` = 0) geprüft und ergänzt.
+
 ### Sicherheit
 - Regel-ID von Anomalie- und Grenzwert-Regeln wird auch beim Einspielen einer Konfiguration geprüft (nur Buchstaben/Ziffern, höchstens 16 Zeichen); eine ungültige ID wird neu vergeben. Bisher konnte eine präparierte Importdatei mit einer ID wie `../alarms/x` den Lösch- oder Reset-Klick eines Admins auf eine andere Regel umlenken (niedrig, Prüfung zu v0.25.0).
 - Zwei ungenutzte Wheel-Dateien (ldap3, pyasn1) aus dem Repo entfernt; installiert wird weiterhin nur über requirements.txt.

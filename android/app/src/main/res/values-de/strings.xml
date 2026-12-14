@@ -36,6 +36,7 @@
     <string name="pair_invalid_token">Das Token muss mit dct_ beginnen.</string>
     <string name="pair_replace">Die App ist zurzeit mit %s gekoppelt. Diese Kopplung ersetzen?</string>
     <string name="pair_http_public">Achtung: Die Adresse nutzt http:// und sieht nicht nach eigenem Netz aus. Das Token ginge unverschlüsselt über das Internet. Besser HTTPS oder VPN verwenden.</string>
+    <string name="pair_link_confirm">Ein Link möchte die App mit %s koppeln. Nur fortfahren, wenn du den Link selbst geöffnet hast und die Adresse dein Datencollector ist.</string>
     <string name="pair_continue">Fortfahren</string>
     <string name="pair_testing">Verbinde mit %s …</string>
     <string name="pair_failed">Kopplung fehlgeschlagen: %s</string>

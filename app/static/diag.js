@@ -147,3 +147,46 @@
   window.loadDiag = loadDiag;
   const r = $("#dReload"); if (r) r.onclick = refresh;
 })();
+
+// ---------- Überwachung (Health-Check / Prometheus), nur Admin ----------
+(function () {
+  const card = $("#monCard");
+  if (!card) return;
+  function show(m) {
+    const f = $("#monForm");
+    f.elements.access.value = m.access;
+    $("#monTokState").textContent = m.token_set ? `${DCI18N.t("gesetzt")} (…${m.token_hint})` : DCI18N.t("kein Token");
+    if (m.env_token) $("#monTokState").textContent += " · MONITORING_TOKEN";
+    $("#monDel").disabled = !m.token_set;
+    const o = location.origin;
+    $("#monUrls").textContent =
+      `${o}/health\n${o}/health?details=1\n${o}/metrics\n\n` +
+      `# Prometheus\n- job_name: datacollector\n  metrics_path: /metrics\n  scheme: ${location.protocol.replace(":", "")}\n` +
+      `  authorization:\n    credentials: <Token>\n  static_configs:\n    - targets: ["${location.host}"]\n\n` +
+      `# Uptime Kuma: HTTP(s), URL ${o}/health, Header {"Authorization": "Bearer <Token>"}`;
+  }
+  async function load() {
+    if (typeof ME === "undefined" || !ME || ME.role !== "admin") { card.classList.add("hidden"); return; }
+    card.classList.remove("hidden");
+    show(await api("/api/monitoring"));
+  }
+  $("#monForm").onsubmit = async e => {
+    e.preventDefault();
+    show(await api("/api/monitoring", {method: "PUT", body: {access: e.target.elements.access.value}}));
+  };
+  $("#monNew").onclick = async () => {
+    if ($("#monDel").disabled === false && !confirm("Neues Token erzeugen? Das bisherige gilt dann nicht mehr.")) return;
+    const r = await api("/api/monitoring/token", {method: "POST"});
+    show(r);
+    $("#monToken").value = r.token;
+    $("#monOut").classList.remove("hidden");
+    $("#monToken").select();
+  };
+  $("#monDel").onclick = async () => {
+    if (!confirm("Token löschen? Prometheus und Uptime Kuma erhalten dann keine Details mehr.")) return;
+    show(await api("/api/monitoring/token", {method: "DELETE"}));
+    $("#monOut").classList.add("hidden");
+  };
+  const prev = window.loadDiag;
+  window.loadDiag = () => { prev(); load().catch(() => {}); };
+})();

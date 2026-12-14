@@ -41,6 +41,8 @@ _GLOBAL = threading.Lock()
 
 class KebaUdpPlugin(ConnectionPlugin):
     type_id = "keba"
+    transport = "udp"
+    default_port = 7090
     label = "KEBA Wallbox (UDP)"
     description = ("KEBA KeContact P20/P30 c- und x-Serie über die UDP-Schnittstelle. Bei der c-Serie muss im "
                    "Gerät DIP-Schalter DSW1.3 auf ON stehen. P30 x-Serie und P40 alternativ über Modbus TCP "

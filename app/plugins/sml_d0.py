@@ -99,6 +99,11 @@ class SmlD0Plugin(ConnectionPlugin):
         super().__init__(params)
         self.ser = None
 
+    def endpoint(self):
+        if (self.params.get("mode") or SERIAL) == SERIAL:
+            return {"serial": str(self.params.get("serial_port") or "").strip()}
+        return super().endpoint()
+
     def connect(self):
         import serial
         p = self.params

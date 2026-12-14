@@ -5,6 +5,10 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 ## [Unreleased]
 
 ### Neu
+- **Verbindung testen** (ersetzt „Test lesen“): prüft aus dem Container bzw. Dienst heraus in Stufen *Adresse auflösen (DNS) → Ping → Port (TCP) bzw. serielle Schnittstelle → Protokoll-Verbindung → Testwert* und erklärt Fehler je Stufe, z. B. „No route to host“ (Gerät/VLAN/Firewall/Docker-Netz), „Connection refused“ (Port zu/Dienst aus), Zeitüberschreitung, DNS. Zeigt auch die eigene Absender-IP. Nutzt die Werte aus dem Formular, auch ungespeichert; im Dialog „Neue Verbindung“ schon vor dem Speichern. UDP-Geräte (SNMP, KEBA, KNX-Tunneling) überspringen den Port-Test. Ping geht ohne Root (unprivilegiertes ICMP) oder wird übersprungen.
+- **Diagnose-Seite** (neuer Reiter): je Verbindung Status, Lesedauer (letzte/Ø/max der letzten 60), Zyklen, verbunden seit, Neuverbindungen, Variablen mit Fehler und Test-Knopf; je Datenbank Schreib- und Eingangsrate (Datensätze/min, Mittel 5 min), Puffer-Füllstand, verworfene Datensätze; Verlauf der letzten Fehler; letzte Warnungen aus dem Protokoll; Systeminfo (Version, Laufzeit, freier Speicher). Aktualisiert sich alle 5 s.
+- API: `POST /api/connections/{id}/diagnose` (optional `{"params": …}`), `POST /api/connections/diagnose` (`{"type", "params"}`), `GET /api/diagnostics`. Nur Admin und Bearbeiter. `POST /api/connections/{id}/test` bleibt unverändert.
+- Plugins können `endpoint()` bzw. `transport`/`default_port` angeben, damit der Test weiß, wohin die Verbindung geht (Standard: Felder `host`/`port`/`url`).
 - Grafana-Dashboards zum Importieren unter `grafana/` für InfluxDB 2.x (Flux), PostgreSQL, MariaDB/MySQL und MSSQL, jeweils Deutsch und Englisch: letzter Wert, Verlauf, Verbrauch je Tag aus Zählerständen (Tagesgrenze in Ortszeit), letzte Werte inkl. Text und geschriebene Werte je Verbindung. Erzeugt mit `tools/gen_grafana.py`, geprüft durch `tests/test_grafana.py`. SQL nur für das Tabellenformat „Zeilen“.
 
 ### Geändert
@@ -15,6 +19,7 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 - Unraid-Vorlage und CA-Profil verweisen für Support jetzt auf den Forum-Thread https://forums.unraid.net/topic/201595-support-badfrog18-datencollector/ (vorher GitHub-Issues).
 
 ### Behoben
+- Passwörter/Tokens in Fehlermeldungen (z. B. Tasmota-URL mit `?password=…`) werden im Verbindungsstatus, in der Diagnose und im Testergebnis durch `***` ersetzt.
 - JSON-Pfad: Schlüssel mit Punkten (z. B. OBIS-Kennzahlen `1.8.0` vom AMIS-Leser) werden jetzt gelesen, statt mit `KeyError '1'` zu scheitern. Betrifft MQTT und alle HTTP/JSON-Quellen. Danke an @ChristianAT (#10).
 
 ## [0.22.0] – 2026-12-12

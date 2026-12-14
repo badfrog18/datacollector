@@ -19,6 +19,7 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ### Geändert
 - Docker-`HEALTHCHECK` bleibt ein Lebenszeichen: Der Container gilt als gesund, solange die Weboberfläche antwortet, auch bei `fail` (ein Neustart hilft z. B. bei nicht erreichbarer Datenbank nicht). Mit `HEALTHCHECK_STRICT=1` wird `fail` als ungesund gemeldet. `/health` liefert zusätzlich zum bisherigen `ok` das Feld `status`; `ok` ist jetzt `false` bei `fail`.
+- Verlauf: Die Variablenliste links zeigt lange Namen vollständig (Umbruch an `_` und `.`, voller Name als Tooltip). Variablen mit gemeinsamem Präfix (Teil vor dem letzten Punkt, z. B. DB-Name) stehen unter einer Zwischenüberschrift und werden nur mit dem Rest angezeigt. Die Seitenleiste lässt sich an der unteren rechten Ecke breiter ziehen, die Breite wird im Browser gemerkt.
 - CI: Die Beschreibung des GitHub-Releases kommt jetzt aus `.github/release-notes/v<Version>.md` (falls vorhanden) bzw. aus dem Abschnitt der Version in `CHANGELOG.md` (`tools/release_notes.py`). Bisher setzte jeder Push auf main sie auf den reinen Download-Hinweis zurück. Notes für 0.23.0 nachgetragen.
 
 ## [0.23.0] – 2026-12-14

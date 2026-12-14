@@ -14,6 +14,11 @@ from .plugins import REGISTRY
 log = logging.getLogger(__name__)
 
 
+# Aufrufe f(vid, wert, ts) für jeden gelesenen gültigen Wert (Anomalie-Erkennung: Schaltspiele).
+# Müssen schnell sein und dürfen nicht werfen.
+VALUE_HOOKS: list = []
+
+
 def _to_field_value(val):
     if isinstance(val, bool):
         return val
@@ -178,6 +183,11 @@ class Worker:
                     entry["raw"] = val
                 val = entry["value"] = clean
             self.values[v["id"]] = entry
+            for hook in VALUE_HOOKS:
+                try:
+                    hook(v["id"], val, now)
+                except Exception as e:   # Überwachung darf das Lesen nie stören
+                    log.debug("Wert-Hook: %s", e)
             if not self._should_write(v, val, now):
                 continue
             if isinstance(raw, (dict, list, tuple)):

@@ -339,10 +339,12 @@ def export_all():
     vnames = {v["id"]: (c["name"], v["name"]) for c in conns for v in c["variables"]}
     al = [{**r, "ref": list(vnames[r["vid"]])} for r in (get_setting("alarms", {}) or {}).get("rules", [])
           if r.get("vid") in vnames]
+    an = [{**r, "ref": list(vnames[r["vid"]]), "ref2": list(vnames[r["ref_vid"]]) if r.get("ref_vid") in vnames else None}
+          for r in (get_setting("anomaly", {}) or {}).get("rules", []) if r.get("vid") in vnames]
     rp = [{**r, "refs": [list(vnames[v]) for v in r.get("items", []) if v in vnames]}
           for r in (get_setting("reports", {}) or {}).get("items", [])]
     db_ = (get_setting("dashboards", {}) or {}).get("items", [])   # Kacheln verweisen schon über Namen
-    return {"version": 2, "targets": tg, "connections": conns, "notify": nt, "alarms": al, "reports": rp, "dashboards": db_}
+    return {"version": 2, "targets": tg, "connections": conns, "notify": nt, "alarms": al, "anomalies": an, "reports": rp, "dashboards": db_}
 
 
 def import_all(data, replace=False):
@@ -388,6 +390,24 @@ def import_all(data, replace=False):
                     pass
             if out:
                 set_setting("alarms", {"rules": out})
+        rules = data.get("anomalies")
+        if isinstance(rules, list) and rules and not (get_setting("anomaly", {}) or {}).get("rules"):
+            from .anomaly import MAX_RULES as MAX_AN, clean_rule as clean_an
+            out = []
+            for r in rules[:MAX_AN]:
+                if not isinstance(r, dict):
+                    continue
+                ref, ref2 = r.get("ref"), r.get("ref2")
+                vid = var_map.get(tuple(ref)) if isinstance(ref, list) and len(ref) == 2 else None
+                rvid = var_map.get(tuple(ref2)) if isinstance(ref2, list) and len(ref2) == 2 else None
+                if vid is None or (r.get("ref_vid") and rvid is None):
+                    continue
+                try:
+                    out.append(clean_an({**r, "vid": vid, "ref_vid": rvid}))
+                except ValueError:
+                    pass
+            if out:
+                set_setting("anomaly", {"rules": out})
         reps = data.get("reports")
         if isinstance(reps, list) and reps and not (get_setting("reports", {}) or {}).get("items"):
             out = []

@@ -877,6 +877,7 @@ async function loadNotify() {
       + (m.last_send ? `\nLetzte Meldung: ${new Date(m.last_send.ts * 1000).toLocaleString(DCI18N.locale())} – ${m.last_send.title}` : "");
   }
   window.renderAlarms && renderAlarms(NOTIFY);
+  window.renderAnomalies && renderAnomalies(NOTIFY);
 }
 
 $("#notifyForm").onsubmit = async e => {

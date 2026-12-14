@@ -28,6 +28,8 @@ from .plugins import REGISTRY, load_plugins
 from .targets import TARGET_TYPES, targets
 from . import notify
 from . import alarms as alarms_mod
+from . import anomaly as anomaly_mod
+from . import collector as collector_mod
 from . import backup
 from . import remote_backup
 from . import retention
@@ -125,6 +127,7 @@ def _monitor_values():
 
 
 monitor = notify.Monitor(_monitor_states, _monitor_values)
+collector_mod.VALUE_HOOKS.append(monitor.anomaly.observe)   # Schaltspiele exakt zählen
 
 # ---------- Anmeldung und Rechte ----------
 COOKIE = "dc_session"
@@ -2029,6 +2032,8 @@ def get_notify():
     return {**notify.masked_cfg(), "monitor": monitor.snapshot(),
             "alarms": [{**r, "text": alarms_mod.describe(r)} for r in alarms_mod.get_rules()],
             "alarm_state": monitor.alarm_snapshot(),
+            "anomalies": anomaly_mod.get_rules(),
+            "anomaly_state": monitor.anomaly_snapshot(),
             "channel_types": {k: {"label": v["label"], "fields": [f.to_dict() for f in v["fields"]]}
                               for k, v in notify.CHANNEL_TYPES.items()}}
 
@@ -2122,6 +2127,122 @@ def delete_alarm(rid: str):
     alarms_mod.save_rules([r for r in alarms_mod.get_rules() if r["id"] != rid])
     monitor.reset_alarm(rid)
     return {"ok": True}
+
+
+# ---------- Anomalie-Erkennung ----------
+class AnomalyIn(BaseModel):
+    id: str | None = PField(None, max_length=16, pattern=r"^[0-9a-f]*$")
+    name: str = PField(max_length=100)
+    enabled: bool = True
+    vid: int
+    mode: str = PField("level", max_length=10)
+    ref_vid: int | None = None
+    ref_min: float = 0
+    on_above: float = 0
+    slot_min: int = 60
+    profile: str = PField("day", max_length=10)
+    direction: str = PField("both", max_length=5)
+    k: float = 4
+    min_dev: float | None = None
+    slots: int = 2
+    learn_days: int = 28
+    min_samples: int = 5
+    window_from: str = PField("", max_length=5)
+    window_to: str = PField("", max_length=5)
+
+
+def _anomaly_rule(rid: str) -> dict:
+    r = next((x for x in anomaly_mod.get_rules() if x["id"] == rid), None)
+    if not r:
+        raise HTTPException(404, "Regel nicht gefunden")
+    return r
+
+
+@app.post("/api/notify/anomalies")
+def save_anomaly(a: AnomalyIn):
+    try:
+        rule = anomaly_mod.clean_rule(a.model_dump())
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    for vid in (rule["vid"], rule.get("ref_vid")):
+        if vid and not store.get_variable(vid):
+            raise HTTPException(400, "Variable nicht gefunden")
+    rules = anomaly_mod.get_rules()
+    if not any(r["id"] == rule["id"] for r in rules) and len(rules) >= anomaly_mod.MAX_RULES:
+        raise HTTPException(400, f"Höchstens {anomaly_mod.MAX_RULES} Regeln")
+    anomaly_mod.save_rules([r for r in rules if r["id"] != rule["id"]] + [rule])
+    # Gelerntes Profil bleibt, solange Variable/Art/Raster/Profil gleich bleiben (Fingerabdruck im Zustand)
+    return {"id": rule["id"]}
+
+
+@app.delete("/api/notify/anomalies/{rid}")
+def delete_anomaly(rid: str):
+    anomaly_mod.save_rules([r for r in anomaly_mod.get_rules() if r["id"] != rid])
+    monitor.anomaly.reset(rid, forget=True)
+    return {"ok": True}
+
+
+@app.post("/api/notify/anomalies/{rid}/reset")
+def reset_anomaly(rid: str):
+    _anomaly_rule(rid)
+    monitor.anomaly.reset(rid, forget=True)
+    return {"ok": True}
+
+
+@app.get("/api/notify/anomalies/{rid}/profile")
+def anomaly_profile(rid: str):
+    return monitor.anomaly.profile(_anomaly_rule(rid), time.time())
+
+
+class AnomalyLearn(BaseModel):
+    target: int
+
+
+def _var_series(vid: int):
+    """(verbindungsname, measurement, feld) einer Variable für den Verlauf."""
+    v = store.get_variable(vid)
+    c = store.get_connection(v["connection_id"]) if v else None
+    if not v or not c:
+        raise HTTPException(400, "Variable nicht gefunden")
+    return c["name"], v.get("measurement") or c.get("measurement") or c["name"], v["name"]
+
+
+@app.post("/api/notify/anomalies/{rid}/learn")
+async def learn_anomaly(rid: str, q: AnomalyLearn):
+    r = _anomaly_rule(rid)
+    t = store.get_target(q.target)
+    if not t or q.target not in _history_target_ids():
+        raise HTTPException(400, "Datenbank ohne Verlauf")
+    now = time.time()
+    slot_s = r["slot_min"] * 60
+    end = anomaly_mod.slot_of(now, slot_s)[0]
+    start = end - r["learn_days"] * 86400
+    bucket = 60 if r["mode"] == "cycles" else slot_s
+    agg = "max" if r["mode"] == "cycles" else "mean"
+
+    def fetch(vid):
+        conn, meas, field = _var_series(vid)
+        tgt = TARGET_TYPES[t["type"]](t["params"])
+        try:
+            out = []
+            a = start
+            while a < end:   # wochenweise, damit einzelne Abfragen klein bleiben
+                b = min(end, a + 7 * 86400)
+                out += tgt.history(meas, conn, [field], a, b - 0.001, bucket, agg).get(field, [])
+                a = b
+            return out
+        finally:
+            tgt.close()
+
+    try:
+        series = await run_in_threadpool(fetch, r["vid"])
+        ref = await run_in_threadpool(fetch, r["ref_vid"]) if r.get("ref_vid") else None
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(400, diag.redact(f"{type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}")[:500])
+    n = monitor.anomaly.learn_history(r, series, ref, bucket, now)
+    return {"samples": n, "learn_pct": monitor.anomaly.learn_pct(r, monitor.anomaly.state(r))}
 
 
 @app.post("/api/notify/test")

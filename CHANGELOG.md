@@ -4,6 +4,9 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+### Hinzugefügt
+- Weboberfläche zeigt das Datencollector-Symbol als Favicon im Browser-Tab (auch auf Anmelde- und Einrichtungsseite) und als Home-Bildschirm-Symbol auf iOS/Android.
+
 ### Neu
 - **Zusätzliches Sicherungsziel** (Reiter „Sicherung“, nur Admin): kopiert die Konfig-Sicherungen nach jeder Sicherung zusätzlich auf eine **SMB-Freigabe** (Windows, NAS; optional SMB-3-Verschlüsselung erzwingen), einen **S3-kompatiblen Speicher** (AWS, MinIO, Backblaze B2, Wasabi …) oder **WebDAV** (Nextcloud, ownCloud, NAS). Abgleich statt Einzelkopie: was am Ziel fehlt, wird nachgeholt (auch nach dem Start und nach Ausfällen); hochgeladene Sicherungen werden nicht übertragen. Am Ziel bleiben die letzten N automatischen Sicherungen (Standard 30), manuelle bleiben, bis man sie dort löscht.
 - Optionale **Verschlüsselung** vor dem Hochladen als AES-256-Zip (`*.db.zip`, mit 7-Zip zu öffnen), standardmäßig an. Passphrase mindestens 12 Zeichen, aus der Oberfläche oder der Umgebungsvariable `BACKUP_PASSPHRASE` (hat Vorrang); sie wird nie protokolliert und nie an die Oberfläche zurückgegeben. Verschlüsselte Sicherungen lassen sich über „Sicherung hochladen“ wieder einspielen (Passphrase wird abgefragt, leer = gespeicherte).

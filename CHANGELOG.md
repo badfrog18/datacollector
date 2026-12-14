@@ -4,6 +4,17 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+### Sicherheit
+- Regel-ID von Anomalie- und Grenzwert-Regeln wird auch beim Einspielen einer Konfiguration geprüft (nur Buchstaben/Ziffern, höchstens 16 Zeichen); eine ungültige ID wird neu vergeben. Bisher konnte eine präparierte Importdatei mit einer ID wie `../alarms/x` den Lösch- oder Reset-Klick eines Admins auf eine andere Regel umlenken (niedrig, Prüfung zu v0.25.0).
+- Zwei ungenutzte Wheel-Dateien (ldap3, pyasn1) aus dem Repo entfernt; installiert wird weiterhin nur über requirements.txt.
+- **Neuprüfung der Domänenbenutzer mit eigenem Benutzerfilter:** gesucht wird jetzt mit dem Namen der letzten Anmeldung (neue Spalte `users.ad_login`, wird beim Start angelegt), nicht mehr mit dem sAMAccountName. Bisher sperrte ein Filter auf ein anderes Attribut (z. B. `mail`) die Benutzer bei der ersten Neuprüfung fälschlich. Der Filter bleibt dabei voll wirksam; gewertet wird nur ein Treffer, dessen Kontoname zum Benutzer passt. Benutzer aus v0.25.0 bekommen den Anmeldenamen bei ihrer nächsten Anmeldung.
+- **„Benutzer muss Kennwort ändern“** (`pwdLastSet` = 0, vom Domänen-Admin zurückgesetzt) beendet die Sitzungen des Benutzers bei der nächsten Neuprüfung; bisher erst, nachdem das Kennwort geändert war. API-Tokens bleiben wie bei einer Kennwortänderung gültig.
+- Nach dem **Wiederherstellen einer Sicherung** läuft sofort eine Neuprüfung der Domänenbenutzer (die Sicherung bringt den alten Stand der Sperren mit).
+- Ein gültiges API-Token eines gesperrten Benutzers zählt nicht mehr als Fehlversuch. Bisher konnte ein Skript mit so einem Token alle Token-Zugriffe von derselben Adresse für 5 min sperren (z. B. hinter einem Reverse-Proxy).
+- **Passwort-Hash:** PBKDF2-HMAC-SHA256 mit 600.000 statt 240.000 Runden (OWASP-Empfehlung). Bestehende Hashes werden bei der nächsten erfolgreichen Anmeldung automatisch umgestellt. Hinweis: Skripte mit Basic-Anmeldung prüfen das Passwort bei jedem Aufruf und werden dadurch etwas langsamer – dafür besser ein API-Token verwenden.
+- **HSTS:** bei Aufrufen über HTTPS (direkt oder über Reverse-Proxy mit `X-Forwarded-Proto: https`) sendet der Collector `Strict-Transport-Security: max-age=31536000`.
+- **„Zusätzliche Header“** von HTTP-Verbindungen: die Werte werden in der Oberfläche und in `GET /api/connections` wie Passwörter als `********` angezeigt (Namen bleiben sichtbar). Unverändert zurückgeschickte Zeilen behalten den gespeicherten Wert; ändert sich die Adresse, müssen die Werte neu eingegeben werden. Beim Anlegen einer Verbindung werden maskierte Werte abgelehnt.
+
 ## [0.25.0] – 2026-12-14
 
 Keine inkompatiblen Änderungen (kein BREAKING). Update wie gewohnt; neue Spalten legt der Collector beim Start selbst an. Domänenbenutzer: Dienstkonto eintragen, sonst keine Neuprüfung (siehe Sicherheit).

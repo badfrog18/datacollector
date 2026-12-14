@@ -16,8 +16,46 @@ ADDRESS_KEYS = {
 }
 
 
+# Mehrzeiliges Feld „Zusätzliche Header“ (Name: Wert je Zeile): Werte tragen oft API-Schlüssel
+HEADERS_KEY = "headers"
+
+
 class SecretReuseError(ValueError):
     pass
+
+
+def mask_headers(text) -> str:
+    """Header-Namen bleiben sichtbar, Werte werden zu SECRET."""
+    return "\n".join(ln.split(":", 1)[0] + ": " + SECRET if ":" in ln and ln.split(":", 1)[1].strip() else ln
+                     for ln in str(text or "").splitlines())
+
+
+def masked_header_names(text) -> list[str]:
+    return [ln.split(":", 1)[0].strip() for ln in str(text or "").splitlines()
+            if ":" in ln and ln.split(":", 1)[1].strip() == SECRET]
+
+
+def has_masked(params: dict | None) -> bool:
+    """Enthält maskierte Werte (Passwort-Feld oder Header-Zeile), die nur mit gespeicherten Werten auflösbar sind."""
+    p = params or {}
+    return any(v == SECRET for v in p.values()) or bool(masked_header_names(p.get(HEADERS_KEY)))
+
+
+def _merge_headers(new_text, old_text) -> str:
+    old = {}
+    for ln in str(old_text or "").splitlines():
+        if ":" in ln:
+            k, v = ln.split(":", 1)
+            old[k.strip().lower()] = v.strip()
+    out = []
+    for ln in str(new_text or "").splitlines():
+        if ":" in ln and ln.split(":", 1)[1].strip() == SECRET:
+            name = ln.split(":", 1)[0].strip()
+            if name.lower() not in old:
+                raise SecretReuseError(f"Header „{name}“: Wert bitte neu eingeben")
+            ln = f"{name}: {old[name.lower()]}"
+        out.append(ln)
+    return "\n".join(out)
 
 
 def _norm(v):
@@ -31,9 +69,13 @@ def _norm(v):
 def merge(new: dict, old: dict | None, address_keys=ADDRESS_KEYS) -> dict:
     old = old or {}
     uses = [k for k, v in new.items() if v == SECRET and old.get(k)]
-    if uses:
+    masked_headers = bool(masked_header_names(new.get(HEADERS_KEY)))
+    if uses or masked_headers:
         changed = [k for k in address_keys if (k in new or k in old) and _norm(new.get(k)) != _norm(old.get(k))]
         if changed:
             raise SecretReuseError("Adresse bzw. Verbindungsart geändert (" + ", ".join(sorted(changed)) +
                                    ") – bitte Passwort/Token aus Sicherheitsgründen neu eingeben")
-    return {k: (old.get(k, "") if v == SECRET else v) for k, v in new.items()}
+    out = {k: (old.get(k, "") if v == SECRET else v) for k, v in new.items()}
+    if masked_headers:
+        out[HEADERS_KEY] = _merge_headers(new[HEADERS_KEY], old.get(HEADERS_KEY))
+    return out

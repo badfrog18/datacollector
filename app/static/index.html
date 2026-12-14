@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Datencollector</title>
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" href="/static/favicon-32.png">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 <link rel="stylesheet" href="/static/uPlot.min.css">
 <link rel="stylesheet" href="/static/style.css">
 <script src="/static/i18n.js"></script>
@@ -113,6 +116,23 @@
       <div class="card">
         <h2>Letzte Fehler</h2>
         <div class="tablewrap"><table class="dtab"><thead><tr><th>Zeit</th><th>Quelle</th><th></th><th>Meldung</th></tr></thead><tbody id="dErrors"></tbody></table></div>
+      </div>
+      <div class="card hidden" id="monCard">
+        <h2>Überwachung (Health-Check und Prometheus)</h2>
+        <p class="help">Für Docker/Unraid, Uptime Kuma, Prometheus oder Grafana Agent. Ohne Anmeldung liefert /health nur den Gesamtzustand ok, degraded oder fail (HTTP 503 bei fail). Details je Verbindung und Datenbank und die Metriken enthalten nur Namen, Typ und Zustand, keine Adressen, Fehlertexte oder Zugangsdaten.</p>
+        <form id="monForm" class="grid">
+          <label>Zugriff auf Details und Metriken<select name="access">
+            <option value="token">Nur mit Token</option>
+            <option value="open">Offen (ohne Anmeldung)</option>
+          </select><span class="help">„Offen“ nur in einem vertrauenswürdigen Netz verwenden.</span></label>
+          <div><span class="lbl">Token</span><div id="monTokState"></div></div>
+          <div class="full row"><button class="primary">Speichern</button><button type="button" id="monNew">Neues Token erzeugen</button><button type="button" id="monDel">Token löschen</button></div>
+        </form>
+        <div id="monOut" class="hidden">
+          <p class="help" style="color:var(--warn)">Das Token wird nur jetzt angezeigt. Bitte kopieren und in Prometheus bzw. Uptime Kuma eintragen.</p>
+          <input id="monToken" readonly translate="no" class="notr" style="width:100%;font-family:monospace">
+        </div>
+        <pre class="help notr" id="monUrls" translate="no"></pre>
       </div>
       <div class="card">
         <h2>Letzte Warnungen im Protokoll</h2>

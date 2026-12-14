@@ -4,6 +4,10 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+### Sicherheit
+- Regel-ID von Anomalie- und Grenzwert-Regeln wird auch beim Einspielen einer Konfiguration geprüft (nur Buchstaben/Ziffern, höchstens 16 Zeichen); eine ungültige ID wird neu vergeben. Bisher konnte eine präparierte Importdatei mit einer ID wie `../alarms/x` den Lösch- oder Reset-Klick eines Admins auf eine andere Regel umlenken (niedrig, Prüfung zu v0.25.0).
+- Zwei ungenutzte Wheel-Dateien (ldap3, pyasn1) aus dem Repo entfernt; installiert wird weiterhin nur über requirements.txt.
+
 ## [0.25.0] – 2026-12-14
 
 Keine inkompatiblen Änderungen (kein BREAKING). Update wie gewohnt; neue Spalten legt der Collector beim Start selbst an. Domänenbenutzer: Dienstkonto eintragen, sonst keine Neuprüfung (siehe Sicherheit).

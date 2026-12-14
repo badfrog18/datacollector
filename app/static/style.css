@@ -138,4 +138,22 @@ header{flex-wrap:wrap}
   .tval .num{font-size:24px}.tile{padding:8px 10px}
   .dashpage .usermenu #who{display:none}
 }
-.qrbox{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}.qrbox>div{flex:1;min-width:240px}#tokQr{background:#fff;padding:6px;border-radius:6px;image-rendering:pixelated}
+.qrbox{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}.qrbox>div{flex:1;min-width:240px}#tokQr{background:#fff;padding:6px;border-radius:6px;image-rendering:pixelated;max-width:100%;height:auto;flex:none}
+/* Handy/schmale Fenster (auch Android-App): alles einspaltig, Liste über den Details, Reiter waagrecht scrollbar */
+@media (max-width:760px){
+  header{flex-wrap:wrap;row-gap:6px}
+  header nav{order:3;flex:1 1 100%;overflow-x:auto;flex-wrap:nowrap;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  header nav::-webkit-scrollbar{display:none}
+  .tab{white-space:nowrap;flex:none}
+  .view{flex-direction:column;align-items:stretch}
+  aside,#view-history aside{width:auto!important;max-width:none;min-width:0;resize:none;flex:none;padding-right:0}
+  .detail{width:100%}
+  .grid{grid-template-columns:minmax(0,1fr)}
+  .card{padding:10px;overflow-x:auto}
+  .card table{display:block;overflow-x:auto}
+  .row>input,.row>select{max-width:100%}
+  dialog{width:96vw;max-width:96vw;padding:12px}
+  .qrbox>div{min-width:0}
+}
+#tokExample{white-space:pre-wrap;word-break:break-all}
+@media (max-width:760px){.usermenu{flex-wrap:wrap;min-width:0;max-width:100%}.qrbox{flex-direction:column}.qrbox>div{width:100%}pre{white-space:pre-wrap;word-break:break-word}}

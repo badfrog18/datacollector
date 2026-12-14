@@ -4,6 +4,10 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+### Behoben
+- **Weboberfläche auf dem Handy und in der Android-App:** unter 760 px Breite einspaltig (Liste über den Details, Verlauf-Zeitbereich unter der Variablenliste), Reiter waagrecht wischbar, Tabellen scrollen innerhalb ihrer Karte, Formulare und Dialoge in voller Breite. Bisher wurde die Detailspalte rechts aus dem Bild geschoben.
+- **API-Token und Kopplungs-QR-Code bleiben nicht mehr stehen:** neuer Knopf „Fertig, ausblenden“; automatisch ausgeblendet beim Reiterwechsel und sobald das Token zum ersten Mal benutzt wurde (z. B. App gekoppelt). Der QR-Code wird nicht mehr am Rand abgeschnitten, auf schmalen Bildschirmen steht er unter dem Adressfeld.
+
 ## [0.26.0] – 2026-12-14
 
 Keine inkompatiblen Änderungen (kein BREAKING). Update wie gewohnt; die Android-App ist optional und kommt als APK am GitHub-Release.

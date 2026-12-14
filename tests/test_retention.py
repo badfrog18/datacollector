@@ -148,7 +148,8 @@ def test_verdichten_echt(db, typ, env, extra):
         for i in range(0, 7200, 10):          # 2 h alle 10 s
             ts = base_ts + i
             recs.append({"measurement": meas, "tags": {"connection": "PV", "ort": "dach"},
-                         "fields": {"P": float(i % 120), "E": 1000.0 + i / 10, "Anzahl": int(i // 60)}, "ts_ms": ts * 1000})
+                         "fields": {"P": float(i % 120), "E": 1000.0 + i / 10, "Anzahl": int(i // 60)}, "ts_ms": ts * 1000,
+                         "unit": "W"})
         recs.append({"measurement": meas, "tags": {"connection": "PV", "ort": "dach"},
                      "fields": {"Zustand": "an"}, "ts_ms": (base_ts + 5) * 1000})
     tgt = TARGET_TYPES[typ](params)
@@ -184,6 +185,16 @@ def test_verdichten_echt(db, typ, env, extra):
     # 32 Tage alt: Minutenmittel
     m = hist("P", t32, t32 + 7200, 1)
     assert len(m) == 120 and abs(m[0][1] - 25) < 1e-6
+    # Einheit bleibt erhalten (SQL Zeilenformat, Spalte einheit)
+    if typ != "influxdb" and extra.get("layout") == LAYOUT_ROWS:
+        tg = TARGET_TYPES[typ](params)
+        c = tg._conn()
+        cur = c.cursor()
+        cur.execute(f"SELECT COUNT(*), COUNT(einheit) FROM {tg.q(tg.table_for(meas))} WHERE feld = 'P'")
+        n, nu = cur.fetchone()
+        c.rollback()
+        tg.close()
+        assert n == nu and n == 2 + 120 + 720, (n, nu)
     # 2 Tage alt: unverändert
     assert len(hist("P", t2, t2 + 7200, 1)) == 720
 

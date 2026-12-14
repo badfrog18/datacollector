@@ -30,6 +30,7 @@ from . import remote_backup
 from . import i18n
 from . import meter as meter_mod
 from . import targets as targets_mod
+from . import health as health_mod
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
                     format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -108,7 +109,7 @@ monitor = notify.Monitor(_monitor_states, _monitor_values)
 # ---------- Anmeldung und Rechte ----------
 COOKIE = "dc_session"
 LOCAL_COOKIE = "dc_local"
-PUBLIC_PATHS = {"/health", "/api/i18n", "/login", "/api/login", "/api/login-info", "/einrichtung", "/api/setup", "/local-login", "/favicon.ico"}
+PUBLIC_PATHS = {"/health", "/metrics", "/api/i18n", "/login", "/api/login", "/api/login-info", "/einrichtung", "/api/setup", "/local-login", "/favicon.ico"}
 # Betrachter: nur Ansichten
 VIEWER_OK = [("GET", r"/ansicht"), ("GET", r"/api/me"), ("PUT", r"/api/me/lang"), ("POST", r"/api/logout"), ("PUT", r"/api/me/password"),
              ("GET", r"/api/views"), ("POST", r"/api/views/\d+/history")]
@@ -116,7 +117,8 @@ VIEWER_OK = [("GET", r"/ansicht"), ("GET", r"/api/me"), ("PUT", r"/api/me/lang")
 ADMIN_ONLY = [("*", r"/api/users.*"), ("*", r"/api/auth/.*"), ("GET", r"/api/audit"),
               ("POST", r"/api/targets.*"), ("PUT", r"/api/targets/.*"), ("DELETE", r"/api/targets/.*"),
               ("*", r"/api/notify.*"), ("PUT", r"/api/buffer"), ("GET", r"/api/export"), ("POST", r"/api/import"),
-              ("*", r"/api/web-access"), ("*", r"/api/update.*"), ("*", r"/api/backups.*")]
+              ("*", r"/api/web-access"), ("*", r"/api/update.*"), ("*", r"/api/backups.*"),
+              ("*", r"/api/monitoring.*")]
 # Aufrufe, die nur lesen, obwohl sie POST sind (nicht ins Änderungsprotokoll)
 READ_POSTS = [r"/api/history", r"/api/history/consumption", r"/api/views/\d+/history", r"/api/connections/\d+/test", r"/api/connections/\d+/browse",
               r"/api/targets/test", r"/api/notify/test", r"/api/auth/ldap/test", r"/api/login", r"/api/logout",
@@ -185,6 +187,7 @@ AUDIT_TEXT = [
     (r"/api/backups/[^/]+/restore", "Konfiguration aus Sicherung wiederhergestellt"),
     (r"/api/backups/remote", "Zusätzliches Sicherungsziel geändert"),
     (r"/api/backups/remote/sync", "Sicherungen zum zusätzlichen Ziel übertragen"),
+    (r"/api/monitoring", "Überwachungszugang geändert"), (r"/api/monitoring/token", "Überwachungs-Token erzeugt bzw. gelöscht"),
 ]
 
 
@@ -228,7 +231,7 @@ async def auth_mw(request: Request, call_next):
     resp = await _auth_mw(request, call_next)
     for k, v in SEC_HEADERS.items():
         resp.headers.setdefault(k, v)
-    if request.url.path.startswith("/api/"):
+    if request.url.path.startswith("/api/") or request.url.path in ("/health", "/metrics"):
         resp.headers.setdefault("Cache-Control", "no-store")
     return resp
 
@@ -703,9 +706,79 @@ def _conn_or_404(cid):
 
 
 # ---------- API ----------
+def _monitor_access(request: Request) -> bool:
+    """Details von /health und /metrics: Einstellung "offen", gültiges Bearer-Token oder angemeldet (Admin/Bearbeiter)."""
+    if health_mod.settings()["access"] == "open":
+        return True
+    token = health_mod.bearer(request.headers.get("authorization", ""))
+    if token:
+        key = f"monitor:{_client_ip(request)}"
+        if auth.locked(key):
+            return False
+        if health_mod.token_ok(token):
+            auth.cleared(key)
+            return True
+        auth.failed(key)
+        return False
+    u = _current_user(request)
+    return bool(u) and u["role"] in ("admin", "bearbeiter")
+
+
+def _health_data():
+    conns, tgts = manager.diagnostics(), targets.diagnostics()
+    return conns, tgts, diag.system_info(VERSION)
+
+
 @app.get("/health")
-def health():
-    return {"ok": True}
+def health(request: Request, details: bool = False):
+    """Für Docker-HEALTHCHECK, Unraid, Uptime Kuma: 200 bei ok/degraded, 503 bei fail.
+    Ohne Zugriffsrecht nur der Gesamtzustand; mit ?details=1 zusätzlich je Verbindung/Datenbank."""
+    conns, tgts, system = _health_data()
+    h = health_mod.evaluate(conns, tgts, system)
+    out = {"ok": h["status"] != "fail", "status": h["status"]}
+    if details:
+        if not _monitor_access(request):
+            return JSONResponse({"detail": "Details nur mit Token (Authorization: Bearer …) oder freigegebenem Zugriff"},
+                                status_code=401, headers={"WWW-Authenticate": "Bearer"})
+        out.update(version=VERSION, uptime_s=system.get("uptime_s"), reasons=h["reasons"], components=h["components"])
+    return JSONResponse(out, status_code=503 if h["status"] == "fail" else 200)
+
+
+@app.get("/metrics")
+def metrics(request: Request):
+    """Prometheus-Textformat (Version 0.0.4)."""
+    if not _monitor_access(request):
+        return Response("Unauthorized: Authorization: Bearer <Token> nötig\n", status_code=401, media_type="text/plain",
+                        headers={"WWW-Authenticate": "Bearer"})
+    conns, tgts, system = _health_data()
+    return Response(health_mod.metrics(VERSION, conns, tgts, system), media_type="text/plain; version=0.0.4; charset=utf-8")
+
+
+class MonitoringIn(BaseModel):
+    access: str = PField("token", pattern="^(token|open)$")
+
+
+@app.get("/api/monitoring")
+def monitoring_get():
+    return health_mod.public_settings()
+
+
+@app.put("/api/monitoring")
+def monitoring_put(m: MonitoringIn):
+    health_mod.set_access(m.access)
+    return health_mod.public_settings()
+
+
+@app.post("/api/monitoring/token")
+def monitoring_token():
+    """Neues Token; wird nur in dieser Antwort im Klartext geliefert."""
+    return {"token": health_mod.new_token(), **health_mod.public_settings()}
+
+
+@app.delete("/api/monitoring/token")
+def monitoring_token_delete():
+    health_mod.delete_token()
+    return health_mod.public_settings()
 
 
 @app.get("/api/plugins")
@@ -1693,6 +1766,12 @@ def backups_restore(name: str):
 
 
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon():
+    return FileResponse(os.path.join(STATIC, "favicon.ico"), media_type="image/x-icon",
+                        headers={"Cache-Control": "public, max-age=86400"})
 
 
 @app.get("/")

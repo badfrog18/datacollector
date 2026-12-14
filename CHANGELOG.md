@@ -9,6 +9,7 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 - **Diagnose-Seite** (neuer Reiter): je Verbindung Status, Lesedauer (letzte/Ø/max der letzten 60), Zyklen, verbunden seit, Neuverbindungen, Variablen mit Fehler und Test-Knopf; je Datenbank Schreib- und Eingangsrate (Datensätze/min, Mittel 5 min), Puffer-Füllstand, verworfene Datensätze; Verlauf der letzten Fehler; letzte Warnungen aus dem Protokoll; Systeminfo (Version, Laufzeit, freier Speicher). Aktualisiert sich alle 5 s.
 - API: `POST /api/connections/{id}/diagnose` (optional `{"params": …}`), `POST /api/connections/diagnose` (`{"type", "params"}`), `GET /api/diagnostics`. Nur Admin und Bearbeiter. `POST /api/connections/{id}/test` bleibt unverändert.
 - Plugins können `endpoint()` bzw. `transport`/`default_port` angeben, damit der Test weiß, wohin die Verbindung geht (Standard: Felder `host`/`port`/`url`).
+- Grafana-Dashboards zum Importieren unter `grafana/` für InfluxDB 2.x (Flux), PostgreSQL, MariaDB/MySQL und MSSQL, jeweils Deutsch und Englisch: letzter Wert, Verlauf, Verbrauch je Tag aus Zählerständen (Tagesgrenze in Ortszeit), letzte Werte inkl. Text und geschriebene Werte je Verbindung. Erzeugt mit `tools/gen_grafana.py`, geprüft durch `tests/test_grafana.py`. SQL nur für das Tabellenformat „Zeilen“.
 
 ### Geändert
 - Unraid-Vorlage und CA-Profil: Beschreibung nennt jetzt die mehrsprachige Weboberfläche (8 Sprachen) statt „web UI (German)“.

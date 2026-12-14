@@ -9,6 +9,8 @@ on:
       - "mkdocs.yml"
       - "**/*.md"
       - ".github/workflows/docs.yml"
+      - "android/**"
+      - ".github/workflows/android.yml"
   workflow_dispatch:
 
 permissions:

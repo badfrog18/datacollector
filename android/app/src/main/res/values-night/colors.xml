@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="primary">#58A6FF</color>
+    <color name="error">#FF6B6B</color>
+    <color name="text_secondary">#9AA7B5</color>
+</resources>

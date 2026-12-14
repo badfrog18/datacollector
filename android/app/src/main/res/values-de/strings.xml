@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pair_title">Mit Server koppeln</string>
+    <string name="settings">Einstellungen</string>
+    <string name="widget_config_title">Widget einrichten</string>
+    <string name="widget_name">Datencollector-Werte</string>
+    <string name="widget_description">1 bis 4 Werte aus einem Dashboard</string>
+    <string name="download_unsupported">Downloads gehen in der App nicht. Bitte die Weboberfläche im Browser öffnen.</string>
+    <string name="error_unreachable">%1$s ist nicht erreichbar.
+%2$s</string>
+    <string name="error_auth_title">Kopplung nicht mehr gültig</string>
+    <string name="error_auth">Der Server lehnt das Token ab (widerrufen, abgelaufen oder Benutzer gesperrt). Bitte in der Weboberfläche unter Benutzer → API-Tokens ein neues Token anlegen und neu koppeln.</string>
+    <string name="error_no_alarm_rights">Dieses Token darf keine Alarme lesen (Betrachter). Alarm-Meldungen brauchen ein Token eines Admins oder Bearbeiters.</string>
+    <string name="pair_again">Neu koppeln</string>
+    <string name="channel_alarms">Alarme</string>
+    <string name="channel_alarms_desc">Grenzwert-Alarme, Anomalien und Störungen des Datencollectors</string>
+    <string name="channel_status">Verbindung zum Server</string>
+    <string name="channel_status_desc">Server nicht erreichbar, Kopplung ungültig</string>
+    <string name="notify_offline_title">Datencollector nicht erreichbar</string>
+    <string name="notify_offline_text">Seit %d min keine Antwort. Bis dahin können keine Alarme geprüft werden.</string>
+    <string name="alarm_limit_title">🔔 %s</string>
+    <string name="alarm_anomaly_title">📈 Anomalie: %s</string>
+    <string name="alarm_fault_title">⚠️ %s gestört</string>
+    <string name="on">ein</string>
+    <string name="off">aus</string>
+    <string name="pair_intro">Koppeln Sie die App mit Ihrem Datencollector. In der Weboberfläche legt ein Admin unter Benutzer → API-Tokens ein Token an; dazu erscheint ein QR-Code.</string>
+    <string name="pair_scan">QR-Code scannen</string>
+    <string name="pair_scan_prompt">QR-Code aus der Weboberfläche scannen</string>
+    <string name="pair_manual">Oder von Hand eingeben:</string>
+    <string name="pair_url_hint">Adresse, z. B. http://192.168.1.10:8090</string>
+    <string name="pair_token_hint">API-Token (dct_…)</string>
+    <string name="pair_connect">Verbinden</string>
+    <string name="pair_help">Betrachter-Tokens zeigen freigegebene Dashboards und Ansichten. Tokens von Admin oder Bearbeiter erlauben zusätzlich Alarm-Meldungen. Ein Token „nur lesen“ genügt. Das Token wird verschlüsselt auf diesem Gerät gespeichert (Android Keystore).</string>
+    <string name="pair_invalid_qr">Das ist kein Kopplungs-QR-Code des Datencollectors.</string>
+    <string name="pair_invalid_url">Bitte eine Adresse wie http://192.168.1.10:8090 eingeben (ohne Pfad).</string>
+    <string name="pair_invalid_token">Das Token muss mit dct_ beginnen.</string>
+    <string name="pair_replace">Die App ist zurzeit mit %s gekoppelt. Diese Kopplung ersetzen?</string>
+    <string name="pair_http_public">Achtung: Die Adresse nutzt http:// und sieht nicht nach eigenem Netz aus. Das Token ginge unverschlüsselt über das Internet. Besser HTTPS oder VPN verwenden.</string>
+    <string name="pair_continue">Fortfahren</string>
+    <string name="pair_testing">Verbinde mit %s …</string>
+    <string name="pair_failed">Kopplung fehlgeschlagen: %s</string>
+    <string name="pair_rejected">Der Server lehnt das Token ab (falsch, widerrufen oder abgelaufen).</string>
+    <string name="pair_unreachable">Server nicht erreichbar: %s</string>
+    <string name="pair_keystore_failed">Das Token konnte auf diesem Gerät nicht sicher gespeichert werden (Android Keystore).</string>
+    <string name="notify_permission_denied">Benachrichtigungen sind nicht erlaubt. Alarme bleiben aus.</string>
+    <string name="settings_connection">Verbindung</string>
+    <string name="settings_server">Server: %1$s
+Benutzer: %2$s (%3$s)
+Token: %4$s</string>
+    <string name="settings_version">App-Version %s</string>
+    <string name="settings_alarms">Alarme</string>
+    <string name="settings_alarms_switch">Alarme und Störungen melden</string>
+    <string name="settings_alarms_viewer">Mit einem Betrachter-Token nicht verfügbar.</string>
+    <string name="settings_interval">Prüfen alle</string>
+    <string name="settings_offline">„Server nicht erreichbar“ melden nach</string>
+    <string name="settings_alarms_help">Die App fragt den Server im Hintergrund ab (Android erlaubt höchstens alle 15 Minuten, Energiesparen kann es verzögern). Für sofortige Meldungen ntfy nutzen (siehe unten).</string>
+    <string name="settings_check_now">Jetzt prüfen</string>
+    <string name="settings_notify_system">Benachrichtigungs-Einstellungen</string>
+    <string name="settings_ntfy_title">Sofort-Push ohne Google (ntfy)</string>
+    <string name="settings_ntfy_help">1. ntfy-App installieren (F-Droid oder Play Store) und ein schwer zu erratendes Thema abonnieren.
+2. In der Weboberfläche unter Benachrichtigungen einen Kanal vom Typ ntfy mit demselben Server und Thema anlegen.
+Der Datencollector schickt Alarme dann sofort.</string>
+    <string name="settings_ntfy_button">ntfy-Anleitung</string>
+    <string name="settings_pairing">Kopplung</string>
+    <string name="check_started">Wird geprüft …</string>
+    <string name="unpair">Kopplung entfernen</string>
+    <string name="unpair_confirm">Token und Einstellungen von diesem Gerät löschen? Das Token bitte auch in der Weboberfläche widerrufen.</string>
+    <string name="role_admin">Admin</string>
+    <string name="role_editor">Bearbeiter</string>
+    <string name="role_viewer">Betrachter</string>
+    <string name="minutes">%d min</string>
+    <string name="never">nie</string>
+    <string name="retry">Erneut versuchen</string>
+    <string name="reload">Neu laden</string>
+    <string name="nav_dashboard">Dashboard</string>
+    <string name="nav_views">Ansichten</string>
+    <string name="nav_ui">Weboberfläche</string>
+    <string name="widget_offline">offline</string>
+    <string name="widget_auth">Token ungültig</string>
+    <string name="widget_missing">Dashboard nicht gefunden</string>
+    <string name="widget_not_paired">App nicht gekoppelt</string>
+    <string name="widget_not_configured">Nicht eingerichtet</string>
+    <string name="widget_no_dashboards">Kein Dashboard gefunden. Bitte in der Weboberfläche eines anlegen (für Betrachter: freigegeben).</string>
+    <string name="widget_max">Höchstens %d Werte</string>
+    <string name="widget_pick_one">Mindestens einen Wert wählen</string>
+    <string name="widget_pick_dashboard">Dashboard</string>
+    <string name="widget_pick_tiles">Werte (1 bis 4):</string>
+    <string name="widget_save">Speichern</string>
+    <string name="widget_preview_label">PV-Leistung</string>
+    <string name="widget_preview_value">4,2 kW</string>
+    <string name="state_missing">fehlt</string>
+    <string name="state_stopped">gestoppt</string>
+    <string name="state_disabled">aus</string>
+</resources>

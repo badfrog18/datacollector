@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">Datencollector</string>
+    <string name="pair_title">Pair with server</string>
+    <string name="settings">Settings</string>
+    <string name="widget_config_title">Set up widget</string>
+    <string name="widget_name">Datencollector values</string>
+    <string name="widget_description">1 to 4 values from a dashboard</string>
+    <string name="download_unsupported">Downloads are not possible in the app. Please open the web UI in the browser.</string>
+    <string name="error_unreachable">%1$s is not reachable.
+%2$s</string>
+    <string name="error_auth_title">Pairing no longer valid</string>
+    <string name="error_auth">The server rejected the token (revoked, expired or user locked). Please create a new token in the web UI under Users → API tokens and pair again.</string>
+    <string name="error_no_alarm_rights">This token may not read alarms (viewer). Alarm notifications need an admin or editor token.</string>
+    <string name="pair_again">Pair again</string>
+    <string name="channel_alarms">Alarms</string>
+    <string name="channel_alarms_desc">Limit alarms, anomalies and faults of the Datencollector</string>
+    <string name="channel_status">Connection to server</string>
+    <string name="channel_status_desc">Server not reachable, pairing invalid</string>
+    <string name="notify_offline_title">Datencollector not reachable</string>
+    <string name="notify_offline_text">No answer for %d min. Alarms cannot be checked until then.</string>
+    <string name="alarm_limit_title">🔔 %s</string>
+    <string name="alarm_anomaly_title">📈 Anomaly: %s</string>
+    <string name="alarm_fault_title">⚠️ %s disturbed</string>
+    <string name="on">on</string>
+    <string name="off">off</string>
+    <string name="pair_intro">Pair the app with your Datencollector. In the web UI an admin creates a token under Users → API tokens; a QR code is shown together with the token.</string>
+    <string name="pair_scan">Scan QR code</string>
+    <string name="pair_scan_prompt">Scan the QR code from the web UI</string>
+    <string name="pair_manual">Or enter manually:</string>
+    <string name="pair_url_hint">Address, e.g. http://192.168.1.10:8090</string>
+    <string name="pair_token_hint">API token (dct_…)</string>
+    <string name="pair_connect">Connect</string>
+    <string name="pair_help">Viewer tokens show shared dashboards and views. Admin or editor tokens also allow alarm notifications. A read-only token is enough. The token is stored encrypted on this device (Android Keystore).</string>
+    <string name="pair_invalid_qr">This is not a pairing QR code of the Datencollector.</string>
+    <string name="pair_invalid_url">Please enter an address like http://192.168.1.10:8090 (without path).</string>
+    <string name="pair_invalid_token">The token must start with dct_.</string>
+    <string name="pair_replace">The app is currently paired with %s. Replace this pairing?</string>
+    <string name="pair_http_public">Warning: the address uses http:// and does not look like a local network. The token would travel unencrypted over the internet. Use HTTPS or a VPN.</string>
+    <string name="pair_continue">Continue</string>
+    <string name="pair_testing">Connecting to %s …</string>
+    <string name="pair_failed">Pairing failed: %s</string>
+    <string name="pair_rejected">The server rejected the token (wrong, revoked or expired).</string>
+    <string name="pair_unreachable">Server not reachable: %s</string>
+    <string name="pair_keystore_failed">The token could not be stored securely on this device (Android Keystore).</string>
+    <string name="notify_permission_denied">Notifications are not allowed. Alarms stay off.</string>
+    <string name="settings_connection">Connection</string>
+    <string name="settings_server">Server: %1$s
+User: %2$s (%3$s)
+Token: %4$s</string>
+    <string name="settings_version">App version %s</string>
+    <string name="settings_alarms">Alarms</string>
+    <string name="settings_alarms_switch">Report alarms and faults</string>
+    <string name="settings_alarms_viewer">Not available with a viewer token.</string>
+    <string name="settings_interval">Check every</string>
+    <string name="settings_offline">Report \"server not reachable\" after</string>
+    <string name="settings_alarms_help">The app asks the server in the background (Android allows at most every 15 minutes, battery saving may delay it). For instant messages use ntfy (see below).</string>
+    <string name="settings_check_now">Check now</string>
+    <string name="settings_notify_system">Notification settings</string>
+    <string name="settings_ntfy_title">Instant push without Google (ntfy)</string>
+    <string name="settings_ntfy_help">1. Install the ntfy app (F-Droid or Play Store) and subscribe to a hard-to-guess topic.
+2. In the web UI under Notifications add a channel of type ntfy with the same server and topic.
+The Datencollector then sends alarms immediately.</string>
+    <string name="settings_ntfy_button">ntfy documentation</string>
+    <string name="settings_pairing">Pairing</string>
+    <string name="check_started">Checking …</string>
+    <string name="unpair">Unpair</string>
+    <string name="unpair_confirm">Delete token and settings from this device? Revoke the token in the web UI as well.</string>
+    <string name="role_admin">Admin</string>
+    <string name="role_editor">Editor</string>
+    <string name="role_viewer">Viewer</string>
+    <string name="minutes">%d min</string>
+    <string name="never">never</string>
+    <string name="retry">Retry</string>
+    <string name="reload">Reload</string>
+    <string name="nav_dashboard">Dashboard</string>
+    <string name="nav_views">Views</string>
+    <string name="nav_ui">Web UI</string>
+    <string name="widget_offline">offline</string>
+    <string name="widget_auth">token invalid</string>
+    <string name="widget_missing">dashboard not found</string>
+    <string name="widget_not_paired">App not paired</string>
+    <string name="widget_not_configured">Not set up</string>
+    <string name="widget_no_dashboards">No dashboard found. Create one in the web UI (for viewers: shared).</string>
+    <string name="widget_max">At most %d values</string>
+    <string name="widget_pick_one">Choose at least one value</string>
+    <string name="widget_pick_dashboard">Dashboard</string>
+    <string name="widget_pick_tiles">Values (1 to 4):</string>
+    <string name="widget_save">Save</string>
+    <string name="widget_preview_label">PV power</string>
+    <string name="widget_preview_value">4.2 kW</string>
+    <string name="state_missing">missing</string>
+    <string name="state_stopped">stopped</string>
+    <string name="state_disabled">off</string>
+</resources>

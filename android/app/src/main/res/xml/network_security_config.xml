@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Klartext erlaubt, weil der Datencollector im LAN meist per http:// läuft. Die App spricht nur mit der
+     beim Koppeln eingetragenen Adresse (siehe MainActivity/Api). Nur System-Zertifikate, keine Nutzer-CAs. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

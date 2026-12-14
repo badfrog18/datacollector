@@ -194,9 +194,16 @@ TOKEN_DENY = [("*", r"/api/tokens.*"), ("*", r"/api/users.*"), ("PUT", r"/api/me
               ("DELETE", r"/api/backups/.+")]
 
 
-def _token_user(request: Request):
-    """Authorization: Bearer dct_… -> Benutzer mit "_token" oder None (Fehlversuche sperren die IP)."""
-    tok = health_mod.bearer(request.headers.get("authorization", ""))
+# Android-App: Die WebView schickt das Token als Cookie (nur für den gekoppelten Server gesetzt, HttpOnly),
+# weil das JavaScript der Seiten keinen Authorization-Kopf mitschickt. Anders als ein Bearer-Kopf kommt ein
+# Cookie automatisch mit, daher gelten dafür die Browser-Regeln (X-DC + Origin-Prüfung bei Änderungen).
+APP_COOKIE = "dc_app"
+
+
+def _token_user(request: Request, tok: str | None = None, via: str = "bearer"):
+    """Authorization: Bearer dct_… (bzw. App-Cookie) -> Benutzer mit "_token" oder None (Fehlversuche sperren die IP)."""
+    if tok is None:
+        tok = health_mod.bearer(request.headers.get("authorization", ""))
     if not apitokens.looks_like(tok):
         return None
     key = f"token:{_client_ip(request)}"
@@ -208,7 +215,7 @@ def _token_user(request: Request):
         return None
     auth.cleared(key)
     u, info = r
-    return {**u, "_token": info}
+    return {**u, "_token": {**info, "via": via}}
 
 
 def _current_user(request: Request):
@@ -221,6 +228,11 @@ def _current_user(request: Request):
     u = _token_user(request)
     if u:
         return u
+    app_tok = request.cookies.get(APP_COOKIE)
+    if app_tok:
+        u = _token_user(request, app_tok, via="app")
+        if u:
+            return u
     hdr = request.headers.get("authorization", "")
     if hdr.lower().startswith("basic ") and not _from_browser(request):  # nur für Skripte/API-Zugriffe
         try:
@@ -355,7 +367,7 @@ async def _auth_mw(request: Request, call_next):
             return JSONResponse({"detail": "API-Token ist nur lesend"}, status_code=403)
     # CSRF-Schutz: ändernde Aufrufe aus dem Browser brauchen den Kopf X-DC (fremde Seiten können ihn nicht setzen).
     # Bearer-Tokens schickt ein Browser nie von selbst mit, daher wie Skripte behandeln.
-    script = bool(tok) or (request.headers.get("authorization", "").lower().startswith("basic ") and not _from_browser(request))
+    script = bool(tok and tok.get("via") != "app") or (request.headers.get("authorization", "").lower().startswith("basic ") and not _from_browser(request))
     if method not in ("GET", "HEAD", "OPTIONS") and not script and request.headers.get("x-dc") != "1":
         return JSONResponse({"detail": "Anfrage abgelehnt (X-DC fehlt)"}, status_code=403)
     request.state.user = user
@@ -480,7 +492,8 @@ def api_me(request: Request):
     return {"user": auth.public_user(u), "role": u["role"], "role_label": auth.ROLE_LABEL[u["role"]],
             "auth_active": auth.auth_active(), "ldap": bool(auth.ldap_settings().get("enabled")),
             "windows": sys.platform == "win32", "version": VERSION,
-            "can_change_password": u["source"] == "lokal" and u["id"] != 0, "lang": u.get("lang") or ""}
+            "can_change_password": u["source"] == "lokal" and u["id"] != 0 and not u.get("_token"), "lang": u.get("lang") or "",
+            "app": (u.get("_token") or {}).get("via") == "app"}   # Android-App: kein Abmelden-Knopf
 
 
 @app.get("/api/i18n")
@@ -2448,8 +2461,44 @@ def backups_restore(name: str):
         _backup_err(e)
 
 
+def _alarm_feed() -> list[dict]:
+    """Offene Meldungen für /api/v1/alarms (Android-App): Grenzwert-Alarme, Anomalien und Störungen."""
+    names = {}
+    for c in store.list_connections():
+        for v in store.list_variables(c["id"]):
+            names[v["id"]] = (c["name"], v["name"], _unit_of(v))
+    out = []
+    snap = monitor.alarm_snapshot()
+    for r in alarms_mod.get_rules():
+        s = snap.get(r["id"]) or {}
+        if s.get("status") != "Alarm":
+            continue
+        cn, vn, unit = names.get(r["vid"], (None, None, ""))
+        out.append({"key": f"limit:{r['id']}", "kind": "limit", "name": r["name"], "connection": cn, "variable": vn,
+                    "value": s.get("value"), "unit": unit, "since": s.get("came"),
+                    "detail": alarms_mod.describe(r, unit)})
+    asnap = monitor.anomaly_snapshot()
+    for r in anomaly_mod.get_rules():
+        s = asnap.get(r["id"]) or {}
+        if s.get("status") != "Alarm":
+            continue
+        cn, vn, unit = names.get(r["vid"], (None, None, ""))
+        last = s.get("last") or {}
+        out.append({"key": f"anomaly:{r['id']}", "kind": "anomaly", "name": r["name"], "connection": cn, "variable": vn,
+                    "value": last.get("q"), "unit": unit, "since": s.get("came"), "detail": None})
+    states = _monitor_states()
+    for key, mins in (monitor.snapshot().get("disturbed") or {}).items():
+        name, bad, err = states.get(key, (key, False, None))
+        if not bad:
+            continue
+        out.append({"key": f"fault:{key}", "kind": "fault", "name": name, "connection": None, "variable": None,
+                    "value": None, "unit": "", "since": time.time() - float(mins) * 60,
+                    "detail": diag.redact(str(err))[:300] if err else None})
+    return out
+
+
 api_v1.bind(manager=manager, history=_history, consumption=_consumption, unit_of=_unit_of,
-            target_types=TARGET_TYPES, version=VERSION)
+            target_types=TARGET_TYPES, version=VERSION, alarm_feed=_alarm_feed)
 app.include_router(api_v1.router)
 try:   # MCP-Server (/mcp); fehlt das Paket, läuft der Rest trotzdem
     from . import mcp_server

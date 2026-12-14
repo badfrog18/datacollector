@@ -233,7 +233,8 @@ class AlarmEngine:
 
     def snapshot(self, now):
         return {rid: {"status": s.get("status", "–"), "value": s.get("value"),
-                      "since_min": round((now - s["since"]) / 60, 1) if s.get("since") else None}
+                      "since_min": round((now - s["since"]) / 60, 1) if s.get("since") else None,
+                      "came": s.get("came") if s.get("active") else None}
                 for rid, s in self.st.items()}
 
 

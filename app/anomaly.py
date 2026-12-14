@@ -466,7 +466,8 @@ class Engine:
                     else:
                         q = c["sv"] / c["n"] if c["n"] else None
                     cur = {"ts": c["t0"], "q": None if q is None else _round(q)}
-                out[r["id"]] = {"status": st, "learn_pct": pct, "last": last, "cur": cur, "streak": s.get("streak", 0)}
+                out[r["id"]] = {"status": st, "learn_pct": pct, "last": last, "cur": cur, "streak": s.get("streak", 0),
+                               "came": s.get("came") if s.get("active") else None}
         return out
 
     def profile(self, r, now) -> dict:

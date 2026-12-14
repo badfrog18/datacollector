@@ -269,3 +269,54 @@ def test_request_size_limits(env):
     assert client.post("/api/login", json={"username": "admin", "password": "geheim123"}).status_code == 200
     assert client.post("/api/import", headers={"X-DC": "1", "Content-Length": str(main.MAX_BODY + 1)},
                        content=b"{}").status_code in (400, 413)
+
+
+def test_app_cookie(env):
+    """Android-App: Token als Cookie dc_app (WebView). Browser-Regeln: Änderungen nur mit X-DC und passendem Origin."""
+    c, _, ids = env
+    tv, _ = apitokens.create(ids["viewer"], "handy", "read")
+    c.cookies.set("dc_app", tv)
+    assert c.get("/dashboard", follow_redirects=False).status_code == 200
+    assert c.get("/api/dashboards").status_code == 200
+    assert c.get("/api/me").json()["role"] == "betrachter"
+    assert c.get("/api/v1/values").status_code == 403                 # Betrachter: keine API
+    assert c.get("/api/connections").status_code == 403
+    c.cookies.clear()
+    c.cookies.set("dc_app", "dct_falsch")
+    assert c.get("/api/dashboards").status_code == 401
+    r = c.get("/dashboard", follow_redirects=False)
+    assert r.status_code == 303 and "/login" in r.headers["location"]
+    # Schreib-Token als Cookie: ohne X-DC abgelehnt (Cookie kommt automatisch mit -> CSRF-Schutz bleibt)
+    c.cookies.clear()
+    tw, _ = apitokens.create(ids["admin"], "handy-admin", "write")
+    c.cookies.set("dc_app", tw)
+    assert c.post(f"/api/connections/{ids['cid']}/stop").status_code == 403
+    assert c.post(f"/api/connections/{ids['cid']}/stop", headers={"X-DC": "1", "Origin": "http://evil.example"}).status_code == 403
+    assert c.post(f"/api/connections/{ids['cid']}/stop", headers={"X-DC": "1"}).status_code == 200
+    assert c.get("/api/tokens").status_code == 403                    # TOKEN_DENY gilt auch für das Cookie
+    # Lese-Token als Cookie: auch mit X-DC keine Änderung
+    c.cookies.clear()
+    tr, _ = apitokens.create(ids["admin"], "handy-r", "read")
+    c.cookies.set("dc_app", tr)
+    assert c.post(f"/api/connections/{ids['cid']}/stop", headers={"X-DC": "1"}).status_code == 403
+
+
+def test_v1_alarms(env, monkeypatch):
+    c, main, ids = env
+    from app import alarms as alarms_mod
+    rule = alarms_mod.clean_rule({"name": "Leistung hoch", "vid": ids["v1"], "op": ">", "limit": 1000})
+    alarms_mod.save_rules([rule])
+    t0 = time.time() - 300
+    monkeypatch.setattr(main.monitor, "alarm_snapshot",
+                        lambda: {rule["id"]: {"status": "Alarm", "value": 1234.5, "since_min": 5, "came": t0}})
+    monkeypatch.setattr(main.monitor, "snapshot", lambda: {"disturbed": {f"c{ids['cid']}": 2.0}, "alerted": [], "last_send": None})
+    monkeypatch.setattr(main, "_monitor_states", lambda: {f"c{ids['cid']}": ("Verbindung „SPS“", True, "Timeout password=geheim")})
+    tok, _ = apitokens.create(ids["editor"], "handy")
+    r = c.get("/api/v1/alarms", headers=bearer(tok))
+    assert r.status_code == 200
+    a = {x["kind"]: x for x in r.json()["alarms"]}
+    assert a["limit"]["key"] == f"limit:{rule['id']}" and a["limit"]["unit"] == "W" and a["limit"]["since"] == t0
+    assert a["limit"]["connection"] == "SPS" and a["limit"]["variable"] == "Leistung" and "1000" in a["limit"]["detail"]
+    assert a["fault"]["name"] == "Verbindung „SPS“" and "geheim" not in a["fault"]["detail"]
+    tv, _ = apitokens.create(ids["viewer"], "v")
+    assert c.get("/api/v1/alarms", headers=bearer(tv)).status_code == 403

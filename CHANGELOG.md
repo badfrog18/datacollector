@@ -4,6 +4,19 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+Keine inkompatiblen Änderungen (kein BREAKING).
+
+### Neu
+- **Android-App** (`android/`, Kotlin, ohne Google-Dienste): Dashboard, Ansichten und Weboberfläche in der App (WebView, auch per `http://` im LAN), Kopplung per **QR-Code** aus der Weboberfläche oder von Hand, **Homescreen-Widget** mit 1–4 Kacheln eines Dashboards (Einheit, Zustand alt/Fehler, letzter Stand bei Ausfall), **Alarm-Benachrichtigungen** per Hintergrundabfrage (WorkManager, 15/30/60/180 min, nur mit Netz) inkl. Meldung „Server nicht erreichbar“ und Hinweis auf ntfy für Sofort-Push. Das Token liegt AES-GCM-verschlüsselt mit Schlüssel im Android Keystore, keine Sicherung. Oberfläche DE/EN. Nur im Emulator bzw. per CI gebaut, nicht auf echten Geräten getestet.
+- GitHub Action `android.yml`: Unit-Tests, Lint, Debug- und Release-APK; mit Secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` signiert und als `Datencollector-Android.apk` (+ `.sha256`) an das Release `v<Version>` gehängt. Versionsnummer der App = `VERSION` aus `app/main.py`.
+- Weboberfläche, Benutzer → API-Tokens: nach dem Anlegen zusätzlich **QR-Code zum Koppeln** (`datacollector://pair?url=…&token=…`), Adresse anpassbar, Warnung ohne HTTPS. Der QR-Code entsteht nur im Browser (qrcode-generator, MIT, `app/static/qrcode.js`).
+- API-Tokens auch für **Betrachter** (gelten wie deren Sitzung nur für Dashboards und Ansichten, nicht für `/api/v1`).
+- REST-API: **`GET /api/v1/alarms`** – offene Grenzwert-Alarme, Anomalien und Störungen (Verbindung, Datenbank, Puffer, Sicherung) mit stabilem Schlüssel und Beginn; Fehlertexte maskiert.
+- Anmeldung der App-WebView: Token als Cookie `dc_app` (HttpOnly, nur für den gekoppelten Host). Für dieses Cookie gelten die Browser-Regeln (Änderungen nur mit `X-DC` und passendem Origin), Token-Umfang und Sperrliste wie beim Bearer-Token. `/api/me` liefert `app: true`, die Seiten blenden dann „Abmelden“ aus.
+
+### Geändert
+- Docker- und Windows-Build überspringen reine Änderungen unter `android/`.
+
 ## [0.25.0] – 2026-12-14
 
 Keine inkompatiblen Änderungen (kein BREAKING). Update wie gewohnt; neue Spalten legt der Collector beim Start selbst an. Domänenbenutzer: Dienstkonto eintragen, sonst keine Neuprüfung (siehe Sicherheit).

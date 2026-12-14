@@ -137,6 +137,23 @@ class Consumption(BaseModel):
     series: dict[str, ConsumptionSeries]
 
 
+class Alarm(BaseModel):
+    key: str = Field(description="Stable id: limit:<rule>, anomaly:<rule> or fault:<source>")
+    kind: str = Field(description="limit (limit alarm) | anomaly | fault (connection, database, buffer, backup …)")
+    name: str = Field(description="Rule name or name of the disturbed component")
+    connection: Optional[str] = None
+    variable: Optional[str] = None
+    value: Any = Field(None, description="Current value (limit) or quotient of the anomaly window")
+    unit: str = ""
+    since: Optional[float] = Field(None, description="Unix time (s) the alarm or fault started")
+    detail: Optional[str] = Field(None, description="Condition (limit) or error text (fault)")
+
+
+class Alarms(BaseModel):
+    now: float = Field(description="Server time, Unix (s)")
+    alarms: list[Alarm] = Field(description="Currently active alarms and faults")
+
+
 # ---------- Hilfen ----------
 _REL = re.compile(r"^-(\d+(?:\.\d+)?)\s*(s|m|min|h|d|w)$")
 _REL_S = {"s": 1, "m": 60, "min": 60, "h": 3600, "d": 86400, "w": 604800}
@@ -238,6 +255,13 @@ def info(request: Request):
     return Info(version=_ctx["version"], user=u["username"], role=u["role"],
                 auth="token" if t else ("session" if request.cookies.get("dc_session") else "basic"),
                 token_name=t.get("name"), token_scope=t.get("scope"), token_expires=t.get("expires"))
+
+
+@router.get("/alarms", response_model=Alarms, summary="Active alarms and faults",
+            description="Limit alarms and anomalies in state *Alarm* and disturbed connections/databases. "
+                        "Used by the Android app for notifications; also handy for scripts.")
+def alarms():
+    return Alarms(now=time.time(), alarms=_ctx["alarm_feed"]())
 
 
 @router.get("/connections", response_model=list[Connection], summary="List connections with their state")

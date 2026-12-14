@@ -148,10 +148,20 @@ jobs:
           TOK=$(cat "$RUNNER_TEMP/token")
           $ADB shell am start -W -a android.intent.action.VIEW \
             -d "'datacollector://pair?url=http%3A%2F%2F10.0.2.2%3A8090&token=$TOK&name=CI'" $PKG
-          sleep 20
+          ok=""
+          for i in $(seq 1 30); do
+            sleep 3
+            $ADB shell dumpsys activity activities | grep -m1 -E "topResumedActivity|mResumedActivity" > shots/top.txt || true
+            if grep -q "MainActivity" shots/top.txt; then ok=1; break; fi
+          done
+          cat shots/top.txt
+          if [ -z "$ok" ]; then
+            $ADB shell uiautomator dump /sdcard/ui0.xml >/dev/null && $ADB pull /sdcard/ui0.xml shots/ui-pair.xml >/dev/null
+            grep -o 'text="[^"]\+"' shots/ui-pair.xml || true
+            echo "::error::Nach der Kopplung ist nicht MainActivity offen (90 s)"; exit 1
+          fi
+          sleep 15   # WebView lädt Dashboard und erste Werte
           $ADB exec-out screencap -p > shots/1-dashboard.png
-          $ADB shell dumpsys activity activities | grep -m1 -E "topResumedActivity|mResumedActivity" | tee shots/top.txt
-          grep -q "MainActivity" shots/top.txt || { echo "::error::Nach der Kopplung ist nicht MainActivity offen"; exit 1; }
           # Inhalt der WebView über den Bedienbaum prüfen: Dashboard mit Kacheln aus den Testdaten
           $ADB shell uiautomator dump /sdcard/ui1.xml >/dev/null && $ADB pull /sdcard/ui1.xml shots/ui-dashboard.xml >/dev/null
           grep -o 'text="[^"]\+"' shots/ui-dashboard.xml | head -40

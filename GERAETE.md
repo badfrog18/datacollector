@@ -97,6 +97,7 @@ Nicht als Vorlage: **Nibe F-Serie** (Registerliste je Modell über MODBUS 40, mi
 | MariaDB / MySQL | SQL-Abfrage (nur lesen) | 🧪 |
 | PostgreSQL | SQL-Abfrage (nur lesen) | 🧪 |
 | Simulator (Testwerte) | Simulator | ✅ |
+| Formel-Variablen (aus anderen Verbindungen berechnet) | Berechnet (Formel) | 🧪 |
 
 ## Ziele (wohin geschrieben wird)
 

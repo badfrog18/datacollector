@@ -1,0 +1,278 @@
+"""Sicherer Formel-Parser für berechnete Variablen (ohne eval/exec).
+
+Syntax
+  Zahlen          12, 3.5, 1e3
+  Variablen       PV_Leistung   oder  [Fronius/PAC]   oder  [Leistung L1]
+                  [Verbindung/Variable] ist eindeutig; [Variable] bzw. ein bloßer Name reicht,
+                  solange es den Variablennamen nur in einer Verbindung gibt.
+  Operatoren      + - * / % ^ (Potenz), Klammern, Vergleiche < <= > >= == != (Ergebnis 1 oder 0)
+  Funktionen      min(a, b, …) max(…) avg(…) abs(x) round(x[, stellen]) sqrt(x) floor(x) ceil(x)
+                  if(bedingung, dann, sonst)   – wertet nur den gewählten Zweig aus
+                  default(x, ersatz)           – ersatz, wenn x fehlt, veraltet ist oder /0 ergibt
+
+Die Formel wird einmal in einen Baum übersetzt (compile_formula) und je Zyklus mit einer
+Nachschlage-Funktion ausgewertet (evaluate). Es gibt keine Namen, Attribute oder Aufrufe außer den
+oben genannten – damit lässt sich über eine Formel kein Python-Code ausführen.
+"""
+from __future__ import annotations
+
+import math
+import re
+
+MAX_LEN = 1000      # Zeichen je Formel
+MAX_DEPTH = 40      # Verschachtelung (Klammern/Funktionen), schützt vor RecursionError
+MAX_NODES = 500
+
+
+class FormulaError(ValueError):
+    """Syntaxfehler in der Formel."""
+
+
+class MissingValue(ValueError):
+    """Ein Eingangswert fehlt, ist veraltet oder keine Zahl."""
+
+
+_TOKEN = re.compile(r"""
+    \s*(?:
+      (?P<num>(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)
+    | \[(?P<ref>[^\[\]]+)\]
+    | (?P<name>[A-Za-z_À-ɏ][A-Za-z0-9_.À-ɏ]*)
+    | (?P<op><=|>=|==|!=|[-+*/%^(),<>])
+    )""", re.VERBOSE)
+
+# Funktion -> (min. Argumente, max. Argumente oder None)
+FUNCS = {"min": (1, None), "max": (1, None), "avg": (1, None), "abs": (1, 1), "round": (1, 2),
+         "sqrt": (1, 1), "floor": (1, 1), "ceil": (1, 1), "if": (3, 3), "default": (2, 2)}
+
+
+def _tokenize(text: str) -> list[tuple[str, str]]:
+    out, pos, text = [], 0, text.rstrip()
+    while pos < len(text):
+        m = _TOKEN.match(text, pos)
+        if not m or m.end() == pos:
+            raise FormulaError(f"Unerwartetes Zeichen an Stelle {pos + 1}: {text[pos:pos + 10]!r}")
+        kind = m.lastgroup
+        val = m.group(kind)
+        if kind == "ref":
+            val = val.strip()
+            if not val:
+                raise FormulaError("Leerer Variablenname []")
+        out.append((kind, val))
+        pos = m.end()
+    out.append(("end", ""))
+    return out
+
+
+class _Parser:
+    def __init__(self, text: str):
+        self.toks = _tokenize(text)
+        self.i = 0
+        self.depth = 0
+        self.nodes = 0
+
+    def peek(self, val=None):
+        kind, v = self.toks[self.i]
+        return v == val and kind == "op" if val is not None else (kind, v)
+
+    def take(self):
+        t = self.toks[self.i]
+        self.i += 1
+        return t
+
+    def expect(self, val):
+        if not self.peek(val):
+            kind, v = self.toks[self.i]
+            raise FormulaError(f"'{val}' erwartet, gefunden: {v or 'Ende der Formel'}")
+        self.i += 1
+
+    def node(self, *n):
+        self.nodes += 1
+        if self.nodes > MAX_NODES:
+            raise FormulaError("Formel zu lang")
+        return n
+
+    def parse(self):
+        n = self.cmp()
+        if self.toks[self.i][0] != "end":
+            raise FormulaError(f"Unerwartet: {self.toks[self.i][1]}")
+        return n
+
+    def cmp(self):
+        left = self.add()
+        kind, v = self.peek()
+        if kind == "op" and v in ("<", "<=", ">", ">=", "==", "!="):
+            self.take()
+            left = self.node("cmp", v, left, self.add())
+        return left
+
+    def add(self):
+        left = self.mul()
+        while self.peek("+") or self.peek("-"):
+            op = self.take()[1]
+            left = self.node("bin", op, left, self.mul())
+        return left
+
+    def mul(self):
+        left = self.unary()
+        while self.peek("*") or self.peek("/") or self.peek("%"):
+            op = self.take()[1]
+            left = self.node("bin", op, left, self.unary())
+        return left
+
+    def unary(self):
+        if self.peek("-") or self.peek("+"):
+            op = self.take()[1]
+            self._enter()
+            n = self.unary()
+            self.depth -= 1
+            return self.node("neg", n) if op == "-" else n
+        return self.power()
+
+    def power(self):
+        base = self.atom()
+        if self.peek("^"):
+            self.take()
+            self._enter()
+            exp = self.unary()      # rechtsassoziativ: 2^3^2 = 2^9, -2^2 = -4
+            self.depth -= 1
+            return self.node("bin", "^", base, exp)
+        return base
+
+    def _enter(self):
+        self.depth += 1
+        if self.depth > MAX_DEPTH:
+            raise FormulaError("Formel zu tief verschachtelt")
+
+    def atom(self):
+        kind, v = self.take()
+        if kind == "num":
+            return self.node("num", float(v))
+        if kind == "ref":
+            return self.node("ref", v)
+        if kind == "name":
+            if self.peek("("):
+                f = v.lower()
+                if f not in FUNCS:
+                    raise FormulaError(f"Unbekannte Funktion: {v}")
+                self.take()
+                self._enter()
+                args = []
+                if not self.peek(")"):
+                    args.append(self.cmp())
+                    while self.peek(","):
+                        self.take()
+                        args.append(self.cmp())
+                self.expect(")")
+                self.depth -= 1
+                lo, hi = FUNCS[f]
+                if len(args) < lo or (hi is not None and len(args) > hi):
+                    raise FormulaError(f"Falsche Anzahl Argumente für {f}()")
+                return self.node("call", f, tuple(args))
+            return self.node("ref", v)
+        if kind == "op" and v == "(":
+            self._enter()
+            n = self.cmp()
+            self.expect(")")
+            self.depth -= 1
+            return n
+        raise FormulaError(f"Wert erwartet, gefunden: {v or 'Ende der Formel'}")
+
+
+def compile_formula(text) -> tuple:
+    """Formeltext -> Baum. Wirft FormulaError mit verständlicher Meldung."""
+    text = str(text or "").strip()
+    if not text:
+        raise FormulaError("Formel ist leer")
+    if len(text) > MAX_LEN:
+        raise FormulaError(f"Formel zu lang (max. {MAX_LEN} Zeichen)")
+    return _Parser(text).parse()
+
+
+def references(tree) -> list[str]:
+    """Alle Variablennamen einer Formel (Reihenfolge wie im Text, ohne Doppelte)."""
+    out: list[str] = []
+
+    def walk(n):
+        if n[0] == "ref":
+            if n[1] not in out:
+                out.append(n[1])
+        elif n[0] in ("bin", "cmp"):
+            walk(n[2])
+            walk(n[3])
+        elif n[0] == "neg":
+            walk(n[1])
+        elif n[0] == "call":
+            for a in n[2]:
+                walk(a)
+    walk(tree)
+    return out
+
+
+def _finite(x: float) -> float:
+    if math.isnan(x) or math.isinf(x):
+        raise ValueError("Ergebnis ist keine endliche Zahl")
+    return x
+
+
+def evaluate(tree, lookup) -> float:
+    """Wertet den Baum aus. lookup(name) -> float oder wirft MissingValue.
+    Division durch 0 -> ZeroDivisionError, Überlauf -> OverflowError/ValueError."""
+    t = tree[0]
+    if t == "num":
+        return tree[1]
+    if t == "ref":
+        return lookup(tree[1])
+    if t == "neg":
+        return -evaluate(tree[1], lookup)
+    if t == "bin":
+        op, a, b = tree[1], evaluate(tree[2], lookup), evaluate(tree[3], lookup)
+        if op == "+":
+            r = a + b
+        elif op == "-":
+            r = a - b
+        elif op == "*":
+            r = a * b
+        elif op == "/":
+            if b == 0:
+                raise ZeroDivisionError("Division durch 0")
+            r = a / b
+        elif op == "%":
+            if b == 0:
+                raise ZeroDivisionError("Division durch 0")
+            r = math.fmod(a, b)
+        else:  # ^
+            r = math.pow(a, b)   # float: keine riesigen Ganzzahlen, Überlauf -> OverflowError
+        return _finite(r)
+    if t == "cmp":
+        op, a, b = tree[1], evaluate(tree[2], lookup), evaluate(tree[3], lookup)
+        return 1.0 if {"<": a < b, "<=": a <= b, ">": a > b, ">=": a >= b,
+                       "==": a == b, "!=": a != b}[op] else 0.0
+    f, args = tree[1], tree[2]
+    if f == "if":
+        return evaluate(args[1] if evaluate(args[0], lookup) != 0 else args[2], lookup)
+    if f == "default":
+        try:
+            return evaluate(args[0], lookup)
+        except (MissingValue, ArithmeticError, ValueError):
+            return evaluate(args[1], lookup)
+    vals = [evaluate(a, lookup) for a in args]
+    if f == "min":
+        return min(vals)
+    if f == "max":
+        return max(vals)
+    if f == "avg":
+        return sum(vals) / len(vals)
+    if f == "abs":
+        return abs(vals[0])
+    if f == "round":
+        nd = int(max(0, min(10, vals[1]))) if len(vals) > 1 else 0
+        return float(round(vals[0], nd))
+    if f == "sqrt":
+        if vals[0] < 0:
+            raise ValueError("Wurzel aus negativer Zahl")
+        return math.sqrt(vals[0])
+    if f == "floor":
+        return float(math.floor(vals[0]))
+    if f == "ceil":
+        return float(math.ceil(vals[0]))
+    raise FormulaError(f"Unbekannte Funktion: {f}")  # pragma: no cover

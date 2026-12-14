@@ -58,6 +58,10 @@ class ConnectionPlugin(ABC):
     def info(self) -> dict:
         return {}
 
+    @classmethod
+    def validate_variable(cls, params: dict) -> None:
+        """Variablen-Parameter beim Speichern prüfen; ValueError mit verständlicher Meldung bei Fehlern."""
+
     #: für den Verbindungstest: Transport und Standard-Port, falls die Verbindung kein Port-Feld hat
     transport: str = "tcp"      # tcp | udp
     default_port: int | None = None

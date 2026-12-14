@@ -8,6 +8,9 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 Keine inkompatiblen Änderungen (kein BREAKING). Update wie gewohnt; neue Spalten legt der Collector beim Start selbst an. Domänenbenutzer: Dienstkonto eintragen, sonst keine Neuprüfung (siehe Sicherheit).
 
+### Sicherheit (Prüfung vor dem Release)
+- Kein kritischer, hoher oder neuer mittlerer Befund. Offen (niedrig): Regel-ID beim Import nicht auf Hex geprüft; ungenutzte ldap3/pyasn1-Wheels im Repo; AD-Neuprüfung per sAMAccountName bei eigenem Benutzerfilter.
+
 ### Dokumentation
 - Wiki DE/EN und README: Anomalie-Erkennung (Notifications), Sitzungsdauer, Neuprüfung und Kulanzzeit für Domänenbenutzer (Benutzer, Sicherheit, REST-API).
 

@@ -19,3 +19,4 @@ pyzipper==0.4.*
 defusedxml==0.7.*
 smbprotocol==1.17.*
 minio==7.2.*
+fpdf2==2.9.*

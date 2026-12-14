@@ -109,11 +109,14 @@ def build_url(ch: dict) -> str:
     raise ValueError(f"Unbekannter Kanal {t}")
 
 
-def send(channels: list[dict], title: str, body: str) -> dict:
+def send(channels: list[dict], title: str, body: str, attach: list[str] | None = None, translate: bool = True) -> dict:
+    """attach: Dateipfade (E-Mail, Telegram, ntfy … hängen sie an, andere Dienste senden nur den Text).
+    translate=False: Titel/Text sind schon in der Zielsprache."""
     import apprise
     from .i18n import tr
-    lang = get_cfg().get("lang") or "de"
-    title, body = tr(title, lang), tr(body, lang)
+    if translate:
+        lang = get_cfg().get("lang") or "de"
+        title, body = tr(title, lang), tr(body, lang)
     results = {}
     for ch in channels:
         a = apprise.Apprise()
@@ -121,7 +124,7 @@ def send(channels: list[dict], title: str, body: str) -> dict:
             if not a.add(build_url(ch)):
                 results[ch["name"]] = "ungültige Einstellungen"
                 continue
-            ok = a.notify(title=title, body=body)
+            ok = a.notify(title=title, body=body, attach=attach or None)
             results[ch["name"]] = "ok" if ok else "Senden fehlgeschlagen (Details im Log)"
         except Exception as e:
             results[ch["name"]] = f"Fehler: {e}"

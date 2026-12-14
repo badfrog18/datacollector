@@ -24,8 +24,18 @@
     if (SELECTED.length) refresh();
   };
 
+  // eingeklappte Gruppen (Verbindung bzw. Verbindung + Präfix), im Browser gemerkt
+  let CLOSED, GIDS = [];
+  try { CLOSED = new Set(JSON.parse(localStorage.getItem("dc.historyClosed") || "[]")); } catch (e) { CLOSED = new Set(); }
+  const saveClosed = () => { try { localStorage.setItem("dc.historyClosed", JSON.stringify([...CLOSED])); } catch (e) { /* kein Speicher */ } };
+
   function renderVars() {
     const q = $("#hFilter").value.toLowerCase();
+    GIDS = [];
+    // beim Filtern alles aufgeklappt zeigen, sonst gemerkten Zustand
+    const grp = (id, cls, head, n, sel, body) => `<details class="${cls}" data-g="${GIDS.push(id) - 1}"${q || !CLOSED.has(id) ? " open" : ""}>
+      <summary><span translate="no">${esc(head)}</span> <span class="cnt">${n}</span>${sel.map(k => `<span class="sw" style="background:${COLOR[k]}"></span>`).join("")}</summary>${body}</details>`;
+    const selIn = (c, vs) => vs.map(v => key(c, v.name)).filter(k => SELECTED.some(s => s.k === k));
     $("#hVars").innerHTML = META.connections.map(c => {
       const vars = c.variables.filter(v => !q || (c.connection + " " + v.name).toLowerCase().includes(q));
       if (!vars.length) return "";
@@ -38,10 +48,16 @@
       // gemeinsames Präfix (Teil vor dem letzten Punkt, z. B. DB-Name) als Zwischenüberschrift, Rest eingerückt
       const groups = new Map();
       vars.forEach(v => { const i = v.name.lastIndexOf("."), p = i > 0 ? v.name.slice(0, i) : ""; if (!groups.has(p)) groups.set(p, []); groups.get(p).push(v); });
-      return `<h3>${esc(c.connection)}</h3>` + [...groups].map(([p, vs]) => p && vs.length > 1
-        ? `<h4 translate="no">${esc(p)}</h4><div class="sub">${vs.map(v => item(v, v.name.slice(p.length + 1))).join("")}</div>`
-        : vs.map(v => item(v, v.name)).join("")).join("");
+      return grp(c.connection, "conn", c.connection, vars.length, selIn(c.connection, vars), [...groups].map(([p, vs]) => p && vs.length > 1
+        ? grp(c.connection + "\u0000" + p, "pre", p, vs.length, selIn(c.connection, vs), `<div class="sub">${vs.map(v => item(v, v.name.slice(p.length + 1))).join("")}</div>`)
+        : vs.map(v => item(v, v.name)).join("")).join(""));
     }).join("") || `<p class="muted">Keine Variablen angelegt.</p>`;
+    $$("#hVars details").forEach(d => d.ontoggle = () => {
+      if ($("#hFilter").value) return;
+      const id = GIDS[+d.dataset.g];
+      if (d.open) CLOSED.delete(id); else CLOSED.add(id);
+      saveClosed();
+    });
     $$("#hVars input").forEach(i => i.onchange = () => {
       const k = key(i.dataset.c, i.dataset.f);
       if (i.checked) {
@@ -76,6 +92,13 @@
   }
   $("#hMode").onchange = () => { setMode($("#hMode").value); refresh(); };
   $("#hFilter").oninput = () => META && renderVars();
+  const foldAll = open => {
+    if (open) CLOSED.clear(); else GIDS.forEach(id => CLOSED.add(id));
+    saveClosed();
+    if (META) renderVars();
+  };
+  $("#hOpenAll").onclick = () => foldAll(true);
+  $("#hCloseAll").onclick = () => foldAll(false);
   $("#hTarget").onchange = () => refresh();
   $("#hSplit").onchange = () => LAST && draw(LAST);
   DCChart.gapSelect($("#hGap"), () => LAST && draw(LAST));

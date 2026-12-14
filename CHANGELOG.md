@@ -30,6 +30,7 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 - Verlauf: Die Variablenliste links zeigt lange Namen vollständig (Umbruch an `_` und `.`, voller Name als Tooltip). Variablen mit gemeinsamem Präfix (Teil vor dem letzten Punkt, z. B. DB-Name) stehen unter einer Zwischenüberschrift und werden nur mit dem Rest angezeigt. Die Seitenleiste lässt sich an der unteren rechten Ecke breiter ziehen, die Breite wird im Browser gemerkt.
 - **Zähler-Einheit vereinheitlicht**: Die Einheit steht jetzt an der Variable, der Zähler übernimmt sie (eigenes Feld im Zähler-Abschnitt entfällt). Beim ersten Start wird die bisherige Zähler-Einheit automatisch als Einheit der Variable übernommen; ältere Exporte und Skripte, die die Einheit nur unter `meter.unit` senden, funktionieren weiter. Kein BREAKING.
 - Verlauf: Die Breite der Y-Achse richtet sich nach der längsten Beschriftung, lange Zahlen werden nicht mehr abgeschnitten.
+- Verlauf: Verbindungen und Präfix-Gruppen in der Variablenliste lassen sich auf- und zuklappen (mit Anzahl und Farbmarken der gewählten Variablen im Kopf), dazu „Alle aufklappen“/„Alle zuklappen“. Der Zustand wird im Browser gemerkt; beim Filtern ist alles aufgeklappt.
 - CI: Die Beschreibung des GitHub-Releases kommt jetzt aus `.github/release-notes/v<Version>.md` (falls vorhanden) bzw. aus dem Abschnitt der Version in `CHANGELOG.md` (`tools/release_notes.py`). Bisher setzte jeder Push auf main sie auf den reinen Download-Hinweis zurück. Notes für 0.23.0 nachgetragen.
 
 ## [0.23.0] – 2026-12-14

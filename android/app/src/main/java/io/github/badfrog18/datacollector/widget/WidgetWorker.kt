@@ -38,7 +38,7 @@ class WidgetWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
             renderAll(ctx)
             return@withContext Result.success()
         }
-        val byDash = ids.mapNotNull { id -> s.widgetConfig(id)?.let { id to it } }.groupBy { it.second.dashboard }
+        val byDash = ids.toList().mapNotNull { id -> s.widgetConfig(id)?.let { id to it } }.groupBy { it.second.dashboard }
         for ((dash, list) in byDash) {
             if (!DASH_ID.matches(dash)) continue
             val cache = try {

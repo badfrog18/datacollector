@@ -43,6 +43,10 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 - Verlauf: Verbindungen und Präfix-Gruppen in der Variablenliste lassen sich auf- und zuklappen (mit Anzahl und Farbmarken der gewählten Variablen im Kopf), dazu „Alle aufklappen“/„Alle zuklappen“. Der Zustand wird im Browser gemerkt; beim Filtern ist alles aufgeklappt.
 - CI: Die Beschreibung des GitHub-Releases kommt jetzt aus `.github/release-notes/v<Version>.md` (falls vorhanden) bzw. aus dem Abschnitt der Version in `CHANGELOG.md` (`tools/release_notes.py`). Bisher setzte jeder Push auf main sie auf den reinen Download-Hinweis zurück. Notes für 0.23.0 nachgetragen.
 
+### Behoben
+- Grafana-Dashboard InfluxDB: Die Auswahl „Verbindung“ brach mit `panic: runtime error: index out of range [0] with length 0` ab, sobald im Bucket ein Measurement ohne Tag `connection` lag (z. B. Daten anderer Programme). Ursache ist ein Fehler in InfluxDB 2.7 bei `schema.tagValues` mit `contains()` über mehrere Measurements, nicht die Grafana-Version. Die Abfrage prüft jetzt zuerst `exists r.connection`. Dashboards unter `grafana/` neu importieren.
+- Grafana-Dashboard InfluxDB: „Verbrauch je Tag“ lief unter Grafana 10.4 auf einen Flux-Fehler (`undefined identifier`), weil 10.4 einen einzelnen Zähler bei `:json` ohne Anführungszeichen einsetzt. Getestet mit Grafana 10.4, 11.6 und 13.0.
+
 ## [0.23.0] – 2026-12-14
 
 Keine inkompatiblen Änderungen (kein BREAKING). Update wie gewohnt; die Konfiguration wird beim Start automatisch übernommen.

@@ -33,7 +33,17 @@ def test_dashboards_gueltig():
                         assert var in names, (path.name, p["title"], var)
 
 
+def test_flux_umgeht_influx_panic():
+    # InfluxDB 2.7 panict bei schema.tagValues mit contains() über mehrere Measurements, wenn eines den Tag
+    # connection nicht hat. exists r.connection im Prädikat verhindert das.
+    q = gen_grafana.flux_queries()
+    assert "exists r.connection and contains(" in q["connection"]
+    # Grafana 10.4 setzt einen Einzelwert bei :json ohne Anführungszeichen ein
+    assert "${zaehler:json}" not in q["day"] and "[${zaehler:doublequote}]" in q["day"]
+
+
 if __name__ == "__main__":
     test_dashboards_aktuell()
     test_dashboards_gueltig()
+    test_flux_umgeht_influx_panic()
     print("ok")

@@ -242,7 +242,8 @@ class HomeAssistantPlugin(_HttpBase):
             unit = e.get("attributes", {}).get("unit_of_measurement", "")
             items.append({"name": eid.replace(".", "_"), "label": f"{eid}  ({name})" if name else eid,
                           "info": f"{e.get('state')} {unit}".strip()[:40],
-                          "params": {"entity_id": eid, "attribute": "", "datatype": "auto"}})
+                          "params": {"entity_id": eid, "attribute": "", "datatype": "auto"},
+                          **({"unit": str(unit)} if unit else {})})
         return items[:3000]
 
 

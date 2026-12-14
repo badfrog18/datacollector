@@ -28,6 +28,7 @@ from(bucket: "Datacollector")
 | Organisation |  |  |
 | Bucket (required) |  |  |
 | API-Token |  | 🔒 never shown or exported |
+| Write unit as tag “unit” | `False` | Writes the variable's unit (W, kWh, °C …) as tag unit. Grafana then shows it in the name. Note: when switched on, existing series continue as a new series (different tag set). |
 <!-- /AUTO -->
 
 ## MSSQL, MariaDB, PostgreSQL

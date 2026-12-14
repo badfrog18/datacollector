@@ -200,6 +200,8 @@ class SmlD0Plugin(ConnectionPlugin):
             it = {"name": (name or code).lower().replace(" ", "_").replace("-", "_").replace(":", "_"),
                   "label": f"{code}  {name}".strip(), "info": f"{val} {unit}".strip()[:40],
                   "params": {"obis": code, "datatype": "zahl" if isinstance(val, (int, float)) else "text"}}
+            if unit and isinstance(val, (int, float)):
+                it["unit"] = unit.strip()
             m = meter.obis_preset(code, unit) if isinstance(val, (int, float)) else None
             if m:
                 it["meter"] = m       # Zählerstand: gleich als Zähler vorbelegen

@@ -38,7 +38,7 @@
     if (vals.length) {
       html += `<table class="dvals"><tr><th>Variable</th><th>Wert</th></tr>` + vals.map(v => {
         const x = r.values[v.id];
-        return `<tr><td translate="no">${esc(v.name)}</td><td>${x.error ? `<span class="verr">${esc(x.error)}</span>` : `<span class="notr">${esc(JSON.stringify(x.value))}</span>`}</td></tr>`;
+        return `<tr><td translate="no">${esc(v.name)}</td><td>${x.error ? `<span class="verr">${esc(x.error)}</span>` : `<span class="notr">${esc(JSON.stringify(x.value))}${typeof x.value === "number" && v.unit ? " " + esc(v.unit) : ""}</span>`}</td></tr>`;
       }).join("") + `</table>`;
     }
     return html + `</div>`;

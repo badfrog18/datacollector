@@ -7,7 +7,7 @@ import threading
 import time
 from datetime import datetime, timezone
 
-from . import diag, meter, store
+from . import diag, meter, store, units
 from .targets import targets
 from .plugins import REGISTRY
 
@@ -188,12 +188,15 @@ class Worker:
                 fields = {v["name"]: _to_field_value(val)} if val is not None else {}
             if not fields:
                 continue
-            records.append({
+            rec = {
                 "measurement": v.get("measurement") or conn_meas,
                 "tags": {k: str(tv) for k, tv in {**conn_tags, **(v.get("tags") or {})}.items()},
                 "fields": fields,
                 "ts_ms": ts,
-            })
+            }
+            if v.get("unit"):
+                rec["unit"] = v["unit"]   # Ziele entscheiden selbst, ob/wie sie die Einheit schreiben
+            records.append(rec)
         if records:
             targets.dispatch(self.conn.get("targets") or [], records)
         self.state["cycles"] += 1
@@ -364,6 +367,6 @@ def browse_connection(conn: dict) -> list[dict]:
     plugin = cls(conn["params"])
     plugin.connect()
     try:
-        return plugin.browse()
+        return units.fill(plugin.browse())
     finally:
         plugin.disconnect()

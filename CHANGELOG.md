@@ -4,6 +4,9 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+### Neu
+- Grafana-Dashboards zum Importieren unter `grafana/` für InfluxDB 2.x (Flux), PostgreSQL, MariaDB/MySQL und MSSQL, jeweils Deutsch und Englisch: letzter Wert, Verlauf, Verbrauch je Tag aus Zählerständen (Tagesgrenze in Ortszeit), letzte Werte inkl. Text und geschriebene Werte je Verbindung. Erzeugt mit `tools/gen_grafana.py`, geprüft durch `tests/test_grafana.py`. SQL nur für das Tabellenformat „Zeilen“.
+
 ### Geändert
 - Unraid-Vorlage und CA-Profil: Beschreibung nennt jetzt die mehrsprachige Weboberfläche (8 Sprachen) statt „web UI (German)“.
 - Docker-Image basiert jetzt auf Python 3.13 (vorher 3.12); alle Abhängigkeiten haben Wheels für amd64 und arm64. Windows-EXE bleibt vorerst auf 3.12 (#1).

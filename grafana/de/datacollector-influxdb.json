@@ -1,0 +1,557 @@
+{
+  "__requires": [
+    {
+      "type": "grafana",
+      "id": "grafana",
+      "name": "Grafana",
+      "version": "10.0.0"
+    },
+    {
+      "type": "datasource",
+      "id": "influxdb",
+      "name": "InfluxDB 2.x",
+      "version": ""
+    }
+  ],
+  "uid": "datacollector-influxdb-de",
+  "title": "Datencollector (InfluxDB 2.x)",
+  "tags": [
+    "datacollector",
+    "influxdb"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "graphTooltip": 1,
+  "refresh": "1m",
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "links": [
+    {
+      "title": "Datacollector",
+      "type": "link",
+      "url": "https://github.com/badfrog18/datacollector",
+      "targetBlank": true,
+      "icon": "external link"
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "DS",
+        "label": "Datenquelle",
+        "type": "datasource",
+        "query": "influxdb",
+        "current": {},
+        "hide": 0,
+        "refresh": 1,
+        "regex": "",
+        "options": []
+      },
+      {
+        "name": "bucket",
+        "label": "Bucket",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "${DS}"
+        },
+        "definition": "buckets()\n  |> filter(fn: (r) => r.name !~ /^_/)\n  |> rename(columns: {name: \"_value\"})\n  |> keep(columns: [\"_value\"])",
+        "query": "buckets()\n  |> filter(fn: (r) => r.name !~ /^_/)\n  |> rename(columns: {name: \"_value\"})\n  |> keep(columns: [\"_value\"])",
+        "refresh": 2,
+        "sort": 1,
+        "multi": false,
+        "includeAll": false,
+        "current": {},
+        "hide": 0,
+        "regex": "",
+        "options": []
+      },
+      {
+        "name": "measurement",
+        "label": "Measurement",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "${DS}"
+        },
+        "definition": "import \"influxdata/influxdb/schema\"\nschema.measurements(bucket: \"${bucket}\", start: -30d)",
+        "query": "import \"influxdata/influxdb/schema\"\nschema.measurements(bucket: \"${bucket}\", start: -30d)",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "hide": 0,
+        "regex": "",
+        "options": []
+      },
+      {
+        "name": "connection",
+        "label": "Verbindung",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "${DS}"
+        },
+        "definition": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"${bucket}\", tag: \"connection\", start: -30d,\n  predicate: (r) => contains(value: r._measurement, set: ${measurement:json}))",
+        "query": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"${bucket}\", tag: \"connection\", start: -30d,\n  predicate: (r) => contains(value: r._measurement, set: ${measurement:json}))",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "hide": 0,
+        "regex": "",
+        "options": []
+      },
+      {
+        "name": "field",
+        "label": "Variable",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "${DS}"
+        },
+        "definition": "import \"influxdata/influxdb/schema\"\nschema.fieldKeys(bucket: \"${bucket}\", start: -30d,\n  predicate: (r) => contains(value: r._measurement, set: ${measurement:json}) and contains(value: r.connection, set: ${connection:json}))",
+        "query": "import \"influxdata/influxdb/schema\"\nschema.fieldKeys(bucket: \"${bucket}\", start: -30d,\n  predicate: (r) => contains(value: r._measurement, set: ${measurement:json}) and contains(value: r.connection, set: ${connection:json}))",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "hide": 0,
+        "regex": "",
+        "options": []
+      },
+      {
+        "name": "zaehler",
+        "label": "Zähler",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "${DS}"
+        },
+        "definition": "import \"influxdata/influxdb/schema\"\nschema.fieldKeys(bucket: \"${bucket}\", start: -30d,\n  predicate: (r) => contains(value: r._measurement, set: ${measurement:json}) and contains(value: r.connection, set: ${connection:json}))",
+        "query": "import \"influxdata/influxdb/schema\"\nschema.fieldKeys(bucket: \"${bucket}\", start: -30d,\n  predicate: (r) => contains(value: r._measurement, set: ${measurement:json}) and contains(value: r.connection, set: ${connection:json}))",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": false,
+        "current": {},
+        "hide": 0,
+        "regex": "",
+        "options": []
+      },
+      {
+        "name": "tz",
+        "label": "Zeitzone",
+        "type": "textbox",
+        "query": "Europe/Vienna",
+        "description": "IANA, z. B. Europe/Vienna",
+        "hide": 0,
+        "current": {
+          "selected": false,
+          "text": "Europe/Vienna",
+          "value": "Europe/Vienna"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "Europe/Vienna",
+            "value": "Europe/Vienna"
+          }
+        ]
+      }
+    ]
+  },
+  "annotations": {
+    "list": []
+  },
+  "panels": [
+    {
+      "type": "row",
+      "title": "Aktuell",
+      "collapsed": false,
+      "id": 1,
+      "panels": [],
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Letzter Wert",
+      "id": 2,
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${DS}"
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 24,
+        "x": 0,
+        "y": 1
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${DS}"
+          },
+          "query": "import \"types\"\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => contains(value: r._measurement, set: ${measurement:json}))\n  |> filter(fn: (r) => contains(value: r.connection, set: ${connection:json}))\n  |> filter(fn: (r) => contains(value: r._field, set: ${field:json}))\n  |> filter(fn: (r) => types.isNumeric(v: r._value) or types.isType(v: r._value, type: \"bool\"))\n  |> toFloat()\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> keep(columns: [\"_time\", \"_value\", \"_field\", \"connection\"])"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "displayName": "${__field.labels.connection} · ${__field.name}",
+          "unit": "short",
+          "decimals": 2,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "value_and_name",
+        "orientation": "auto",
+        "justifyMode": "auto",
+        "wideLayout": true,
+        "showPercentChange": false
+      }
+    },
+    {
+      "type": "row",
+      "title": "Verlauf",
+      "collapsed": false,
+      "id": 3,
+      "panels": [],
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 6
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Verlauf",
+      "description": "Zahlen und Ja/Nein (1/0). Treppenlinie, weil der Collector auf Wunsch nur bei Änderung schreibt.",
+      "id": 4,
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${DS}"
+      },
+      "gridPos": {
+        "h": 11,
+        "w": 24,
+        "x": 0,
+        "y": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${DS}"
+          },
+          "query": "import \"types\"\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => contains(value: r._measurement, set: ${measurement:json}))\n  |> filter(fn: (r) => contains(value: r.connection, set: ${connection:json}))\n  |> filter(fn: (r) => contains(value: r._field, set: ${field:json}))\n  |> filter(fn: (r) => types.isNumeric(v: r._value) or types.isType(v: r._value, type: \"bool\"))\n  |> toFloat()\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> keep(columns: [\"_time\", \"_value\", \"_field\", \"connection\"])"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "spanNulls": true
+          },
+          "unit": "short",
+          "displayName": "${__field.labels.connection} · ${__field.name}"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "min",
+            "max",
+            "mean"
+          ],
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "type": "row",
+      "title": "Zähler",
+      "collapsed": false,
+      "id": 5,
+      "panels": [],
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 18
+      }
+    },
+    {
+      "type": "barchart",
+      "title": "Verbrauch je Tag",
+      "description": "Zählerstände (z. B. kWh): Differenz der Tageshöchstwerte, Tagesgrenze in der gewählten Zeitzone.",
+      "id": 6,
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${DS}"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 24,
+        "x": 0,
+        "y": 19
+      },
+      "interval": "1d",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${DS}"
+          },
+          "query": "import \"date\"\nimport \"timezone\"\nimport \"types\"\noption location = timezone.location(name: \"${tz}\")\nfrom(bucket: \"${bucket}\")\n  |> range(start: date.sub(d: 1d, from: v.timeRangeStart), stop: v.timeRangeStop)\n  |> filter(fn: (r) => contains(value: r._measurement, set: ${measurement:json}))\n  |> filter(fn: (r) => contains(value: r.connection, set: ${connection:json}))\n  |> filter(fn: (r) => contains(value: r._field, set: ${zaehler:json}))\n  |> filter(fn: (r) => types.isNumeric(v: r._value) or types.isType(v: r._value, type: \"bool\"))\n  |> toFloat()\n  |> aggregateWindow(every: 1d, fn: max, createEmpty: false, timeSrc: \"_start\")\n  |> difference(nonNegative: true)\n  |> keep(columns: [\"_time\", \"_value\", \"_field\", \"connection\"])"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "joinByField",
+          "options": {
+            "byField": "Time",
+            "mode": "outer"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "displayName": "${__field.labels.connection} · ${__field.name}",
+          "unit": "short",
+          "decimals": 1,
+          "custom": {
+            "fillOpacity": 80,
+            "lineWidth": 1
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Time"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "time:YYYY-MM-DD"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "xField": "Time",
+        "xTickLabelRotation": 0,
+        "xTickLabelSpacing": 100,
+        "groupWidth": 0.7,
+        "barWidth": 0.9,
+        "stacking": "none",
+        "showValue": "auto",
+        "orientation": "auto",
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "sum",
+            "mean"
+          ],
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "type": "row",
+      "title": "Zustand",
+      "collapsed": false,
+      "id": 7,
+      "panels": [],
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 28
+      }
+    },
+    {
+      "type": "table",
+      "title": "Letzte Werte im Zeitraum",
+      "description": "Jüngster Wert jeder Variable im gewählten Zeitraum, auch Text. Die Zeit zeigt, ob eine Variable veraltet ist.",
+      "id": 8,
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${DS}"
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 14,
+        "x": 0,
+        "y": 29
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${DS}"
+          },
+          "query": "from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => contains(value: r._measurement, set: ${measurement:json}))\n  |> filter(fn: (r) => contains(value: r.connection, set: ${connection:json}))\n  |> last()\n  |> map(fn: (r) => ({r with _value: string(v: r._value)}))\n  |> group()\n  |> keep(columns: [\"_time\", \"_measurement\", \"connection\", \"_field\", \"_value\"])\n  |> sort(columns: [\"connection\", \"_field\"])"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "renameByName": {
+              "_time": "Zeit",
+              "_measurement": "Measurement",
+              "connection": "Verbindung",
+              "_field": "Variable",
+              "_value": "Wert"
+            },
+            "indexByName": {
+              "_time": 0,
+              "_measurement": 1,
+              "connection": 2,
+              "_field": 3,
+              "_value": 4
+            }
+          }
+        },
+        {
+          "id": "merge",
+          "options": {}
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Geschriebene Werte je Verbindung",
+      "description": "Anzahl Schreibvorgänge pro Intervall. Lücken = keine Werte (Verbindung weg oder „nur bei Änderung“ ohne Änderung).",
+      "id": 9,
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${DS}"
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 10,
+        "x": 14,
+        "y": 29
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${DS}"
+          },
+          "query": "from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => contains(value: r._measurement, set: ${measurement:json}))\n  |> filter(fn: (r) => contains(value: r.connection, set: ${connection:json}))\n  |> map(fn: (r) => ({_time: r._time, connection: r.connection, _value: 1}))\n  |> group(columns: [\"connection\"])\n  |> aggregateWindow(every: v.windowPeriod, fn: sum, createEmpty: false)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "displayName": "${__field.labels.connection}",
+          "unit": "short",
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 60,
+            "lineWidth": 1,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    }
+  ]
+}

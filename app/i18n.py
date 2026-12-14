@@ -91,8 +91,15 @@ def tr(text: str, lang: str | None = None) -> str:
     lang = (lang or "").strip()
     if not text or not lang or lang == SOURCE:
         return text
+    text = str(text)
+    if "\n" in text:   # mehrzeilige Schlüssel (z. B. Störungsmeldungen) zuerst als Ganzes
+        core = text.strip()
+        for code in (lang, "en"):
+            r = _look(core, code)
+            if r is not None:
+                return text.replace(core, r, 1)
     out = []
-    for line in str(text).split("\n"):
+    for line in text.split("\n"):
         core = line.strip()
         r = None
         if core:

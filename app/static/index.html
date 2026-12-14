@@ -136,10 +136,19 @@
       <p class="help">Überwacht werden alle gestarteten Verbindungen und alle aktiven Datenbanken.</p>
       <pre class="result" id="notifyResult"></pre>
     </div>
-    <div class="card" style="flex:1">
+    <div style="flex:1;min-width:0">
+    <div class="card">
       <div class="row space"><h2>Kanäle</h2><button id="newChannel" class="primary">+ Kanal</button></div>
       <table><thead><tr><th>Aktiv</th><th>Name</th><th>Typ</th><th></th></tr></thead><tbody id="channelList"></tbody></table>
       <pre class="result" id="notifyMonitor"></pre>
+    </div>
+    <div class="card">
+      <div class="row space"><h2>Grenzwert-Alarme</h2><button id="newAlarm" class="primary">+ Regel</button></div>
+      <table><thead><tr><th>Aktiv</th><th>Name</th><th>Variable</th><th>Bedingung</th><th>Zeitfenster</th><th>Zustand</th><th></th></tr></thead>
+        <tbody id="alarmList"></tbody></table>
+      <p class="help">Meldet über die Kanäle oben, wenn eine Variable einen Grenzwert über- oder unterschreitet oder keine neuen Werte mehr liefert.</p>
+      <p class="help">Gemeldet wird beim Kommen und (mit Entwarnung) beim Gehen, dazwischen nur als Erinnerung. Ausfälle ganzer Verbindungen meldet die Überwachung links.</p>
+    </div>
     </div>
   </section>
 
@@ -268,5 +277,6 @@
 <script src="/static/history.js"></script>
 <script src="/static/users.js"></script>
 <script src="/static/diag.js"></script>
+<script src="/static/alarms.js"></script>
 </body>
 </html>

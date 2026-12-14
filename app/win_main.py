@@ -437,7 +437,7 @@ def main():
             ok_gui = False
         drivers = {}
         for mod in ("pymssql", "pymysql", "psycopg", "s7commplus", "s7", "pymodbus", "paho.mqtt.client", "influxdb_client", "asyncua.sync",
-                    "win32serviceutil", "servicemanager", "apprise", "requests", "requests.auth", "pysnmp.hlapi.v3arch.asyncio", "serial", "serial.urlhandler.protocol_socket", "ldap3", "xknx", "xknx.io", "xknx.dpt", "pyzipper", "defusedxml.ElementTree", "smbclient", "spnego", "minio"):
+                    "win32serviceutil", "servicemanager", "apprise", "requests", "requests.auth", "pysnmp.hlapi.v3arch.asyncio", "serial", "serial.urlhandler.protocol_socket", "ldap3", "xknx", "xknx.io", "xknx.dpt", "pyzipper", "defusedxml.ElementTree", "smbclient", "spnego", "minio", "bacpypes3.app", "pycomm3"):
             try:
                 __import__(mod)
                 drivers[mod] = "ok"
@@ -458,7 +458,7 @@ def main():
         thread.join(10)
         need = {"s7plus", "s7putget", "modbus_tcp", "mqtt", "opcua", "simulator", "mssql", "mariadb", "postgres",
                 "http_json", "shelly", "tasmota", "homeassistant", "ipsymcon",
-                "modbus_rtu", "snmp", "sml_d0", "tasmota_meter", "aiontheedge", "fronius_api", "evcc", "keba", "goe", "knx", "formula"}
+                "modbus_rtu", "snmp", "sml_d0", "tasmota_meter", "aiontheedge", "fronius_api", "evcc", "keba", "goe", "knx", "formula", "bacnet", "enip"}
         return 0 if need <= set(plugins) and len(ttypes) == 4 and ok_ui and ok_gui and ok_drivers and ok_auth else 2
 
     if args.no_window:

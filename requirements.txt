@@ -19,3 +19,5 @@ pyzipper==0.4.*
 defusedxml==0.7.*
 smbprotocol==1.17.*
 minio==7.2.*
+bacpypes3==0.1.*
+pycomm3==1.2.*

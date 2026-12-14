@@ -44,3 +44,7 @@ mkdocs serve                       # preview at http://127.0.0.1:8000
 ```
 
 On every push to `main` GitHub Actions builds the website (GitHub Pages).
+
+## Release
+
+Bump `VERSION` in `app/main.py` and add the section to `CHANGELOG.md`. The push to `main` builds the Docker image and Windows EXE and creates the release `v<version>`. Its description comes from `.github/release-notes/v<version>.md` (hand-written notes DE/EN), otherwise from the CHANGELOG section (`tools/release_notes.py`).

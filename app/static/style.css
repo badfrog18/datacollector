@@ -138,3 +138,4 @@ header{flex-wrap:wrap}
   .tval .num{font-size:24px}.tile{padding:8px 10px}
   .dashpage .usermenu #who{display:none}
 }
+.qrbox{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}.qrbox>div{flex:1;min-width:240px}#tokQr{background:#fff;padding:6px;border-radius:6px;image-rendering:pixelated}

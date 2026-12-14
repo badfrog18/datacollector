@@ -30,7 +30,7 @@ async function init() {
   $("#who").textContent = ME.auth_active ? (ME.user.display || ME.user.username) + " · " + T(ME.role_label) : "";
   DCI18N.ready.then(() => DCI18N.fromAccount(ME.lang));
   $("#toAdmin").classList.toggle("hidden", ME.role === "betrachter");
-  $("#logoutBtn").classList.toggle("hidden", !ME.auth_active || ME.user.source === "fenster");
+  $("#logoutBtn").classList.toggle("hidden", !ME.auth_active || ME.user.source === "fenster" || ME.app);
   await load();
   const want = location.hash.slice(1) || localStorage.getItem("dc.dash");
   select(CFG.items.find(d => d.id === want) || CFG.items[0] || null);

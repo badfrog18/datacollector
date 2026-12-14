@@ -267,6 +267,15 @@
           <p class="help" style="color:var(--warn)">Das Token wird nur jetzt angezeigt. Bitte kopieren und im Skript bzw. in n8n eintragen.</p>
           <input id="tokValue" readonly translate="no" class="notr" style="width:100%;font-family:monospace">
           <pre class="help notr" id="tokExample" translate="no"></pre>
+          <div class="qrbox">
+            <div>
+              <h3>Android-App koppeln</h3>
+              <p class="help">In der App „QR-Code scannen“ wählen. Die Adresse muss vom Handy aus erreichbar sein (im LAN z. B. die IP des Servers).</p>
+              <label>Adresse des Datencollectors<input id="tokQrUrl" translate="no" class="notr" placeholder="http://192.168.1.10:8090"></label>
+              <p class="help" id="tokQrHttp" style="color:var(--warn)">Ohne HTTPS geht das Token unverschlüsselt über das Netz. Nur im eigenen LAN oder per VPN verwenden.</p>
+            </div>
+            <img id="tokQr" alt="QR-Code" width="220" height="220">
+          </div>
         </div>
         <table><thead><tr><th>Name</th><th>Benutzer (Rechte)</th><th>Umfang</th><th>Erstellt</th><th>Läuft ab</th><th>Zuletzt benutzt</th><th></th></tr></thead><tbody id="tokList"></tbody></table>
       </div>
@@ -369,6 +378,7 @@
 <script src="/static/chart.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/history.js"></script>
+<script src="/static/qrcode.js"></script>
 <script src="/static/users.js"></script>
 <script src="/static/diag.js"></script>
 <script src="/static/alarms.js"></script>

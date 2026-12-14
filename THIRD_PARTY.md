@@ -31,9 +31,18 @@ installieren sie unverändert aus PyPI.
 | mcp, mcp-types (offizielle MCP-Python-SDK), sse-starlette, httpx2, httpcore2, PyJWT, jsonschema, referencing, rpds-py, attrs, python-multipart, truststore, opentelemetry-api | MCP-Server `/mcp` für KI-Assistenten | MIT, MIT, BSD-3-Clause, BSD-3-Clause, BSD-3-Clause, MIT, MIT, MIT, MIT, MIT, Apache-2.0, MIT, Apache-2.0 |
 | DejaVu Sans Condensed (in `app/fonts/`) | Schrift der PDF-Berichte (alle Sprachen) | Bitstream-Vera-Lizenz, frei weitergebbar (siehe `app/fonts/LICENSE-DejaVu.txt`) |
 | uPlot (in `app/static/`) | Verlaufsdiagramme | MIT (siehe `uPlot.LICENSE`) |
+| qrcode-generator 2.0.4 von Kazuhiko Arase (in `app/static/qrcode.js`) | QR-Code zum Koppeln der Android-App | MIT (Hinweis im Dateikopf) |
 | Swagger UI 5.36 (in `app/static/swagger/`) | OpenAPI-Doku unter /api-docs | Apache-2.0 (siehe `LICENSE`, `NOTICE`; enthaltene Bibliotheken in `swagger-ui-bundle.js.LICENSE.txt`: MIT bzw. DOMPurify Apache-2.0/MPL-2.0) |
 | pywebview, pystray, Pillow, pywin32 | nur Windows-Programm | BSD-3-Clause, LGPL-3.0, MIT-CMU, PSF |
 | PyInstaller | nur zum Bauen der EXE | GPL-2.0 mit Ausnahme für erzeugte Programme |
+
+### Android-App (`android/`)
+
+| Bibliothek | Zweck | Lizenz |
+|---|---|---|
+| AndroidX Core, Activity, WorkManager | App-Grundlage, Hintergrundabfrage | Apache-2.0 |
+| Kotlin-Standardbibliothek | Laufzeit | Apache-2.0 |
+| ZXing Android Embedded (journeyapps), ZXing Core | QR-Code scannen (ohne Google-Dienste) | Apache-2.0 |
 
 ## Hinweis zu LGPL-Bibliotheken
 

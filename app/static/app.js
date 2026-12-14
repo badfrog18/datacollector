@@ -1057,7 +1057,7 @@ async function loadMe() {
   $("#who").textContent = ME.auth_active ? (ME.user.display || ME.user.username) + " · " + DCI18N.t(ME.role_label) : "";
   DCI18N.ready.then(() => DCI18N.fromAccount(ME.lang));
   $("#pwBtn").classList.toggle("hidden", !ME.can_change_password);
-  $("#logoutBtn").classList.toggle("hidden", !ME.auth_active || ME.user.source === "fenster");
+  $("#logoutBtn").classList.toggle("hidden", !ME.auth_active || ME.user.source === "fenster" || ME.app);
   $("#noAuthBanner").classList.toggle("hidden", ME.auth_active);
   return true;
 }

@@ -72,16 +72,34 @@
       try { await api(`/api/tokens/${t.id}`, {method: "DELETE"}); $("#tokOut").classList.add("hidden"); loadTokens(); } catch (e) { alert(e.message); }
     });
   }
+  // QR-Code für die Android-App: datacollector://pair?url=…&token=…&name=… (wird nur im Browser erzeugt)
+  function showPairQr(token, name) {
+    const inp = $("#tokQrUrl");
+    const draw = () => {
+      const url = inp.value.trim().replace(/\/+$/, "");
+      const ok = /^https?:\/\/[^\s/?#]+$/i.test(url);
+      $("#tokQrHttp").classList.toggle("hidden", !ok || url.toLowerCase().startsWith("https://"));
+      const img = $("#tokQr");
+      if (!ok || typeof qrcode !== "function") { img.removeAttribute("src"); return; }
+      const q = qrcode(0, "M");
+      q.addData(`datacollector://pair?url=${encodeURIComponent(url)}&token=${encodeURIComponent(token)}&name=${encodeURIComponent(name || "")}`);
+      q.make();
+      img.src = q.createDataURL(Math.max(2, Math.floor(220 / (q.getModuleCount() + 8))), 4);
+    };
+    if (!inp.value) inp.value = location.origin;
+    inp.oninput = draw;
+    draw();
+  }
   $("#newToken").onclick = () => {
-    const users = (TOK ? TOK.users : []).filter(u => u.enabled && u.role !== "betrachter");
+    const users = (TOK ? TOK.users : []).filter(u => u.enabled);
     openDialog(`<h2 class="full">Neues API-Token</h2>
       <label>Name *<input name="name" required maxlength="80" placeholder="z. B. n8n Tagesbericht"></label>
       <label>Benutzer (Rechte)<select name="user_id">${users.map(u => `<option value="${u.id}" translate="no">${esc(u.username)} (${ROLE[u.role]})</option>`).join("")}</select>
-        <span class="help">Betrachter haben keinen Zugriff auf die API.</span></label>
+        <span class="help">Betrachter-Tokens gelten nur für Dashboards und Ansichten (z. B. Android-App), nicht für die API.</span></label>
       <label>Umfang<select name="scope"><option value="read">nur lesen</option><option value="write">lesen und ändern</option></select></label>
       <label>Gültig<select name="days"><option value="30">30 Tage</option><option value="90">90 Tage</option><option value="365" selected>1 Jahr</option><option value="">unbegrenzt</option></select></label>`,
       async f => {
-        if (!f.elements.user_id.value) throw new Error("Kein Admin oder Bearbeiter vorhanden");
+        if (!f.elements.user_id.value) throw new Error("Kein aktiver Benutzer vorhanden");
         const r = await api("/api/tokens", {method: "POST", body: {name: f.elements.name.value, user_id: +f.elements.user_id.value,
           scope: f.elements.scope.value, days: f.elements.days.value ? +f.elements.days.value : null}});
         $("#tokValue").value = r.token;
@@ -89,6 +107,7 @@
         $("#tokExample").textContent = `curl -H "Authorization: Bearer ${r.token}" ${o}/api/v1/values\n`
           + `curl -H "Authorization: Bearer ${r.token}" "${o}/api/v1/history?connection=<connection>&variable=<variable>&start=-24h"\n\n`
           + `# n8n: HTTP Request → Authentication: Generic Credential Type → Bearer Auth`;
+        showPairQr(r.token, r.name);
         $("#tokOut").classList.remove("hidden");
         await loadTokens();
         setTimeout(() => $("#tokValue").select(), 50);

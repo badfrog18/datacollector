@@ -23,7 +23,7 @@ async function init() {
   DCI18N.ready.then(() => DCI18N.fromAccount(me.lang));
   $("#toAdmin").classList.toggle("hidden", me.role === "betrachter");
   $("#pwBtn").classList.toggle("hidden", !me.can_change_password);
-  $("#logoutBtn").classList.toggle("hidden", !me.auth_active || me.user.source === "fenster");
+  $("#logoutBtn").classList.toggle("hidden", !me.auth_active || me.user.source === "fenster" || me.app);
   VIEWS = await api("/api/views");
   const want = +location.hash.slice(1);
   renderList();

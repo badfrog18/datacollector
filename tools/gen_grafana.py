@@ -125,8 +125,10 @@ def flux_queries():
     fld = '  |> filter(fn: (r) => contains(value: r._field, set: ${field:json}))\n'
     return {
         "measurement": 'import "influxdata/influxdb/schema"\nschema.measurements(bucket: "${bucket}", start: -30d)',
+        # „exists r.connection“ zuerst: InfluxDB 2.7 panict („index out of range [0]“), wenn contains() mehrere
+        # Measurements enthält und eines davon den Tag connection nicht hat (fremde Daten im selben Bucket).
         "connection": ('import "influxdata/influxdb/schema"\nschema.tagValues(bucket: "${bucket}", tag: "connection", start: -30d,\n'
-                       '  predicate: (r) => contains(value: r._measurement, set: ${measurement:json}))'),
+                       '  predicate: (r) => exists r.connection and contains(value: r._measurement, set: ${measurement:json}))'),
         "field": ('import "influxdata/influxdb/schema"\nschema.fieldKeys(bucket: "${bucket}", start: -30d,\n'
                   '  predicate: (r) => contains(value: r._measurement, set: ${measurement:json})'
                   ' and contains(value: r.connection, set: ${connection:json}))'),
@@ -136,7 +138,8 @@ def flux_queries():
                  '  |> keep(columns: ["_time", "_value", "_field", "connection", "unit"])'),
         "day": ('import "date"\nimport "timezone"\nimport "types"\noption location = timezone.location(name: "${tz}")\n' + b +
                 '  |> range(start: date.sub(d: 1d, from: v.timeRangeStart), stop: v.timeRangeStop)\n' + SEL_FLUX +
-                '  |> filter(fn: (r) => contains(value: r._field, set: ${zaehler:json}))\n' + NUM_FLUX +
+                # doublequote statt json: Grafana 10.4 setzt einen Einzelwert bei :json ohne Anführungszeichen ein
+                '  |> filter(fn: (r) => contains(value: r._field, set: [${zaehler:doublequote}]))\n' + NUM_FLUX +
                 '  |> aggregateWindow(every: 1d, fn: max, createEmpty: false, timeSrc: "_start")\n'
                 '  |> difference(nonNegative: true)\n'
                 '  |> keep(columns: ["_time", "_value", "_field", "connection", "unit"])'),

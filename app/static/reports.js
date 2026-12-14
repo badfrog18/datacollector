@@ -116,7 +116,7 @@
     const sel = new Set(r.items);
     const varList = groups.map(c => `<div class="rpGroup"><b translate="no">${esc(c.name)}</b>${c.variables.map(v =>
       `<label class="inline" translate="no"><input type="checkbox" name="item" value="${v.id}"${sel.has(v.id) ? " checked" : ""}>
-        ${esc(v.name)}${v.meter && v.meter.kind ? ` <span class="muted">⚡ ${esc(v.meter.unit || "")}</span>` : ""}</label>`).join("")}</div>`).join("");
+        ${esc(v.name)}${v.meter && v.meter.kind ? ` <span class="muted">⚡ ${esc(v.unit || v.meter.unit || "")}</span>` : ""}</label>`).join("")}</div>`).join("");
     const chans = R.channels.map(c => `<label class="inline" translate="no"><input type="checkbox" name="ch" value="${esc(c.id)}"${r.channels.includes(c.id) ? " checked" : ""}>
         ${esc(c.name)}${c.enabled ? "" : ` <span class="muted">(${esc(DCI18N.t("aus"))})</span>`}</label>`).join(" ") ||
       `<span class="muted">${esc(DCI18N.t("Noch kein Kanal – unter „Benachrichtigung“ anlegen."))}</span>`;

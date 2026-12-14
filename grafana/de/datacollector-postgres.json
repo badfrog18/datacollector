@@ -233,7 +233,7 @@
           },
           "editorMode": "code",
           "rawQuery": true,
-          "rawSql": "SELECT $__timeGroupAlias(zeit, $__interval), CONCAT(verbindung, ' · ', feld) AS metric, AVG(wert_num) AS value\nFROM ${tabelle}\nWHERE $__timeFilter(zeit) AND measurement IN (${measurement}) AND verbindung IN (${verbindung}) AND feld IN (${feld}) AND wert_num IS NOT NULL\nGROUP BY 1, verbindung, feld\nORDER BY 1",
+          "rawSql": "SELECT $__timeGroupAlias(zeit, $__interval), CONCAT(verbindung, ' · ', feld, ' ', COALESCE(MAX(einheit), '')) AS metric, AVG(wert_num) AS value\nFROM ${tabelle}\nWHERE $__timeFilter(zeit) AND measurement IN (${measurement}) AND verbindung IN (${verbindung}) AND feld IN (${feld}) AND wert_num IS NOT NULL\nGROUP BY 1, verbindung, feld\nORDER BY 1",
           "format": "time_series"
         }
       ],
@@ -302,7 +302,7 @@
           },
           "editorMode": "code",
           "rawQuery": true,
-          "rawSql": "SELECT $__timeGroupAlias(zeit, $__interval), CONCAT(verbindung, ' · ', feld) AS metric, AVG(wert_num) AS value\nFROM ${tabelle}\nWHERE $__timeFilter(zeit) AND measurement IN (${measurement}) AND verbindung IN (${verbindung}) AND feld IN (${feld}) AND wert_num IS NOT NULL\nGROUP BY 1, verbindung, feld\nORDER BY 1",
+          "rawSql": "SELECT $__timeGroupAlias(zeit, $__interval), CONCAT(verbindung, ' · ', feld, ' ', COALESCE(MAX(einheit), '')) AS metric, AVG(wert_num) AS value\nFROM ${tabelle}\nWHERE $__timeFilter(zeit) AND measurement IN (${measurement}) AND verbindung IN (${verbindung}) AND feld IN (${feld}) AND wert_num IS NOT NULL\nGROUP BY 1, verbindung, feld\nORDER BY 1",
           "format": "time_series"
         }
       ],
@@ -376,7 +376,7 @@
           },
           "editorMode": "code",
           "rawQuery": true,
-          "rawSql": "SELECT time, metric, value FROM (\n  SELECT tag AS time, CONCAT(verbindung, ' · ', feld) AS metric,\n    mx - LAG(mx) OVER (PARTITION BY verbindung, feld ORDER BY tag) AS value\n  FROM (SELECT date_trunc('day', zeit AT TIME ZONE '${tz}') AT TIME ZONE '${tz}' AS tag, verbindung, feld, MAX(wert_num) AS mx\n        FROM ${tabelle}\n        WHERE zeit >= $__timeFrom()::timestamptz - INTERVAL '1 day' AND zeit <= $__timeTo() AND measurement IN (${measurement}) AND verbindung IN (${verbindung}) AND feld IN (${zaehler})\n        GROUP BY date_trunc('day', zeit AT TIME ZONE '${tz}') AT TIME ZONE '${tz}', verbindung, feld) d\n) x\nWHERE value IS NOT NULL\nORDER BY 1",
+          "rawSql": "SELECT time, metric, value FROM (\n  SELECT tag AS time, CONCAT(verbindung, ' · ', feld, ' ', COALESCE(einheit, '')) AS metric,\n    mx - LAG(mx) OVER (PARTITION BY verbindung, feld ORDER BY tag) AS value\n  FROM (SELECT date_trunc('day', zeit AT TIME ZONE '${tz}') AT TIME ZONE '${tz}' AS tag, verbindung, feld, MAX(wert_num) AS mx, MAX(einheit) AS einheit\n        FROM ${tabelle}\n        WHERE zeit >= $__timeFrom()::timestamptz - INTERVAL '1 day' AND zeit <= $__timeTo() AND measurement IN (${measurement}) AND verbindung IN (${verbindung}) AND feld IN (${zaehler})\n        GROUP BY date_trunc('day', zeit AT TIME ZONE '${tz}') AT TIME ZONE '${tz}', verbindung, feld) d\n) x\nWHERE value IS NOT NULL\nORDER BY 1",
           "format": "time_series"
         }
       ],
@@ -474,7 +474,7 @@
           },
           "editorMode": "code",
           "rawQuery": true,
-          "rawSql": "SELECT w.zeit AS time, w.measurement, w.verbindung, w.feld, w.wert_num, w.wert_text\nFROM ${tabelle} w\nJOIN (SELECT verbindung, feld, MAX(zeit) AS zeit FROM ${tabelle}\n      WHERE $__timeFilter(zeit) AND measurement IN (${measurement}) AND verbindung IN (${verbindung}) GROUP BY verbindung, feld) l\n  ON w.verbindung = l.verbindung AND w.feld = l.feld AND w.zeit = l.zeit\nWHERE w.measurement IN (${measurement})\nORDER BY w.verbindung, w.feld",
+          "rawSql": "SELECT w.zeit AS time, w.measurement, w.verbindung, w.feld, w.wert_num, w.einheit, w.wert_text\nFROM ${tabelle} w\nJOIN (SELECT verbindung, feld, MAX(zeit) AS zeit FROM ${tabelle}\n      WHERE $__timeFilter(zeit) AND measurement IN (${measurement}) AND verbindung IN (${verbindung}) GROUP BY verbindung, feld) l\n  ON w.verbindung = l.verbindung AND w.feld = l.feld AND w.zeit = l.zeit\nWHERE w.measurement IN (${measurement})\nORDER BY w.verbindung, w.feld",
           "format": "table"
         }
       ],

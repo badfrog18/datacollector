@@ -23,6 +23,8 @@ installieren sie unverändert aus PyPI.
 | pyzipper, pycryptodomex | ETS-Import: passwortgeschützte Projekte (AES-Zip) | MIT, BSD/Public Domain |
 | defusedxml | ETS-Import: sicheres Lesen von XML | PSF-2.0 |
 | apprise | Benachrichtigungen | BSD-2-Clause |
+| BACpypes3 | BACnet/IP | MIT |
+| pycomm3 | EtherNet/IP (CIP) | MIT |
 | smbprotocol, pyspnego, cryptography | Zusätzliches Sicherungsziel: SMB-Freigabe | MIT, MIT, Apache-2.0 **oder** BSD-3-Clause |
 | minio, urllib3, certifi, argon2-cffi, pycryptodome | Zusätzliches Sicherungsziel: S3-kompatibler Speicher | Apache-2.0, MIT, MPL-2.0, MIT, BSD/Public Domain |
 | fpdf2, fonttools, Pillow | Verbrauchsberichte als PDF | LGPL-3.0, MIT, MIT-CMU |

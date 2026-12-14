@@ -58,6 +58,14 @@ def explain(err: str) -> str:
     return err
 
 
+def dpt_unit(opt: str) -> str:
+    """Einheit zum DPT-Eintrag der Auswahlliste, z. B. „9.001 Temperatur (°C)“ -> °C."""
+    from .. import units
+    if not opt or opt == "auto":
+        return ""
+    return {"5.001": "%", "5.003": "°", "14.068": "°C"}.get(opt.split()[0]) or units.from_label(opt)
+
+
 def _ga_ok(ga: str) -> bool:
     return bool(_GA.match(ga or ""))
 
@@ -341,7 +349,7 @@ class KnxPlugin(ConnectionPlugin):
             dpt_opt = next((o for o in DPTS if o.split()[0] == d), "auto")
             items.append({"name": "ga_" + ga.replace("/", "_"), "label": ga,
                           "info": f"{val} (vermutlich DPT {d or '?'}; bitte prüfen)",
-                          "params": {"ga": ga, "dpt": dpt_opt}})
+                          "params": {"ga": ga, "dpt": dpt_opt}, "unit": dpt_unit(dpt_opt)})
         return items
 
 
@@ -369,5 +377,5 @@ def ets_items(entries: list[dict]) -> list[dict]:
             info += " · " + e["desc"][:60]
         items.append({"group": " › ".join(e.get("path") or []) or "Ohne Gruppe",
                       "name": nm, "label": f"{e['ga']}  {e.get('name') or ''}".strip(),
-                      "info": info, "params": {"ga": e["ga"], "dpt": opt}})
+                      "info": info, "params": {"ga": e["ga"], "dpt": opt}, "unit": dpt_unit(opt)})
     return items

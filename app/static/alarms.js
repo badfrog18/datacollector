@@ -11,11 +11,14 @@
     return out;
   }
 
-  function condHtml(r) {
+  const unitOf = v => (v && (v.unit || (v.meter && v.meter.kind ? v.meter.unit : ""))) || "";
+
+  function condHtml(r, unit) {
+    const u = unit ? " " + unit : "";
     if (r.op === "stale") return `<span>kein neuer Wert seit</span> <span class="notr">${num(r.delay_min)} min</span>`;
-    const lim = typeof r.limit === "number" ? num(r.limit) : `„${r.limit}“`;
+    const lim = typeof r.limit === "number" ? num(r.limit) + u : `„${r.limit}“`;
     let h = `<span class="notr">${esc(r.op === "!=" ? "≠" : r.op)} ${esc(lim)}</span>`;
-    if (r.hyst) h += ` <span class="muted"><span>Hysterese</span> <span class="notr">${num(r.hyst)}</span></span>`;
+    if (r.hyst) h += ` <span class="muted"><span>Hysterese</span> <span class="notr">${esc(num(r.hyst) + u)}</span></span>`;
     if (r.delay_min) h += ` <span class="muted"><span>Verzögerung</span> <span class="notr">${num(r.delay_min)} min</span></span>`;
     return h;
   }
@@ -26,12 +29,13 @@
     body.innerHTML = (N.alarms || []).map(r => {
       const x = vars.get(r.vid), s = st[r.id] || {};
       const state = !x ? "Variable fehlt" : (r.enabled ? (s.status || "–") : "aus");
-      const val = s.value != null && x ? ` <span class="muted notr">(${esc(typeof s.value === "number" ? num(s.value) : s.value)})</span>` : "";
+      const unit = x ? unitOf(x.v) : "";
+      const val = s.value != null && x ? ` <span class="muted notr">(${esc(typeof s.value === "number" ? num(s.value) + (unit ? " " + unit : "") : s.value)})</span>` : "";
       return `<tr data-id="${esc(r.id)}">
         <td><input type="checkbox" class="alEn"${r.enabled ? " checked" : ""}></td>
         <td translate="no">${esc(r.name)}</td>
         <td translate="no">${x ? esc(`${x.v.name} (${x.c.name})`) : "–"}</td>
-        <td>${condHtml(r)}</td>
+        <td>${condHtml(r, unit)}</td>
         <td class="notr">${r.window_from ? esc(`${r.window_from}–${r.window_to}`) : "–"}</td>
         <td><span class="badge ${STATE[state] || ""}">${esc(state)}</span>${val}</td>
         <td><button class="alEdit">Bearbeiten</button> <button class="alDel danger">✕</button></td></tr>`;

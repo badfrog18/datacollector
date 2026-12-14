@@ -81,7 +81,7 @@ async function refresh() {
     $("#hInfo").textContent = "Verbrauch = Differenz der Zählerstände am Beginn und Ende jedes Zeitraums (Ortszeit). Mit der Maus über einen Balken fahren für Details.";
     return;
   }
-  LAST = {series: r.series, start, end};
+  LAST = {series: r.series, units: r.units || {}, start, end};
   draw();
   const n = Object.values(r.series).reduce((a, p) => a + p.length, 0);
   $("#hInfo").textContent = `${n} Punkte · Mittelwert je ${DCChart.fmtDur(r.bucket_s)} · Bereich mit der Maus aufziehen = Zoom, Doppelklick = zurück`;
@@ -98,6 +98,7 @@ function draw() {
     PLOTS = DCChart.renderBars($("#hCharts"), {groups, bars: LAST.bars, period: LAST.mode});
     return;
   }
+  groups.forEach(g => g.items.forEach(it => it.unit = LAST.units[it.k] || ""));
   PLOTS = DCChart.render($("#hCharts"), {groups, series: LAST.series, start: LAST.start, end: LAST.end,
     onZoom: (a, b) => { ZOOM = [a, b]; markRange(); refresh(); }, onReset: () => { ZOOM = null; markRange(); refresh(); }});
 }

@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <CommunityApplications>
-  <Profile>Datencollector by badfrog18: a plugin based data collector for PLCs (Siemens S7, Modbus, OPC UA), KNX, SNMP, solar inverters, wallboxes, smart meters and smart home systems. It writes to InfluxDB, MSSQL, MariaDB or PostgreSQL and comes with a web UI (German), history charts and user management. The same program also runs on Windows and Raspberry Pi. Support: see the forum thread or GitHub issues.</Profile>
+  <Profile>Datencollector by badfrog18: a plugin based data collector for PLCs (Siemens S7, Modbus, OPC UA), KNX, SNMP, solar inverters, wallboxes, smart meters and smart home systems. It writes to InfluxDB, MSSQL, MariaDB or PostgreSQL and comes with a multilingual web UI (8 languages), history charts and user management. The same program also runs on Windows and Raspberry Pi. Support: see the forum thread or GitHub issues.</Profile>
   <Icon>https://raw.githubusercontent.com/badfrog18/datacollector/main/unraid/icon.png</Icon>
   <WebPage>https://github.com/badfrog18/datacollector</WebPage>
   <Forum>https://forums.unraid.net/topic/201595-support-badfrog18-datencollector/</Forum>

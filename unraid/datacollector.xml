@@ -7,7 +7,7 @@
   <MyIP/>
   <Shell>sh</Shell>
   <Privileged>false</Privileged>
-  <Support>https://github.com/badfrog18/datacollector/issues</Support>
+  <Support>https://forums.unraid.net/topic/201595-support-badfrog18-datencollector/</Support>
   <Project>https://github.com/badfrog18/datacollector</Project>
   <ReadMe>https://github.com/badfrog18/datacollector#readme</ReadMe>
   <Overview>Plugin based data collector with a web UI (German). Reads values from PLCs, energy and smart home devices and writes them to InfluxDB 2, Microsoft SQL Server, MariaDB/MySQL or PostgreSQL.[br][br]

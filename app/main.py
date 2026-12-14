@@ -47,7 +47,7 @@ logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
 log = logging.getLogger("datacollector")
 diag.install_log_handler()
 STATIC = os.path.join(os.path.dirname(__file__), "static")
-VERSION = "0.23.0"
+VERSION = "0.24.0"
 
 
 @asynccontextmanager

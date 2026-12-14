@@ -50,6 +50,9 @@ Ein Beispiel für Compose liegt im Repository (`docker-compose.yml`). Das Image 
 | `UPDATE_CHECK` | `1` | `0` schaltet die Versionsabfrage bei GitHub ab |
 | `PUID` / `PGID` | `99` / `100` | Benutzer, unter dem der Container läuft |
 | `BACKUP_DIR` | `<Datenordner>/backups` | Ordner für die [Konfig-Sicherung](backup.md), z. B. `/backups` mit eigenem Volume |
+| `BACKUP_PASSPHRASE` | – | Passphrase für verschlüsselte Sicherungen am [zusätzlichen Sicherungsziel](backup.md#zusatzliches-sicherungsziel-smb-s3-webdav), mind. 12 Zeichen; hat Vorrang vor der Oberfläche |
+| `MONITORING_TOKEN` | – | Token für `/health?details=1` und `/metrics` ([Health-Check](monitoring.md)) |
+| `HEALTHCHECK_STRICT` | `0` | `1` = Docker meldet *unhealthy*, wenn `/health` `fail` ist |
 | `LOG_LEVEL` | `INFO` | `DEBUG` für mehr Details |
 
 ## Windows

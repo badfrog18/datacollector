@@ -28,3 +28,5 @@ Tab **Diagnostics** (admin and editor), refreshes every 5 s:
 * **Databases:** write and input rate (records/min, 5 min average), buffer fill level, dropped records, last write. If the buffer grows, the input rate is higher than the write rate.
 * **Recent errors** per connection and database and **recent warnings** from the log.
 * **System:** version, uptime, runtime, free space in the data folder.
+
+For external monitoring (Uptime Kuma, Prometheus, Docker HEALTHCHECK) there are [`/health` and `/metrics`](monitoring.md).

@@ -14,6 +14,14 @@ What is stored is `raw value × factor + offset`. Example: meter in Wh, wanted k
 
 > Up to version 0.21 the factor was accidentally applied twice to single values when writing (the display was correct). This is fixed in 0.22.0; older data with factor ≠ 1 is scaled wrongly accordingly.
 
+## Unit per variable
+
+Field **Unit** in the variable dialog (with suggestions like W, kWh, °C), in bulk edit (`-` = clear) and as column `einheit` in CSV export/import. Shown in the variable list, history, dashboard, viewer page, diagnostics, reports and limit alarms (e.g. "PAC = 12 W (condition: < 50 W)").
+
+* When adding from *Search variables* the unit is pre-filled where known: Modbus templates, KNX datapoint type (also ETS import), Home Assistant, SML/D0, BACnet.
+* Meters take the unit of the variable (the former separate meter field was migrated automatically on update).
+* The unit is only written to the database if wanted: SQL row format column `einheit`, InfluxDB tag `unit` (option on the target, off by default), see [Databases](databases.md).
+
 ## Buffer when a database is down
 
 If a database fails, the collector buffers for exactly that database and writes everything once it is reachable again.
@@ -26,7 +34,7 @@ If a database fails, the collector buffers for exactly that database and writes 
 
 * **Several connections:** *Select multiple* → tick connections → **Start**, **Stop**, **Delete** or **Edit …** (interval, measurement, tags, write mode, target databases). Only filled-in fields are changed.
 * **Several variables:** tick them on the left → **Enable**, **Disable**, **Delete** or **Edit together …** (factor, offset, measurement, tags, write mode, data type …).
-* **Export / import CSV:** variable list as CSV (`;`, opens in Excel). Existing names are updated, new ones created. Columns: `name`, `enabled`, `scale`, `offset`, `measurement`, `tags`, `schreiben`, `totzone`, `spaetestens_s` and the parameters of the connection type. This also lets you copy variables between connections.
+* **Export / import CSV:** variable list as CSV (`;`, opens in Excel). Existing names are updated, new ones created. Columns: `name`, `enabled`, `scale`, `offset`, `measurement`, `tags`, `schreiben`, `totzone`, `spaetestens_s`, `einheit` and the parameters of the connection type. This also lets you copy variables between connections.
 
 ## Backup
 

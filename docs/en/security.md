@@ -4,6 +4,11 @@
 * The interface never shows **passwords and tokens** of devices and databases. If the address, port or encryption of a connection changes, the password must be entered again – so nobody can redirect a connection to their own machine and have the password sent there.
 * **Export** contains no passwords, tokens or HTTP headers.
 * **Configuration backups**, on the other hand, contain passwords/tokens and password hashes (without sessions) so that a restore is complete. Only admins can download, upload and restore them; files are 0600, the folder 0700. Uploaded files are checked before restoring (SQLite, integrity, tables, no triggers/views, version). See [Configuration backup](backup.md).
+* **API tokens** ([REST API](api.md), [MCP](mcp.md)): stored only as SHA-256, never more rights than their user, scope *read only* or *read and change*, with expiry and revocable. Blocked with a token: managing users/tokens, domain login, own password, and downloading, uploading, restoring backups and backup settings. Read tokens cannot trigger tests, browsing or ETS import. 20 wrong tokens lock the IP for 5 min.
+* **MCP** (`/mcp`): no deleting, no writing to devices, 120 calls per token and minute, responses without credentials.
+* **Request size limited:** login and initial setup at most 64 KB and only with `Content-Length`, all other calls at most 70 MB.
+* **`/health`** returns only the overall state without login; details and `/metrics` only with a token and without addresses, error texts or credentials ([health check](monitoring.md)).
+* **Additional backup destination:** backups AES-256 encrypted by default, passphrase never in the log or the interface ([configuration backup](backup.md)).
 * **Formulas** are evaluated by an own parser, never with `eval` – no code can be executed through a formula.
 * **Connection test/diagnostics:** admin and editor only; ping runs without a shell and only with a validated IP address, passwords in error messages are masked.
 * **CSRF protection** (custom header + origin check), security headers (CSP, `X-Frame-Options`), optional `ALLOWED_HOSTS`.

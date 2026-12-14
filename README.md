@@ -20,16 +20,20 @@ Datencollector is a lightweight, plugin-based data logger with a web UI. Add a c
 
 ## Highlights
 
-- **20+ connection types** – Siemens S7 (S7CommPlus and PUT/GET), Modbus TCP/RTU with device templates (inverters, meters, wallboxes, heat pumps), MQTT, OPC UA, KNX (incl. ETS project import), SNMP, Fronius, KEBA, go-e, evcc, Shelly, Tasmota, Home Assistant, IP-Symcon, HTTP/JSON, smart-meter IR heads (SML/D0), AI-on-the-Edge water meters, SQL queries, calculated variables (formulas) and a simulator.
+- **25+ connection types** – Siemens S7 (S7CommPlus and PUT/GET), Modbus TCP/RTU with device templates (inverters, meters, wallboxes, heat pumps), MQTT, OPC UA, BACnet/IP, EtherNet/IP (Allen-Bradley, Omron), KNX (incl. ETS project import), SNMP, Fronius, KEBA, go-e, evcc, Shelly, Tasmota, Home Assistant, IP-Symcon, HTTP/JSON, smart-meter IR heads (SML/D0), AI-on-the-Edge water meters, SQL queries, calculated variables (formulas) and a simulator.
 - **Several databases at once** – InfluxDB 2.x, Microsoft SQL Server, MariaDB/MySQL, PostgreSQL. Choose per connection where to write; SQL tables and columns are created automatically (one table per measurement if you like).
 - **Never lose data** – per-database write threads with a disk buffer (up to 3 GB) while a database is down, *write on change only* with dead band and heartbeat.
 - **Browse instead of typing addresses** – *Search variables* reads the PLC symbol table, the Modbus template, the MQTT topics, the KNX group addresses …
 - **Built-in history viewer** – charts straight from the database with zoom, tooltips and CSV export, plus **saved views** for read-only users at `/ansicht`.
 - **Utility meters** – electricity (import/export), water, gas and heat: consumption per hour/day/week/month/year as bars, readings table with a configurable reading date, automatic handling of counter overflow, meter replacement, zero readings and outliers.
+- **Dashboard and app** – tiles with live values, gauges and sparklines at `/dashboard`, installable on your phone as a PWA.
+- **Consumption reports** – PDF/CSV per day, week, month or year, downloaded or sent on a schedule via e-mail, Telegram & co.
+- **Unit per variable** (W, kWh, °C …) everywhere in the UI, in alarms, reports, SQL column / InfluxDB tag and Grafana; **retention and downsampling** per database (opt-in, preview and confirmation first).
+- **Interfaces** – read-only REST API `/api/v1` with API tokens and OpenAPI docs (`/api-docs`), an **MCP server** at `/mcp` so AI assistants like Claude can query your data, `/health` and Prometheus `/metrics`.
 - **Users and roles** – Admin / Editor / Viewer, local accounts or Active Directory/LDAP with group mapping, audit log.
 - **Notifications and limit alarms** – e-mail, Pushover, Telegram, ntfy, Gotify, Discord or any Apprise URL when a connection or database fails, or when a value crosses a limit (with hysteresis, delay and time window).
 - **Connection test and diagnostics** – step-by-step test (DNS → ping → port → protocol → test value) that explains what is wrong, plus a diagnostics page with read durations, write rates, buffer and recent errors.
-- **Configuration backup** – daily automatic backup, download, upload and one-click restore; optional separate folder (`BACKUP_DIR`).
+- **Configuration backup** – daily automatic backup, download, upload and one-click restore; optional separate folder (`BACKUP_DIR`) and an additional, AES-encrypted copy on SMB, S3 or WebDAV. Own device templates can be exported and imported as JSON.
 - **Grafana dashboards** – ready to import for InfluxDB, PostgreSQL, MariaDB and MSSQL in [grafana/](grafana/README.md).
 - **8 languages** – Deutsch, English, Français, Italiano, Español, Nederlands, Polski, Čeština; per user, defaults to the browser language. [Contributions welcome](#languages).
 - **Secure by default** – login always required, CSRF protection, HTTPS option, secrets never shown or exported, container runs as non-root.
@@ -97,6 +101,11 @@ Then: **Databases → + New database**, **+ New connection**, *Search variables*
 | `UPDATE_CHECK` | `1` | `0` disables the GitHub version check |
 | `PUID` / `PGID` | `99` / `100` | User the container runs as |
 | `BACKUP_DIR` | `<data folder>/backups` | Folder for the configuration backups, e.g. `/backups` with its own volume |
+| `BACKUP_PASSPHRASE` | – | Passphrase for encrypted backups on the additional backup destination (min. 12 characters, overrides the UI) |
+| `MONITORING_TOKEN` | – | Bearer token for `/health?details=1` and `/metrics` |
+| `HEALTHCHECK_STRICT` | `0` | `1` = Docker reports *unhealthy* when `/health` is `fail` |
+| `FORWARDED_ALLOW_IPS` | – | Reverse-proxy IPs whose `X-Forwarded-*` headers are trusted |
+| `LOG_LEVEL` | `INFO` | `DEBUG` for more detail |
 
 ## Languages
 
@@ -117,11 +126,11 @@ Each file in `app/plugins/` is one connection type and is loaded automatically. 
 
 ## Documentation
 
-The detailed manual – every connection type, Modbus templates, S7/TIA Portal settings, KNX, formulas, SQL table layouts, alarms, diagnostics, backup, Active Directory, Windows service, security notes – is in the **[wiki](https://badfrog18.github.io/datacollector/en/)** (English and German). The German [README.de.md](README.de.md) has the same content in one page.
+The detailed manual – every connection type, Modbus templates, S7/TIA Portal settings, KNX, BACnet, EtherNet/IP, formulas, SQL table layouts, alarms, diagnostics, dashboard, reports, retention, REST API, MCP setup for Claude, health/Prometheus, backup, Active Directory, Windows service, security notes – is in the **[wiki](https://badfrog18.github.io/datacollector/en/)** (English and German). The German [README.de.md](README.de.md) has the same content in one page.
 
 ## Security
 
-Login is always required and roles are checked on every request. Passwords and tokens are never sent to the browser or included in exports; configuration backups do contain them and are admin-only. See [Security](https://badfrog18.github.io/datacollector/en/security/) in the wiki. Please report vulnerabilities via a GitHub issue without details, and we'll get in touch.
+Login is always required and roles are checked on every request. Passwords and tokens are never sent to the browser or included in exports; configuration backups do contain them and are admin-only (not even reachable with API tokens). API tokens are stored only as hashes and never have more rights than their user. See [Security](https://badfrog18.github.io/datacollector/en/security/) in the wiki. Please report vulnerabilities via a GitHub issue without details, and we'll get in touch.
 
 ## License
 

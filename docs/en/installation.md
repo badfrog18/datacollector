@@ -50,6 +50,9 @@ A compose example is in the repository (`docker-compose.yml`). Images are availa
 | `UPDATE_CHECK` | `1` | `0` disables the GitHub version check |
 | `PUID` / `PGID` | `99` / `100` | User the container runs as |
 | `BACKUP_DIR` | `<data folder>/backups` | Folder for the [configuration backup](backup.md), e.g. `/backups` with its own volume |
+| `BACKUP_PASSPHRASE` | – | Passphrase for encrypted backups on the [additional backup destination](backup.md#additional-backup-destination-smb-s3-webdav), min. 12 characters; takes precedence over the interface |
+| `MONITORING_TOKEN` | – | Token for `/health?details=1` and `/metrics` ([health check](monitoring.md)) |
+| `HEALTHCHECK_STRICT` | `0` | `1` = Docker reports *unhealthy* when `/health` is `fail` |
 | `LOG_LEVEL` | `INFO` | `DEBUG` for more detail |
 
 ## Windows

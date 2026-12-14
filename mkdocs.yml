@@ -75,6 +75,8 @@ nav:
       - connections/modbus.md
       - connections/mqtt.md
       - connections/opcua.md
+      - connections/bacnet.md
+      - connections/ethernetip.md
       - connections/knx.md
       - connections/snmp.md
       - connections/energy.md
@@ -89,12 +91,18 @@ nav:
       - writing.md
       - history.md
       - meters.md
+      - dashboard.md
+      - reports.md
+      - retention.md
       - grafana.md
   - Betrieb:
       - users.md
       - notifications.md
       - diagnostics.md
+      - monitoring.md
       - backup.md
+      - api.md
+      - mcp.md
       - updates.md
       - security.md
       - languages.md

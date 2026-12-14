@@ -5,13 +5,14 @@ Gilt für alle Versionen. Die Oberfläche ist **nie ohne Anmeldung** erreichbar;
 | Rolle | darf |
 |---|---|
 | **Admin** | alles: Verbindungen, Variablen, Datenbanken, Benachrichtigung, Sicherung, Benutzer, Domänen-Anmeldung |
-| **Bearbeiter** | Verbindungen, Variablen, Verlauf und Ansichten (keine Datenbanken, Benachrichtigung, Sicherung, Benutzer, SQL-Quellen) |
-| **Betrachter** | nur freigegebene Ansichten unter `/ansicht`, Zeitraum frei wählbar |
+| **Bearbeiter** | Verbindungen, Variablen, Verlauf, Ansichten, Dashboards, Berichte herunterladen (keine Datenbanken, Benachrichtigung, Sicherung, Benutzer, SQL-Quellen) |
+| **Betrachter** | nur freigegebene Ansichten unter `/ansicht` und freigegebene Dashboards, Zeitraum frei wählbar; kein API-Zugriff |
 
 * Reiter **Benutzer**: anlegen, sperren, Passwort zurücksetzen, Rolle ändern. Jeder kann sein Passwort ändern (mind. 8 Zeichen). Passwörter nur als Hash (PBKDF2).
 * Nach 5 Fehlversuchen ist der Benutzername 5 Minuten gesperrt (20 Fehlversuche je IP). Sitzungen laufen nach 12 h ohne Nutzung ab (`SESSION_HOURS`).
 * **Änderungsprotokoll:** Anmeldungen, Fehlversuche und jede Änderung mit Benutzer und Zeit (letzte 5000 Einträge).
 * Der letzte aktive Admin kann nicht gelöscht, gesperrt oder herabgestuft werden.
+* **API-Tokens** für Skripte, n8n und KI-Assistenten legt der Admin unter **Benutzer → API-Tokens** an, siehe [REST-API und Tokens](api.md).
 * Skripte können die API mit HTTP-Basic (`-u benutzer:passwort`) aufrufen; im Browser gilt nur die Anmeldeseite.
 
 ## Anmeldung mit Domänenkonto (Active Directory)

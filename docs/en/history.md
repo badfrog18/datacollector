@@ -11,6 +11,8 @@ Tab **History**: choose a database, tick up to 8 variables on the left, choose a
 * **Gaps:** times without a value (e.g. with *only on change*) are bridged. With *Show gap from 15 min / 1 h / 6 h* the line is broken on longer pauses – so you can see outages.
 * *Each variable its own chart* (default) or all in one.
 * **CSV** exports the data shown; *Auto refresh* reloads every 15 s.
+* **Variable list:** long names are shown in full (wrapped at `_` and `.`, full name as tooltip). Variables with a common prefix (part before the last dot, e.g. DB name) are grouped under a sub-heading. Connections and prefix groups can be expanded and collapsed (*Expand all*/*Collapse all*), and the sidebar can be widened at its lower right corner; the browser remembers both.
+* **Unit:** y-axis, legend and tooltip show the [unit of the variable](writing.md#unit-per-variable).
 * **Display "Consumption per …"** shows meter readings as bars, see [Meters](meters.md).
 
 ## Preset views (for viewers)

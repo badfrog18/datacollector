@@ -11,6 +11,8 @@ Reiter **Verlauf**: Datenbank wählen, links bis zu 8 Variablen anhaken, Zeitrau
 * **Lücken:** Zeiten ohne Wert (z. B. bei *nur bei Änderung*) werden überbrückt. Mit *Lücke ab 15 min / 1 h / 6 h zeigen* wird die Linie bei längeren Pausen unterbrochen – so sieht man Ausfälle.
 * *Jede Variable eigenes Diagramm* (Standard) oder alle in einem.
 * **CSV** exportiert die angezeigten Daten; *Auto-Aktualisierung* lädt alle 15 s neu.
+* **Variablenliste:** lange Namen werden vollständig angezeigt (Umbruch an `_` und `.`, voller Name als Tooltip). Variablen mit gemeinsamem Präfix (Teil vor dem letzten Punkt, z. B. DB-Name) stehen unter einer Zwischenüberschrift. Verbindungen und Präfix-Gruppen lassen sich auf- und zuklappen (*Alle aufklappen*/*Alle zuklappen*), die Seitenleiste an der unteren rechten Ecke breiter ziehen; beides merkt sich der Browser.
+* **Einheit:** Y-Achse, Legende und Tooltip zeigen die [Einheit der Variable](writing.md#einheit-je-variable).
 * **Darstellung „Verbrauch je …“** zeigt Zählerstände als Balken, siehe [Zähler](meters.md).
 
 ## Voreingestellte Ansichten (für Betrachter)

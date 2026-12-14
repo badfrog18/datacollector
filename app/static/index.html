@@ -155,6 +155,21 @@
   <!-- Sicherung -->
   <section id="view-backup" class="view hidden">
     <div class="card narrow">
+      <h2>Automatische Sicherung</h2>
+      <form id="bkForm" class="grid">
+        <label class="inline full"><input type="checkbox" name="enabled"> Täglich automatisch sichern</label>
+        <label>Uhrzeit (Stunde)<input name="hour" type="number" min="0" max="23" step="1"></label>
+        <label>Automatische Sicherungen behalten<input name="keep" type="number" min="1" max="365" step="1">
+          <span class="help">Manuelle Sicherungen bleiben, bis du sie löschst.</span></label>
+        <div class="full row"><button class="primary">Speichern</button><button type="button" id="bkNow">Jetzt sichern</button>
+          <label class="button">Sicherung hochladen<input type="file" id="bkUpload" accept=".db,application/vnd.sqlite3,application/octet-stream" class="hidden"></label></div>
+      </form>
+      <p class="help">Vollständige Kopie der Konfiguration inklusive Passwörtern und Tokens, damit beim Wiederherstellen nichts neu eingegeben werden muss. Sicherungsdateien vertraulich aufbewahren.</p>
+      <p class="help">Ordner: <code id="bkDir" translate="no"></code></p>
+      <pre id="bkResult" class="result"></pre>
+      <div class="tablewrap"><table><thead><tr><th>Erstellt</th><th>Art</th><th>Version</th><th>Größe</th><th></th></tr></thead><tbody id="bkList"></tbody></table></div>
+    </div>
+    <div class="card narrow">
       <h2>Konfiguration sichern</h2>
       <p><a href="/api/export" class="button">Export als JSON herunterladen</a> <span class="muted">(ohne InfluxDB-Token)</span></p>
       <h2>Konfiguration einspielen</h2>

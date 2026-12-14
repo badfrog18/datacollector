@@ -22,6 +22,7 @@ $$(".tab").forEach(b => b.onclick = () => {
   if (b.dataset.view === "notify") loadNotify();
   if (b.dataset.view === "history" && window.loadHistory) loadHistory();
   if (b.dataset.view === "users" && window.loadUsers) loadUsers();
+  if (b.dataset.view === "backup") loadBackups();
   if (b.dataset.view === "diag" && window.loadDiag) loadDiag();
 });
 
@@ -756,6 +757,65 @@ $("#importBtn").onclick = async () => {
     $("#importResult").textContent = "Import erfolgreich.";
     await loadAll();
   } catch (e) { $("#importResult").textContent = "Fehler: " + e.message; }
+};
+
+// ---------- Sicherungen (nur Admin) ----------
+const BK_KIND = {auto: "automatisch", manuell: "manuell", "vor-wiederherstellung": "vor Wiederherstellung", upload: "hochgeladen"};
+const bkMsg = s => { $("#bkResult").textContent = DCI18N.t(s); };
+async function loadBackups() {
+  let b;
+  try { b = await api("/api/backups"); } catch (e) { bkMsg(e.message); return; }
+  const f = $("#bkForm");
+  f.elements.enabled.checked = b.enabled; f.elements.hour.value = b.hour; f.elements.keep.value = b.keep;
+  $("#bkDir").textContent = b.dir;
+  if (b.error) bkMsg("Letzte Sicherung fehlgeschlagen: " + b.error);
+  $("#bkList").innerHTML = b.items.map(x => `<tr data-name="${esc(x.name)}">
+      <td>${esc(new Date(x.created * 1000).toLocaleString(DCI18N.locale()))}</td><td>${esc(BK_KIND[x.kind] || x.kind)}</td>
+      <td translate="no">${esc(x.version)}</td><td translate="no">${Math.max(1, Math.round(x.size / 1024))} kB</td>
+      <td class="row"><a class="button" href="/api/backups/${encodeURIComponent(x.name)}" download>Herunterladen</a>
+        <button class="bkRestore">Wiederherstellen</button><button class="bkDel danger">Löschen</button></td></tr>`).join("")
+    || `<tr><td colspan="5" class="muted">Noch keine Sicherung vorhanden.</td></tr>`;
+  $$(".bkRestore", $("#bkList")).forEach(btn => btn.onclick = async () => {
+    const name = btn.closest("tr").dataset.name;
+    if (!confirm(DCI18N.t("Konfiguration aus dieser Sicherung wiederherstellen? Der aktuelle Stand wird vorher gesichert, alle Verbindungen starten neu und alle Benutzer müssen sich neu anmelden."))) return;
+    bkMsg("Stelle wieder her …");
+    try { await api(`/api/backups/${encodeURIComponent(name)}/restore`, {method: "POST"}); }
+    catch (e) { bkMsg("Fehler: " + e.message); return; }
+    location.reload();
+  });
+  $$(".bkDel", $("#bkList")).forEach(btn => btn.onclick = async () => {
+    if (!confirm(DCI18N.t("Diese Sicherung löschen?"))) return;
+    try { await api(`/api/backups/${encodeURIComponent(btn.closest("tr").dataset.name)}`, {method: "DELETE"}); }
+    catch (e) { bkMsg("Fehler: " + e.message); }
+    loadBackups();
+  });
+}
+$("#bkForm").onsubmit = async e => {
+  e.preventDefault();
+  const f = e.target;
+  try {
+    await api("/api/backups/settings", {method: "PUT", body: {enabled: f.elements.enabled.checked,
+      hour: parseInt(f.elements.hour.value, 10), keep: parseInt(f.elements.keep.value, 10)}});
+    bkMsg("Gespeichert.");
+  } catch (err) { bkMsg("Fehler: " + err.message); }
+  loadBackups();
+};
+$("#bkNow").onclick = async () => {
+  bkMsg("Sichere …");
+  try { await api("/api/backups", {method: "POST"}); bkMsg("Sicherung erstellt."); }
+  catch (e) { bkMsg("Fehler: " + e.message); }
+  loadBackups();
+};
+$("#bkUpload").onchange = async e => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  bkMsg("Lade hoch …");
+  const r = await fetch("/api/backups/upload", {method: "POST", body: file, headers: {"X-DC": "1", "Content-Type": "application/octet-stream"}})
+    .then(x => x.ok ? {ok: true} : x.json().then(j => ({ok: false, error: j.detail || x.statusText})).catch(() => ({ok: false, error: x.statusText})))
+    .catch(err => ({ok: false, error: err.message}));
+  bkMsg(r.ok ? "Sicherung hochgeladen. Zum Einspielen in der Liste „Wiederherstellen“ wählen." : "Fehler: " + r.error);
+  loadBackups();
 };
 
 // ---------- Angemeldeter Benutzer ----------

@@ -25,6 +25,7 @@ from .plugins import REGISTRY, load_plugins
 from .targets import TARGET_TYPES, targets
 from . import notify
 from . import alarms as alarms_mod
+from . import backup
 from . import i18n
 from . import meter as meter_mod
 from . import targets as targets_mod
@@ -51,8 +52,10 @@ async def lifespan(app):
     store.secure_files()
     auth.announce_setup()
     updates.start(VERSION)
+    backup.start(VERSION)
     log.info("Datencollector %s gestartet", VERSION)
     yield
+    backup.stop()
     manager.stop_all()
     targets.stop_all()
 
@@ -74,6 +77,8 @@ def _monitor_states():
             out[f"b{tid}"] = (f"Puffer für „{st['name']}“", pct >= warn,
                               f"zu {pct:.0f} % gefüllt ({st.get('buffer_mb', 0)} von {st.get('buffer_max_mb', 0):.0f} MB). "
                               "Ist der Puffer voll, werden die ältesten Werte verworfen.")
+    err = backup.last_error()
+    out["backup"] = ("Automatische Konfig-Sicherung", bool(err), err)
     return out
 
 
@@ -106,7 +111,7 @@ VIEWER_OK = [("GET", r"/ansicht"), ("GET", r"/api/me"), ("PUT", r"/api/me/lang")
 ADMIN_ONLY = [("*", r"/api/users.*"), ("*", r"/api/auth/.*"), ("GET", r"/api/audit"),
               ("POST", r"/api/targets.*"), ("PUT", r"/api/targets/.*"), ("DELETE", r"/api/targets/.*"),
               ("*", r"/api/notify.*"), ("PUT", r"/api/buffer"), ("GET", r"/api/export"), ("POST", r"/api/import"),
-              ("*", r"/api/web-access"), ("*", r"/api/update.*")]
+              ("*", r"/api/web-access"), ("*", r"/api/update.*"), ("*", r"/api/backups.*")]
 # Aufrufe, die nur lesen, obwohl sie POST sind (nicht ins Änderungsprotokoll)
 READ_POSTS = [r"/api/history", r"/api/history/consumption", r"/api/views/\d+/history", r"/api/connections/\d+/test", r"/api/connections/\d+/browse",
               r"/api/targets/test", r"/api/notify/test", r"/api/auth/ldap/test", r"/api/login", r"/api/logout",
@@ -169,6 +174,9 @@ AUDIT_TEXT = [
     (r"/api/views.*", "Ansicht geändert"), (r"/api/me/password", "eigenes Passwort geändert"), (r"/api/me/lang", "Sprache geändert"),
     (r"/api/web-access", "Web-Zugang geändert"), (r"/api/update/install", "Update installiert"),
     (r"/api/update/settings", "Update-Suche geändert"),
+    (r"/api/backups", "Sicherung erstellt"), (r"/api/backups/[^/]+", "Sicherung gelöscht"),
+    (r"/api/backups/settings", "Sicherungs-Einstellungen geändert"), (r"/api/backups/upload", "Sicherung hochgeladen"),
+    (r"/api/backups/[^/]+/restore", "Konfiguration aus Sicherung wiederhergestellt"),
 ]
 
 
@@ -1541,6 +1549,92 @@ def import_cfg(data: dict, replace: bool = False):
     targets.reload()
     manager.start_all()
     return {"ok": True}
+
+
+# ---------- Sicherungen der Konfiguration (nur Admin) ----------
+class BackupSettings(BaseModel):
+    enabled: bool = True
+    hour: int = PField(3, ge=0, le=23)
+    keep: int = PField(14, ge=1, le=365)
+
+
+def _backup_err(e):
+    if isinstance(e, FileNotFoundError):
+        raise HTTPException(404, "Sicherung nicht gefunden")
+    if isinstance(e, backup.BackupError):
+        raise HTTPException(400, str(e))
+    log.error("Sicherung: %s", e)
+    raise HTTPException(500, "Sicherung fehlgeschlagen – Details im Protokoll")
+
+
+@app.get("/api/backups")
+def backups_list():
+    return {**backup.state(), "items": backup.list_backups()}
+
+
+@app.post("/api/backups")
+def backups_create():
+    try:
+        return backup.create("manuell")
+    except Exception as e:
+        _backup_err(e)
+
+
+@app.put("/api/backups/settings")
+def backups_settings(b: BackupSettings):
+    backup.save_cfg(b.enabled, b.hour, b.keep)
+    return backup.state()
+
+
+@app.post("/api/backups/upload")
+async def backups_upload(request: Request):
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > backup.MAX_UPLOAD:
+            raise HTTPException(413, "Datei zu groß")
+    try:
+        return await run_in_threadpool(backup.save_upload, bytes(data))
+    except Exception as e:
+        _backup_err(e)
+
+
+@app.get("/api/backups/{name}")
+def backups_download(name: str, request: Request):
+    try:
+        p = backup.path_for_download(name)
+    except Exception as e:
+        _backup_err(e)
+    auth.audit(_user(request)["username"], "Sicherung heruntergeladen", name)
+    return FileResponse(p, media_type="application/vnd.sqlite3", filename=name)
+
+
+@app.delete("/api/backups/{name}")
+def backups_delete(name: str):
+    try:
+        backup.delete(name)
+    except Exception as e:
+        _backup_err(e)
+    return {"ok": True}
+
+
+def _before_restore():
+    manager.stop_all()          # schreibt auch die Zählerstände weg
+
+
+def _after_restore():
+    meter_mod.clear_cache()
+    manager._last_written.clear()
+    targets.reload()
+    manager.start_all()
+
+
+@app.post("/api/backups/{name}/restore")
+def backups_restore(name: str):
+    try:
+        return backup.restore(name, before=_before_restore, after=_after_restore)
+    except Exception as e:
+        _backup_err(e)
 
 
 app.mount("/static", StaticFiles(directory=STATIC), name="static")

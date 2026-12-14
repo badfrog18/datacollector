@@ -63,6 +63,13 @@ def _save(vid, st, force=False):
             log.debug("Zählerstand %s nicht gespeichert: %s", vid, e)
 
 
+def clear_cache():
+    """Alle Zustände vergessen, ohne zu speichern (nach Wiederherstellen einer Sicherung)."""
+    with _lock:
+        _states.clear()
+        _saved.clear()
+
+
 def reset(vid):
     """Zustand vergessen (z. B. nach Änderung der Variable oder auf Wunsch)."""
     with _lock:

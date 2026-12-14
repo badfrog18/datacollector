@@ -109,24 +109,25 @@ def env(monkeypatch):
 
 def test_plugin(env):
     p, t, manager, (c1, c2, pv, ein) = env
+    F = 9_000_000   # Formel-IDs fern der Variablen-IDs, sonst Kollision in frischer Test-DB (id 1 = PAC)
     res = p.read([
-        {"id": 1, "formula": f"max(0, PAC{t} - Einspeisung{t})"},
-        {"id": 2, "formula": f"[Fronius{t}/Dup{t}] + [Zaehler{t}/Dup{t}]"},
-        {"id": 3, "formula": f"Dup{t}"},
-        {"id": 4, "formula": "Gibtsnicht"},
-        {"id": 5, "formula": f"PAC{t} / 0"},
-        {"id": 6, "formula": f"Text{t} + 1"},
-        {"id": 7, "formula": "1 +"},
-        {"id": 8, "formula": "[1] * 2"},     # baut auf Ergebnis von id 1 im selben Zyklus auf
+        {"id": F + 1, "formula": f"max(0, PAC{t} - Einspeisung{t})"},
+        {"id": F + 2, "formula": f"[Fronius{t}/Dup{t}] + [Zaehler{t}/Dup{t}]"},
+        {"id": F + 3, "formula": f"Dup{t}"},
+        {"id": F + 4, "formula": "Gibtsnicht"},
+        {"id": F + 5, "formula": f"PAC{t} / 0"},
+        {"id": F + 6, "formula": f"Text{t} + 1"},
+        {"id": F + 7, "formula": "1 +"},
+        {"id": F + 8, "formula": "[1] * 2"},     # baut auf Ergebnis von id 1 im selben Zyklus auf
     ])
-    assert res[1] == 3800
-    assert res[2] == 3
-    assert "mehreren Verbindungen" in str(res[3])
-    assert "Unbekannte Variable" in str(res[4])
-    assert str(res[5]) == "Division durch 0"
-    assert "keine Zahl" in str(res[6])
-    assert str(res[7]).startswith("Formel:")
-    assert isinstance(res[8], ValueError)   # "1" ist kein Variablenname
+    assert res[F + 1] == 3800
+    assert res[F + 2] == 3
+    assert "mehreren Verbindungen" in str(res[F + 3])
+    assert "Unbekannte Variable" in str(res[F + 4])
+    assert str(res[F + 5]) == "Division durch 0"
+    assert "keine Zahl" in str(res[F + 6])
+    assert str(res[F + 7]).startswith("Formel:")
+    assert isinstance(res[F + 8], ValueError)   # "1" ist kein Variablenname
 
 
 def test_plugin_reihenfolge_und_zirkel(env):

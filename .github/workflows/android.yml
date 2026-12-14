@@ -13,15 +13,22 @@ on:
       - ".github/workflows/android.yml"
   workflow_dispatch:
 
+# Der Build (Gradle mit fremden Plugins und Bibliotheken) bekommt nur Leserechte; das Schreibrecht auf
+# Releases hat allein der Job „release“, der nur das fertige APK hochlädt.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    outputs:
+      signed: ${{ steps.sign.outputs.signed }}
+      version: ${{ steps.apk.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Java 17 und Android-SDK (vorinstalliert auf dem Runner)
         run: |
@@ -31,9 +38,13 @@ jobs:
       - name: Signierschlüssel aus Secrets
         id: sign
         env:
-          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_B64: ${{ github.ref == 'refs/heads/main' && secrets.ANDROID_KEYSTORE_BASE64 || '' }}
         run: |
-          if [ -n "$KS_B64" ]; then
+          # Signiert wird nur der Stand von main, nie ein Pull Request oder anderer Branch.
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "Kein Build von main: Release-APK bleibt unsigniert."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          elif [ -n "$KS_B64" ]; then
             echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
             echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
             echo "signed=true" >> "$GITHUB_OUTPUT"
@@ -45,9 +56,9 @@ jobs:
       - name: Unit-Tests, Lint und Bauen
         working-directory: android
         env:
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
+          ANDROID_KEY_ALIAS: ${{ github.ref == 'refs/heads/main' && secrets.ANDROID_KEY_ALIAS || '' }}
+          ANDROID_KEY_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ANDROID_KEY_PASSWORD || '' }}
         run: ./gradlew --no-daemon --stacktrace testDebugUnitTest lintDebug assembleDebug assembleRelease
 
       - name: APKs einsammeln
@@ -70,19 +81,6 @@ jobs:
         with:
           name: Datencollector-Android
           path: dist/
-
-      - name: APK an Release v<Version> hängen
-        if: github.ref == 'refs/heads/main' && steps.sign.outputs.signed == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          V: ${{ steps.apk.outputs.version }}
-        run: |
-          # Das Release legt der Windows-Build an; ggf. kurz warten (max. 30 min).
-          for i in $(seq 1 60); do
-            gh release view "v$V" >/dev/null 2>&1 && break
-            echo "Release v$V gibt es noch nicht, warte …"; sleep 30
-          done
-          gh release upload "v$V" dist/Datencollector-Android.apk dist/Datencollector-Android.apk.sha256 --clobber
 
       # Rauchtest im Emulator (nur bei PR/manuell; AOSP-Image ohne Google-Dienste): Server mit Testdaten starten,
       # App per Deep-Link koppeln, Dashboard und Widget-Einrichtung öffnen, Bildschirmfotos als Artefakt.
@@ -196,3 +194,27 @@ jobs:
         with:
           name: Emulator-Test
           path: shots/
+
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main' && needs.build.outputs.signed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: APK an Release v<Version> hängen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          V: ${{ needs.build.outputs.version }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" -n Datencollector-Android -D dist
+          (cd dist && sha256sum -c Datencollector-Android.apk.sha256)
+          # Das Release legt der Windows-Build an; ggf. kurz warten (max. 30 min).
+          for i in $(seq 1 60); do
+            gh release view "v$V" >/dev/null 2>&1 && break
+            echo "Release v$V gibt es noch nicht, warte …"; sleep 30
+          done
+          gh release upload "v$V" dist/Datencollector-Android.apk dist/Datencollector-Android.apk.sha256 --clobber

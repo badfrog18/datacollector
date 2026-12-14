@@ -37,6 +37,7 @@
     <string name="pair_invalid_token">The token must start with dct_.</string>
     <string name="pair_replace">The app is currently paired with %s. Replace this pairing?</string>
     <string name="pair_http_public">Warning: the address uses http:// and does not look like a local network. The token would travel unencrypted over the internet. Use HTTPS or a VPN.</string>
+    <string name="pair_link_confirm">A link wants to pair the app with %s. Continue only if you opened the link yourself and the address is your Datencollector.</string>
     <string name="pair_continue">Continue</string>
     <string name="pair_testing">Connecting to %s …</string>
     <string name="pair_failed">Pairing failed: %s</string>

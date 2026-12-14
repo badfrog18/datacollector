@@ -78,3 +78,22 @@ tr.rowerr td{background:#ec464714}
 .bar-tab th,.bar-tab td{padding:3px 8px;border-bottom:1px solid var(--line);text-align:right}
 .bar-tab th:first-child,.bar-tab td:first-child{text-align:left}
 .tablewrap{overflow-x:auto;max-height:420px;overflow-y:auto}
+
+/* Verbindungstest und Diagnose */
+.dtest{margin-top:8px}.dtest .row{margin-bottom:6px}
+.dsteps{list-style:none;padding:0;margin:6px 0}
+.dsteps li{display:flex;gap:10px;padding:6px 0;border-bottom:1px solid var(--line)}
+.dsteps .dicon{flex:none;width:22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;border:1px solid var(--line)}
+.ds-ok .dicon{color:var(--ok);border-color:var(--ok)}.ds-fail .dicon{color:#fff;background:var(--err);border-color:var(--err)}
+.ds-warn .dicon{color:var(--warn);border-color:var(--warn)}.ds-skip{color:var(--muted)}
+.ddetail{font-size:12px;word-break:break-word}.dhint{font-size:12px;color:var(--warn);margin-top:2px}
+.ds-fail .dhint{color:var(--fg)}
+.dvals{font-size:12px;margin-top:6px}
+#view-diag .detail{width:100%}
+.dsys{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px 16px}
+.dtab{font-size:13px}.dtab td.num{text-align:right;font-variant-numeric:tabular-nums}
+.dtab tr.dsub td{border-top:none;padding-top:0;font-size:12px}
+.dwarn{color:var(--warn)}.derr{color:var(--err)}
+.pbar{width:120px;height:8px;border-radius:4px;background:var(--bg);border:1px solid var(--line);overflow:hidden}
+.pbar i{display:block;height:100%;background:var(--ok)}.pbar.full i{background:var(--warn)}
+header{flex-wrap:wrap}

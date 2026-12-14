@@ -19,7 +19,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field as PField
 
-from . import auth, secretutil, store, updates
+from . import auth, diag, secretutil, store, updates
 from .collector import browse_connection, manager, test_connection
 from .plugins import REGISTRY, load_plugins
 from .targets import TARGET_TYPES, targets
@@ -31,6 +31,7 @@ from . import targets as targets_mod
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
                     format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("datacollector")
+diag.install_log_handler()
 STATIC = os.path.join(os.path.dirname(__file__), "static")
 VERSION = "0.22.0"
 
@@ -92,7 +93,7 @@ ADMIN_ONLY = [("*", r"/api/users.*"), ("*", r"/api/auth/.*"), ("GET", r"/api/aud
 # Aufrufe, die nur lesen, obwohl sie POST sind (nicht ins Änderungsprotokoll)
 READ_POSTS = [r"/api/history", r"/api/history/consumption", r"/api/views/\d+/history", r"/api/connections/\d+/test", r"/api/connections/\d+/browse",
               r"/api/targets/test", r"/api/notify/test", r"/api/auth/ldap/test", r"/api/login", r"/api/logout",
-              r"/api/connections/\d+/ets-import"]
+              r"/api/connections/\d+/ets-import", r"/api/connections/\d+/diagnose", r"/api/connections/diagnose"]
 
 
 def _match(rules, method, path):
@@ -793,6 +794,40 @@ async def test_conn(cid: int):
         return await run_in_threadpool(test_connection, c, store.list_variables(cid))
     except Exception as e:
         return JSONResponse({"ok": False, "error": f"{type(e).__name__}: {e}"}, status_code=200)
+
+
+class DiagIn(BaseModel):
+    type: str = ""
+    params: dict[str, Any] | None = None
+
+
+@app.post("/api/connections/{cid}/diagnose")
+async def diagnose_conn(cid: int, request: Request, d: DiagIn | None = None):
+    """Verbindungstest in Stufen (DNS, Ping, Port, Protokoll, Testwert). Optional mit ungespeicherten Parametern
+    aus dem Formular; maskierte Passwörter kommen aus der gespeicherten Verbindung."""
+    c = _conn_or_404(cid)
+    if d is not None and d.params is not None:
+        _sql_guard(request, c["type"])
+        c = {**c, "params": _merge_secrets(_clean(d.params), c["params"])}
+    return await run_in_threadpool(diag.run_test, c, store.list_variables(cid), cid in manager.workers)
+
+
+@app.post("/api/connections/diagnose")
+async def diagnose_new(d: DiagIn, request: Request):
+    """Test einer noch nicht gespeicherten Verbindung (nur Netzwerk und Protokoll, ohne Variablen)."""
+    if d.type not in REGISTRY:
+        raise HTTPException(400, f"Unbekannter Verbindungstyp {d.type}")
+    _sql_guard(request, d.type)
+    if any(v == SECRET for v in (d.params or {}).values()):
+        raise HTTPException(400, "Bitte Passwort/Token neu eingeben")
+    return await run_in_threadpool(diag.run_test, {"type": d.type, "params": _clean(d.params or {})}, [])
+
+
+@app.get("/api/diagnostics")
+def diagnostics():
+    """Daten der Diagnose-Seite: Verbindungen, Datenbanken (Schreibrate, Puffer), letzte Meldungen, System."""
+    return {"system": diag.system_info(VERSION), "connections": manager.diagnostics(),
+            "targets": targets.diagnostics(), "log": diag.LOG.items()[-100:]}
 
 
 @app.post("/api/connections/{cid}/browse")

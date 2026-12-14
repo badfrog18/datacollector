@@ -11,6 +11,7 @@ DTYPES = ["auto", "zahl", "bool", "text"]
 
 
 class _HttpBase(ConnectionPlugin):
+    default_port = 80
     supports_browse = True
 
     def __init__(self, params):

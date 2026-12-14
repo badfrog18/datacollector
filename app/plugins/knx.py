@@ -186,6 +186,15 @@ class KnxPlugin(ConnectionPlugin):
             kw["individual_address"] = p["individual_address"].strip()
         return ConnectionConfig(**kw)
 
+    def endpoint(self):
+        mode = self.params.get("mode") or MODES[0]
+        if mode not in MODES[:2] or not str(self.params.get("host") or "").strip():
+            return None  # Routing (Multicast) bzw. Suche: kein einzelnes Ziel
+        ep = super().endpoint()
+        if ep:
+            ep["transport"] = "udp" if mode == MODES[0] else "tcp"
+        return ep
+
     def connect(self):
         cfg = self._config()
         self.error = None

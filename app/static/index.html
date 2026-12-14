@@ -15,6 +15,7 @@
     <button data-view="conns" class="tab active">Verbindungen</button>
     <button data-view="targets" class="tab">Datenbanken</button>
     <button data-view="history" class="tab">Verlauf</button>
+    <button data-view="diag" class="tab">Diagnose</button>
     <button data-view="notify" class="tab">Benachrichtigung</button>
     <button data-view="backup" class="tab">Sicherung</button>
     <button data-view="users" class="tab">Benutzer</button>
@@ -90,6 +91,36 @@
   </section>
 
   <!-- Benachrichtigung -->
+  <section id="view-diag" class="view hidden">
+    <div class="detail">
+      <div class="card">
+        <div class="row space"><h2>System</h2><div class="row"><span class="help"><span>Aktualisiert</span>: <span id="dUpdated" class="notr"></span></span><button id="dReload">Aktualisieren</button></div></div>
+        <div id="dSys" class="dsys"></div>
+      </div>
+      <div class="card">
+        <h2>Verbindungen</h2>
+        <div class="tablewrap"><table class="dtab"><thead><tr><th>Name</th><th>Status</th><th title="letzte / Durchschnitt / Maximum der letzten 60 Lesevorgänge">Lesedauer ms (letzte / Ø / max)</th><th>Intervall</th><th>Zyklen</th><th>Letzter Lesevorgang</th><th>Verbunden seit</th><th>Neuverbindungen</th><th>Variablen mit Fehler</th><th></th></tr></thead><tbody id="dConns"></tbody></table></div>
+      </div>
+      <div class="card hidden" id="dTestCard">
+        <h2><span>Verbindungstest</span>: <span id="dTestTitle" translate="no"></span></h2>
+        <div id="dTestOut"></div>
+      </div>
+      <div class="card">
+        <h2>Datenbanken</h2>
+        <div class="tablewrap"><table class="dtab"><thead><tr><th>Name</th><th>Status</th><th>Geschrieben pro min</th><th title="Datensätze, die pro Minute von den Verbindungen kommen">Eingang pro min</th><th>Im Puffer</th><th>Puffer-Füllstand</th><th>Verworfen</th><th>Letztes Schreiben</th></tr></thead><tbody id="dTargets"></tbody></table></div>
+        <p class="help">Raten als Mittel der letzten 5 Minuten. Ist der Eingang dauerhaft größer als das Geschriebene, wächst der Puffer.</p>
+      </div>
+      <div class="card">
+        <h2>Letzte Fehler</h2>
+        <div class="tablewrap"><table class="dtab"><thead><tr><th>Zeit</th><th>Quelle</th><th></th><th>Meldung</th></tr></thead><tbody id="dErrors"></tbody></table></div>
+      </div>
+      <div class="card">
+        <h2>Letzte Warnungen im Protokoll</h2>
+        <div class="tablewrap"><table class="dtab"><thead><tr><th>Zeit</th><th>Stufe</th><th>Modul</th><th>Meldung</th></tr></thead><tbody id="dLog"></tbody></table></div>
+      </div>
+    </div>
+  </section>
+
   <section id="view-notify" class="view hidden">
     <div class="card narrow">
       <h2>Wann benachrichtigen?</h2>
@@ -193,7 +224,7 @@
         <span class="state badge"></span>
         <button class="startBtn primary">Starten</button>
         <button class="stopBtn">Stoppen</button>
-        <button class="testBtn">Test lesen</button>
+        <button class="testBtn" title="Prüft aus dem Collector heraus: Adresse (DNS), Ping, Port, Protokoll und einen Testwert. Nimmt die Einstellungen aus dem Formular, auch ungespeichert.">Verbindung testen</button>
         <button class="browseBtn">Variablen suchen</button>
         <button class="etsBtn hidden" title="Gruppenadressen aus ETS-Projekt (.knxproj) oder ETS-Export (XML/CSV)">ETS-Import</button>
         <input type="file" class="etsFile hidden" accept=".knxproj,.xml,.csv">
@@ -206,6 +237,7 @@
       <form class="connForm grid"></form>
     </details>
     <pre class="result"></pre>
+    <div class="diagOut"></div>
   </div>
   <div class="card">
     <div class="row space"><h2>Variablen</h2>
@@ -235,5 +267,6 @@
 <script src="/static/app.js"></script>
 <script src="/static/history.js"></script>
 <script src="/static/users.js"></script>
+<script src="/static/diag.js"></script>
 </body>
 </html>

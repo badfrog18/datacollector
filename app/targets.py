@@ -725,6 +725,10 @@ class TargetWorker:
         self.lock = threading.Lock()
         self.status = {"ok": None, "last_error": None, "last_write": None, "written": 0, "dropped": 0}
         self.fail_since = None
+        # Diagnose: (Zeit, Anzahl) der letzten 5 Minuten für Schreib-/Eingangsrate, Fehlerverlauf
+        self._rate_out: collections.deque = collections.deque()
+        self._rate_in: collections.deque = collections.deque()
+        self.errors: collections.deque = collections.deque(maxlen=20)
         bs = buffer_settings()
         self.max_mb = bs["max_mb"]
         try:
@@ -737,6 +741,7 @@ class TargetWorker:
         self.thread.start()
 
     def add(self, records):
+        _rate_add(self._rate_in, len(records))
         with self.lock:
             if self.disk is not None and len(self.disk):
                 spill = records  # Reihenfolge wahren: solange auf der Platte etwas wartet, dorthin
@@ -827,11 +832,13 @@ class TargetWorker:
             log.error("[%s] %s", self.cfg["name"], msg)
             self.status["dropped"] += len(batch)
             self.status.update(ok=False, last_error=msg)
+            self._note(msg)
         except Exception as e:
             msg = f"{type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}"[:400]
             if self.status.get("last_error") != msg:
                 log.warning("[%s] Schreibfehler: %s", self.cfg["name"], msg)
             self.status.update(ok=False, last_error=msg)
+            self._note(msg)
             self.fail_since = self.fail_since or time.time()
             return False
         if from_disk:
@@ -844,7 +851,20 @@ class TargetWorker:
             self.fail_since = None
             self.status["written"] += len(batch)
             self.status.update(ok=True, last_error=None, last_write=time.time())
+            _rate_add(self._rate_out, len(batch))
         return True
+
+    def _note(self, msg):
+        now = time.time()
+        if self.errors and self.errors[-1]["msg"] == msg:
+            self.errors[-1].update(last=now, count=self.errors[-1]["count"] + 1)
+        else:
+            self.errors.append({"ts": now, "last": now, "count": 1, "msg": msg, "level": "error"})
+
+    def diag(self) -> dict:
+        """Schreib- und Eingangsrate (Datensätze/min, Mittel über die letzten 5 min) und Fehlerverlauf."""
+        return {"rate_out_min": _rate_per_min(self._rate_out), "rate_in_min": _rate_per_min(self._rate_in),
+                "errors": [dict(e) for e in list(self.errors)]}
 
     def snapshot(self):
         with self.lock:
@@ -854,6 +874,32 @@ class TargetWorker:
         return {**self.status, "buffered": mem + disk, "buffer_disk": disk,
                 "buffer_mb": round(used / 1048576, 1), "buffer_max_mb": self.max_mb,
                 "buffer_pct": round(100 * used / (self.max_mb * 1048576), 1)}
+
+
+RATE_WINDOW_S = 300
+_RATE_LOCK = threading.Lock()
+
+
+def _rate_add(dq: collections.deque, n: int):
+    now = time.time()
+    with _RATE_LOCK:
+        # pro Sekunde zusammenfassen, damit die Liste klein bleibt
+        if dq and int(dq[-1][0]) == int(now):
+            dq[-1] = (dq[-1][0], dq[-1][1] + n)
+        else:
+            dq.append((now, n))
+        while dq and dq[0][0] < now - RATE_WINDOW_S:
+            dq.popleft()
+
+
+def _rate_per_min(dq: collections.deque) -> float:
+    now = time.time()
+    with _RATE_LOCK:
+        items = [x for x in dq if x[0] >= now - RATE_WINDOW_S]
+    if not items:
+        return 0.0
+    span = max(60.0, min(RATE_WINDOW_S, now - items[0][0]))  # junge Ziele nicht hochrechnen
+    return round(sum(n for _, n in items) * 60 / span, 1)
 
 
 class TargetManager:
@@ -897,6 +943,14 @@ class TargetManager:
                             **(w.snapshot() if w else {"ok": None, "written": 0, "buffered": 0, "dropped": 0,
                                                        "buffer_pct": 0, "buffer_mb": 0,
                                                        "last_error": None})}
+        return out
+
+    def diagnostics(self) -> list[dict]:
+        st = self.status()
+        out = []
+        for tid, s in st.items():
+            w = self.workers.get(tid)
+            out.append({"id": tid, **s, **(w.diag() if w else {"rate_out_min": 0.0, "rate_in_min": 0.0, "errors": []})})
         return out
 
 

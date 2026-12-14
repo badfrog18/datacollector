@@ -61,6 +61,11 @@ class ModbusRtuPlugin(_ModbusBase):
                                   parity=PARITY.get(p.get("parity") or "keine (N)", "N"),
                                   stopbits=int(p.get("stopbits") or 1), timeout=timeout, retries=1, reconnect_delay=0)
 
+    def endpoint(self):
+        if (self.params.get("mode") or SERIAL) == SERIAL:
+            return {"serial": str(self.params.get("serial_port") or "").strip()}
+        return super().endpoint()
+
     def connect(self):
         key = self._key()
         with _BUS_LOCK:

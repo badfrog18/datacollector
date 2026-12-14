@@ -71,13 +71,17 @@ class PairActivity : ComponentActivity() {
     private fun handleLink(i: Intent?) {
         val data = i?.data ?: return
         val p = Pairing.parse(data.toString())
-        if (p == null) showStatus(getString(R.string.pair_invalid_qr), true) else confirmAndTest(p)
+        if (p == null) showStatus(getString(R.string.pair_invalid_qr), true) else confirmAndTest(p, fromLink = true)
     }
 
-    /** Bei bestehender Kopplung oder unverschlüsselter Adresse außerhalb des LANs erst nachfragen. */
-    private fun confirmAndTest(p: Pairing) {
+    /**
+     * Bei bestehender Kopplung oder unverschlüsselter Adresse außerhalb des LANs erst nachfragen. Ein Link
+     * (datacollector://pair…) kann von jeder Webseite oder App kommen, daher dort immer mit Adresse bestätigen lassen.
+     */
+    private fun confirmAndTest(p: Pairing, fromLink: Boolean = false) {
         url.setText(p.url)
         val warnings = mutableListOf<String>()
+        if (fromLink) warnings += getString(R.string.pair_link_confirm, p.url)
         if (store.paired && store.baseUrl != null) warnings += getString(R.string.pair_replace, store.baseUrl)
         if (p.url.startsWith("http://") && !Pairing.isLocal(p.url)) warnings += getString(R.string.pair_http_public)
         if (warnings.isEmpty()) {

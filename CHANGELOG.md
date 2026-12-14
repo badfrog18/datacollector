@@ -66,6 +66,14 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 - Grafana-Dashboard InfluxDB: Die Auswahl „Verbindung“ brach mit `panic: runtime error: index out of range [0] with length 0` ab, sobald im Bucket ein Measurement ohne Tag `connection` lag (z. B. Daten anderer Programme). Ursache ist ein Fehler in InfluxDB 2.7 bei `schema.tagValues` mit `contains()` über mehrere Measurements, nicht die Grafana-Version. Die Abfrage prüft jetzt zuerst `exists r.connection`. Dashboards unter `grafana/` neu importieren.
 - Grafana-Dashboard InfluxDB: „Verbrauch je Tag“ lief unter Grafana 10.4 auf einen Flux-Fehler (`undefined identifier`), weil 10.4 einen einzelnen Zähler bei `:json` ohne Anführungszeichen einsetzt. Getestet mit Grafana 10.4, 11.6 und 13.0.
 
+### Sicherheit
+- Sicherheitsprüfung vor v0.24.0 (AuthN/AuthZ aller Endpunkte, Injection, SSRF, Geheimnisse, Uploads, Limits, Abhängigkeiten, Docker, EXE). Kein kritischer Befund; behoben:
+- **API-Tokens kommen nicht mehr an Sicherungen** (hoch): Mit dem Token eines Admins ließ sich eine Konfig-Sicherung herunterladen – auch mit Umfang „nur lesen“. Die Sicherung enthält alle Passwörter der Verbindungen und Datenbanken sowie die Passwort-Hashes. Mit Schreib-Token waren zudem Hochladen und Wiederherstellen möglich (ersetzt die Benutzer). Mit Token jetzt gesperrt: Sicherung herunterladen, hochladen, wiederherstellen, löschen, Sicherungs-Einstellungen und zusätzliches Sicherungsziel ändern/testen/abgleichen. Erlaubt bleiben Liste, Stand des zusätzlichen Ziels und „Jetzt sichern“. Sitzung (Oberfläche) und Basic-Auth sind unverändert. API-Tokens gibt es erst seit dieser Version, daher nicht BREAKING.
+- **Lese-Tokens lösen keine Tests mehr aus** (mittel): Verbindungstest/Diagnose (auch mit frei wählbarer Adresse), Durchsuchen, Datenbank-Test (legt Testpunkt bzw. Tabelle an), Test-Benachrichtigung und ETS-Import brauchen jetzt ein Schreib-Token – wie schon die MCP-Werkzeuge. Mit Lese-Token gehen an POSTs nur noch Verlauf, Verbrauch, Ansichten, Dashboard-Verlaufslinien, Bericht erzeugen, Verdichtungs-Vorschau und `/mcp`.
+- **Größe von Anfragen begrenzt** (mittel): Anmeldung und Ersteinrichtung (ohne Anmeldung erreichbar) nehmen höchstens 64 KB an und verlangen `Content-Length` (sonst 411/413); alle übrigen Aufrufe höchstens 70 MB. Vorher konnte eine riesige Anfrage an `/api/login` den Arbeitsspeicher füllen.
+- MCP `get_connection` zeigt bei „Zusätzliche Header“ (HTTP/REST) nur noch die Namen, die Werte als `********` (dort stehen oft API-Schlüssel) (niedrig).
+- InfluxDB-Verlauf: `${` in Variablen-, Verbindungs- und Measurement-Namen wird in der Flux-Abfrage entschärft; vorher wertete Flux `${…}` als Ausdruck aus und solche Variablen blieben im Verlauf leer (niedrig).
+
 ## [0.23.0] – 2026-12-14
 
 Keine inkompatiblen Änderungen (kein BREAKING). Update wie gewohnt; die Konfiguration wird beim Start automatisch übernommen.

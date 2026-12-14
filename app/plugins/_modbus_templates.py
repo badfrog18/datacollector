@@ -171,6 +171,241 @@ MENNEKES = [(n, l, HR, a, t, 1, None, None, 50) for n, l, a, t in [
     ("energie_gesamt", "Energie gesamt [kWh]", 0x1000, "FLOAT32"),
 ]]
 
+# --- Wechselrichter (Register aus Herstellerdoku; geprüft gegen quelloffene Umsetzungen, s. GERAETE.md) ---
+# Huawei SUN2000 (Modbus Interface Definitions). Über SDongle/Smart Dongle meist Unit-ID 1, Port 502.
+# Netz-/Akku-Werte nur mit Smart Meter (DTSU666-H) bzw. LUNA2000 vorhanden.
+HUAWEI = [(n, l, HR, a, t, f, None, None, 1) for n, l, a, t, f in [
+    ("pv_leistung", "PV-Eingangsleistung [W]", 32064, "INT32", 1),
+    ("pv1_spannung", "PV1 Spannung [V]", 32016, "INT16", 0.1), ("pv1_strom", "PV1 Strom [A]", 32017, "INT16", 0.01),
+    ("pv2_spannung", "PV2 Spannung [V]", 32018, "INT16", 0.1), ("pv2_strom", "PV2 Strom [A]", 32019, "INT16", 0.01),
+    ("spannung_l1", "Spannung L1-N [V]", 32069, "UINT16", 0.1), ("spannung_l2", "Spannung L2-N [V]", 32070, "UINT16", 0.1),
+    ("spannung_l3", "Spannung L3-N [V]", 32071, "UINT16", 0.1),
+    ("strom_l1", "AC-Strom L1 [A]", 32072, "INT32", 0.001), ("strom_l2", "AC-Strom L2 [A]", 32074, "INT32", 0.001),
+    ("strom_l3", "AC-Strom L3 [A]", 32076, "INT32", 0.001),
+    ("ac_leistung", "AC-Leistung [W]", 32080, "INT32", 1), ("blindleistung", "Blindleistung [var]", 32082, "INT32", 1),
+    ("leistungsfaktor", "Leistungsfaktor", 32084, "INT16", 0.001), ("frequenz", "Netzfrequenz [Hz]", 32085, "UINT16", 0.01),
+    ("wirkungsgrad", "Wirkungsgrad [%]", 32086, "UINT16", 0.01), ("temperatur", "Innentemperatur [°C]", 32087, "INT16", 0.1),
+    ("status", "Gerätestatus (0x0200 = 512 am Netz)", 32089, "UINT16", 1),
+    ("ertrag_gesamt", "Gesamtertrag [kWh]", 32106, "UINT32", 0.01), ("ertrag_tag", "Tagesertrag [kWh]", 32114, "UINT32", 0.01),
+    ("netz_leistung", "Netzleistung Smart Meter [W] (positiv = Einspeisung)", 37113, "INT32", 1),
+    ("netz_einspeisung", "Einspeisung gesamt [kWh]", 37119, "INT32", 0.01),
+    ("netz_bezug", "Bezug gesamt [kWh]", 37121, "INT32", 0.01),
+    ("akku_soc", "Akku Ladestand [%]", 37760, "UINT16", 0.1),
+    ("akku_leistung", "Akku-Leistung [W] (positiv = Laden)", 37765, "INT32", 1),
+]]
+
+# Kostal Plenticore / PLENTICORE plus / G3 (Kostal Modbus-TCP-Doku). Unit-ID 71, Port 1502.
+# Werkseinstellung der Wortreihenfolge ist CDAB („little endian“), umstellbar im Wechselrichter.
+KOSTAL = [(n, l, HR, a, "FLOAT32", 1, None, None, 71, {"byte_order": _CD}) for n, l, a in [
+    ("dc_leistung", "DC-Leistung gesamt [W]", 100),
+    ("hausverbrauch_akku", "Hausverbrauch aus Akku [W]", 106), ("hausverbrauch_netz", "Hausverbrauch aus Netz [W]", 108),
+    ("hausverbrauch_pv", "Hausverbrauch aus PV [W]", 116), ("hausverbrauch_gesamt", "Hausverbrauch gesamt [Wh]", 118),
+    ("frequenz", "Netzfrequenz [Hz]", 152),
+    ("strom_l1", "AC-Strom L1 [A]", 154), ("leistung_l1", "AC-Leistung L1 [W]", 156), ("spannung_l1", "Spannung L1-N [V]", 158),
+    ("strom_l2", "AC-Strom L2 [A]", 160), ("leistung_l2", "AC-Leistung L2 [W]", 162), ("spannung_l2", "Spannung L2-N [V]", 164),
+    ("strom_l3", "AC-Strom L3 [A]", 166), ("leistung_l3", "AC-Leistung L3 [W]", 168), ("spannung_l3", "Spannung L3-N [V]", 170),
+    ("ac_leistung", "AC-Leistung [W]", 172),
+    ("akku_strom", "Akku-Strom [A] (positiv = Entladen)", 200), ("akku_soc", "Akku Ladestand [%]", 210),
+    ("akku_temperatur", "Akku-Temperatur [°C]", 214), ("akku_spannung", "Akku-Spannung [V]", 216),
+    ("netz_leistung", "Netzleistung Zähler [W] (positiv = Bezug)", 252),
+    ("dc1_strom", "PV1 Strom [A]", 258), ("dc1_leistung", "PV1 Leistung [W]", 260), ("dc1_spannung", "PV1 Spannung [V]", 266),
+    ("dc2_strom", "PV2 Strom [A]", 268), ("dc2_leistung", "PV2 Leistung [W]", 270), ("dc2_spannung", "PV2 Spannung [V]", 276),
+    ("ertrag_gesamt", "Gesamtertrag [Wh]", 320), ("ertrag_tag", "Tagesertrag [Wh]", 322),
+]]
+
+# Victron GX (Cerbo GX, Venus OS), Dienst com.victronenergy.system, Unit-ID 100.
+# Quelle: Victron „CCGX-Modbus-TCP-register-list“ (attributes.csv im Repo victronenergy/dbus_modbustcp).
+VICTRON = [(n, l, IR, a, t, f, None, None, 100) for n, l, a, t, f in [
+    ("pv_ac_ausgang_l1", "PV am AC-Ausgang L1 [W]", 808, "UINT16", 1),
+    ("pv_ac_ausgang_l2", "PV am AC-Ausgang L2 [W]", 809, "UINT16", 1),
+    ("pv_ac_ausgang_l3", "PV am AC-Ausgang L3 [W]", 810, "UINT16", 1),
+    ("pv_ac_eingang_l1", "PV am AC-Eingang L1 [W]", 811, "UINT16", 1),
+    ("pv_ac_eingang_l2", "PV am AC-Eingang L2 [W]", 812, "UINT16", 1),
+    ("pv_ac_eingang_l3", "PV am AC-Eingang L3 [W]", 813, "UINT16", 1),
+    ("verbrauch_l1", "Verbrauch L1 [W]", 817, "UINT16", 1), ("verbrauch_l2", "Verbrauch L2 [W]", 818, "UINT16", 1),
+    ("verbrauch_l3", "Verbrauch L3 [W]", 819, "UINT16", 1),
+    ("netz_l1", "Netzleistung L1 [W] (positiv = Bezug)", 820, "INT16", 1),
+    ("netz_l2", "Netzleistung L2 [W] (positiv = Bezug)", 821, "INT16", 1),
+    ("netz_l3", "Netzleistung L3 [W] (positiv = Bezug)", 822, "INT16", 1),
+    ("akku_spannung", "Akku-Spannung [V]", 840, "UINT16", 0.1),
+    ("akku_strom", "Akku-Strom [A] (positiv = Laden)", 841, "INT16", 0.1),
+    ("akku_leistung", "Akku-Leistung [W] (positiv = Laden)", 842, "INT16", 1),
+    ("akku_soc", "Akku Ladestand [%]", 843, "UINT16", 1),
+    ("akku_zustand", "Akku-Zustand (0 Ruhe, 1 Laden, 2 Entladen)", 844, "UINT16", 1),
+    ("pv_dc_leistung", "PV-Leistung DC (Laderegler) [W]", 850, "UINT16", 1),
+]]
+
+# Sungrow SH-Hybrid (RT/RS) – „Communication Protocol of Residential Hybrid Inverter“, Unit-ID 1.
+# Doku zählt ab 1 (z. B. 5017), hier Protokoll-Adressen. 32-Bit-Werte: niederwertiges Wort zuerst.
+SUNGROW = [(n, l, IR, a, t, f, None, None, 1, {"byte_order": _CD}) for n, l, a, t, f in [
+    ("temperatur", "Innentemperatur [°C]", 5007, "INT16", 0.1),
+    ("pv1_spannung", "PV1 Spannung [V]", 5010, "UINT16", 0.1), ("pv1_strom", "PV1 Strom [A]", 5011, "UINT16", 0.1),
+    ("pv2_spannung", "PV2 Spannung [V]", 5012, "UINT16", 0.1), ("pv2_strom", "PV2 Strom [A]", 5013, "UINT16", 0.1),
+    ("dc_leistung", "DC-Leistung gesamt [W]", 5016, "UINT32", 1),
+    ("spannung_l1", "Spannung L1-N [V]", 5018, "UINT16", 0.1), ("spannung_l2", "Spannung L2-N [V]", 5019, "UINT16", 0.1),
+    ("spannung_l3", "Spannung L3-N [V]", 5020, "UINT16", 0.1),
+    ("leistungsfaktor", "Leistungsfaktor", 5034, "INT16", 0.001), ("frequenz", "Netzfrequenz [Hz]", 5241, "UINT16", 0.01),
+    ("pv_ertrag_tag", "PV-Ertrag heute [kWh]", 13001, "UINT16", 0.1),
+    ("pv_ertrag_gesamt", "PV-Ertrag gesamt [kWh]", 13002, "UINT32", 0.1),
+    ("hausverbrauch", "Hausverbrauch [W]", 13007, "INT32", 1),
+    ("einspeiseleistung", "Netzleistung [W] (positiv = Einspeisung)", 13009, "INT32", 1),
+    ("akku_spannung", "Akku-Spannung [V]", 13019, "UINT16", 0.1),
+    ("akku_soc", "Akku Ladestand [%]", 13022, "UINT16", 0.1),
+    ("akku_temperatur", "Akku-Temperatur [°C]", 13024, "INT16", 0.1),
+    ("ac_leistung", "AC-Leistung [W]", 13033, "INT32", 1),
+    ("bezug_gesamt", "Bezug gesamt [kWh]", 13036, "UINT32", 0.1),
+    ("akku_laden_gesamt", "Akku geladen gesamt [kWh]", 13040, "UINT32", 0.1),
+    ("akku_entladen_gesamt", "Akku entladen gesamt [kWh]", 13026, "UINT32", 0.1),
+    ("einspeisung_gesamt", "Einspeisung gesamt [kWh]", 13045, "UINT32", 0.1),
+]]
+
+# SolaX X1/X3 Hybrid G3/G4 (SolaX „Hybrid X1/X3 Modbus TCP/RTU“). Unit-ID 1, Input-Register,
+# 32-Bit-Werte mit niederwertigem Wort zuerst. Spannung L1–L3 nur bei X3. Andere Generationen (G5/G6, X1-Mini) weichen ab.
+SOLAX = [(n, l, IR, a, t, f, None, None, 1, {"byte_order": _CD}) for n, l, a, t, f in [
+    ("pv1_spannung", "PV1 Spannung [V]", 0x03, "UINT16", 0.1), ("pv2_spannung", "PV2 Spannung [V]", 0x04, "UINT16", 0.1),
+    ("pv1_strom", "PV1 Strom [A]", 0x05, "UINT16", 0.1), ("pv2_strom", "PV2 Strom [A]", 0x06, "UINT16", 0.1),
+    ("pv1_leistung", "PV1 Leistung [W]", 0x0A, "UINT16", 1), ("pv2_leistung", "PV2 Leistung [W]", 0x0B, "UINT16", 1),
+    ("akku_spannung", "Akku-Spannung [V]", 0x14, "INT16", 0.1),
+    ("akku_strom", "Akku-Strom [A] (positiv = Laden)", 0x15, "INT16", 0.1),
+    ("akku_leistung", "Akku-Leistung [W] (positiv = Laden)", 0x16, "INT16", 1),
+    ("akku_soc", "Akku Ladestand [%]", 0x1C, "UINT16", 1),
+    ("einspeiseleistung", "Netzleistung [W] (positiv = Einspeisung)", 0x46, "INT32", 1),
+    ("einspeisung_gesamt", "Einspeisung gesamt [kWh]", 0x48, "UINT32", 0.01),
+    ("bezug_gesamt", "Bezug gesamt [kWh]", 0x4A, "UINT32", 0.01),
+    ("pv_ertrag_gesamt", "PV-Ertrag gesamt [kWh]", 0x94, "UINT32", 0.1),
+    ("spannung_l1", "Spannung L1-N [V]", 0xCA, "UINT16", 0.1),
+    ("spannung_l2", "Spannung L2-N [V]", 0xCB, "UINT16", 0.1),
+    ("spannung_l3", "Spannung L3-N [V]", 0xCC, "UINT16", 0.1),
+]]
+
+# GoodWe ET/EH/BT/BH Hybrid (ARM-Protokoll, Holding-Register). Unit-ID 247, Port 502
+# (nur mit LAN-Modul bzw. Firmware mit Modbus TCP; ältere WLAN-Sticks sprechen nur UDP 8899).
+GOODWE = [(n, l, HR, a, t, f, None, None, 247) for n, l, a, t, f in [
+    ("pv1_spannung", "PV1 Spannung [V]", 35103, "UINT16", 0.1), ("pv1_strom", "PV1 Strom [A]", 35104, "UINT16", 0.1),
+    ("pv1_leistung", "PV1 Leistung [W]", 35105, "UINT32", 1),
+    ("pv2_spannung", "PV2 Spannung [V]", 35107, "UINT16", 0.1), ("pv2_strom", "PV2 Strom [A]", 35108, "UINT16", 0.1),
+    ("pv2_leistung", "PV2 Leistung [W]", 35109, "UINT32", 1),
+    ("spannung_l1", "Spannung L1-N [V]", 35121, "UINT16", 0.1), ("strom_l1", "AC-Strom L1 [A]", 35122, "UINT16", 0.1),
+    ("frequenz", "Netzfrequenz [Hz]", 35123, "UINT16", 0.01),
+    ("spannung_l2", "Spannung L2-N [V]", 35126, "UINT16", 0.1), ("strom_l2", "AC-Strom L2 [A]", 35127, "UINT16", 0.1),
+    ("spannung_l3", "Spannung L3-N [V]", 35131, "UINT16", 0.1), ("strom_l3", "AC-Strom L3 [A]", 35132, "UINT16", 0.1),
+    ("ac_leistung", "AC-Leistung [W]", 35138, "INT16", 1),
+    ("temperatur", "Kühlkörpertemperatur [°C]", 35176, "INT16", 0.1),
+    ("akku_spannung", "Akku-Spannung [V]", 35180, "UINT16", 0.1),
+    ("akku_leistung", "Akku-Leistung [W] (positiv = Entladen)", 35182, "INT32", 1),
+    ("pv_ertrag_gesamt", "PV-Ertrag gesamt [kWh]", 35191, "UINT32", 0.1),
+    ("pv_ertrag_tag", "PV-Ertrag heute [kWh]", 35193, "UINT32", 0.1),
+    ("zaehler_leistung", "Netzleistung Zähler [W] (positiv = Einspeisung)", 36025, "INT32", 1),
+    ("akku_soc", "Akku Ladestand [%]", 37007, "UINT16", 1),
+]]
+
+# Growatt MIN/MIC/MOD/SPH u. a. (Growatt „Modbus RTU Protocol“ V1.20/V1.24, Input-Register 0–124), Unit-ID 1.
+# Meist RS485 (9600 Baud) über Modbus RTU. Einige neue TL-X(H)-Geräte liefern dieselben Werte ab Register 3000.
+GROWATT = [(n, l, IR, a, t, f, None, None, 1) for n, l, a, t, f in [
+    ("status", "Status (0 Warten, 1 Normal, 3 Fehler)", 0, "UINT16", 1),
+    ("pv_leistung", "PV-Eingangsleistung [W]", 1, "UINT32", 0.1),
+    ("pv1_spannung", "PV1 Spannung [V]", 3, "UINT16", 0.1), ("pv1_strom", "PV1 Strom [A]", 4, "UINT16", 0.1),
+    ("pv1_leistung", "PV1 Leistung [W]", 5, "UINT32", 0.1),
+    ("pv2_spannung", "PV2 Spannung [V]", 7, "UINT16", 0.1), ("pv2_strom", "PV2 Strom [A]", 8, "UINT16", 0.1),
+    ("pv2_leistung", "PV2 Leistung [W]", 9, "UINT32", 0.1),
+    ("ac_leistung", "AC-Leistung [W]", 35, "UINT32", 0.1), ("frequenz", "Netzfrequenz [Hz]", 37, "UINT16", 0.01),
+    ("spannung_l1", "Spannung L1-N [V]", 38, "UINT16", 0.1), ("strom_l1", "AC-Strom L1 [A]", 39, "UINT16", 0.1),
+    ("spannung_l2", "Spannung L2-N [V]", 42, "UINT16", 0.1), ("spannung_l3", "Spannung L3-N [V]", 46, "UINT16", 0.1),
+    ("ertrag_tag", "Tagesertrag [kWh]", 53, "UINT32", 0.1), ("ertrag_gesamt", "Gesamtertrag [kWh]", 55, "UINT32", 0.1),
+    ("pv_ertrag_gesamt", "PV-Ertrag gesamt [kWh]", 91, "UINT32", 0.1),
+    ("temperatur", "Innentemperatur [°C]", 93, "INT16", 0.1),
+]]
+
+# --- Wärmepumpen (Register aus Herstellerdoku; geprüft gegen quelloffene Umsetzungen, s. GERAETE.md) ---
+# Lambda EU-L (Lambda „Modbus Beschreibung und Protokoll“), Unit-ID 1, Port 502, Holding-Register.
+# Adresse = Index·1000 + Subindex·100 + Nummer; hier jeweils das erste Modul (Wärmepumpe 1, Boiler 1, Heizkreis 1).
+# Energiezähler INT32: Wortreihenfolge je nach Firmware, bei unplausiblen Werten „CDAB“ einstellen.
+LAMBDA = [(n, l, HR, a, t, f, None, None, 1) for n, l, a, t, f in [
+    ("aussentemperatur", "Außentemperatur [°C]", 2, "INT16", 0.1),
+    ("aussentemperatur_mittel", "Außentemperatur Mittel 1 h [°C]", 3, "INT16", 0.1),
+    ("em_leistung", "E-Manager: Überschuss bzw. Leistung [W]", 102, "INT16", 1),
+    ("em_aufnahme", "E-Manager: Leistungsaufnahme aller Wärmepumpen [W]", 103, "INT16", 1),
+    ("wp_fehlerzustand", "Fehlerzustand (0 keiner, 1 Meldung, 2 Warnung, 3 Alarm, 4 Störung)", 1000, "UINT16", 1),
+    ("wp_fehlernummer", "Fehlernummer", 1001, "INT16", 1),
+    ("wp_zustand", "Zustand (Code lt. Herstellerdoku)", 1002, "UINT16", 1),
+    ("wp_betriebszustand", "Betriebszustand (Code lt. Herstellerdoku)", 1003, "UINT16", 1),
+    ("vorlauf", "Vorlauftemperatur [°C]", 1004, "INT16", 0.01), ("ruecklauf", "Rücklauftemperatur [°C]", 1005, "INT16", 0.01),
+    ("quelle_ein", "Quelle Eintritt [°C]", 1007, "INT16", 0.01), ("quelle_aus", "Quelle Austritt [°C]", 1008, "INT16", 0.01),
+    ("verdichter", "Verdichterleistung [%]", 1010, "UINT16", 0.01),
+    ("heizleistung", "Heizleistung [kW]", 1011, "INT16", 0.1),
+    ("leistungsaufnahme", "Elektrische Leistung [W]", 1012, "INT16", 1),
+    ("cop", "COP", 1013, "INT16", 0.01),
+    ("energie_elektrisch", "Elektrische Energie gesamt [kWh]", 1020, "INT32", 0.001),
+    ("energie_thermisch", "Wärmemenge gesamt [kWh]", 1022, "INT32", 0.001),
+    ("ww_oben", "Warmwasser oben [°C]", 2002, "INT16", 0.1), ("ww_unten", "Warmwasser unten [°C]", 2003, "INT16", 0.1),
+    ("puffer_oben", "Puffer oben [°C]", 3002, "INT16", 0.1), ("puffer_unten", "Puffer unten [°C]", 3003, "INT16", 0.1),
+    ("hk1_vorlauf", "Heizkreis 1 Vorlauf [°C]", 5002, "INT16", 0.1),
+    ("hk1_ruecklauf", "Heizkreis 1 Rücklauf [°C]", 5003, "INT16", 0.1),
+    ("hk1_raum", "Heizkreis 1 Raumtemperatur [°C]", 5004, "INT16", 0.1),
+]]
+
+# iDM Navigator 2.0 (iDM „Modbus TCP Navigator 2.0“), Unit-ID 1, Port 502, Input-Register.
+# FLOAT32 mit niederwertigem Wort zuerst. Modbus TCP muss im Navigator freigeschaltet sein.
+IDM = [(n, l, IR, a, "FLOAT32", 1, None, None, 1, {"byte_order": _CD}) for n, l, a in [
+    ("aussentemperatur", "Außentemperatur [°C]", 1000),
+    ("aussentemperatur_mittel", "Außentemperatur gemittelt [°C]", 1002),
+    ("waermespeicher", "Wärmespeicher [°C]", 1008),
+    ("ww_oben", "Warmwasser oben [°C]", 1012), ("ww_unten", "Warmwasser unten [°C]", 1014),
+    ("ww_zapf", "Warmwasser-Zapftemperatur [°C]", 1030),
+    ("vorlauf", "Vorlauftemperatur [°C]", 1050), ("ruecklauf", "Rücklauftemperatur [°C]", 1052),
+    ("heissgas", "Heißgastemperatur [°C]", 1054),
+    ("quelle_ein", "Quelle Eintritt [°C]", 1056), ("quelle_aus", "Quelle Austritt [°C]", 1058),
+    ("waermemenge_heizen", "Wärmemenge Heizen [kWh]", 1750), ("waermemenge_kuehlen", "Wärmemenge Kühlen [kWh]", 1752),
+    ("waermemenge_ww", "Wärmemenge Warmwasser [kWh]", 1754),
+    ("thermische_leistung", "Thermische Leistung [kW]", 1790),
+    ("elektrische_leistung", "Elektrische Leistung [kW] (neuere Navigator-Software)", 4122),
+]] + [
+    ("stoerung", "Aktuelle Störungsnummer", IR, 1004, "UINT16", 1, None, None, 1),
+    ("status_wp", "Status Wärmepumpe (Bitfeld)", IR, 1090, "UINT16", 1, None, None, 1),
+]
+
+# Stiebel Eltron mit WPM (WPM 3/3i/4) über ISG web/plus (Stiebel „ISG Modbus TCP/IP“), Unit-ID 1, Input-Register.
+# Doku zählt ab 1 (z. B. 507), hier Protokoll-Adressen. 0x8000 = Wert nicht vorhanden.
+# Gesamtzähler sind auf zwei Register verteilt: kWh-Anteil + MWh-Anteil (Summe = kWh + 1000 · MWh).
+# Lüftungsgeräte (LWZ) haben eine andere Registerliste.
+_STE = "0x8000"
+STIEBEL = [(n, l, IR, a, t, f, None, _STE if t == "INT16" else None, 1) for n, l, a, t, f in [
+    ("aussentemperatur", "Außentemperatur [°C]", 506, "INT16", 0.1),
+    ("hk1_ist", "Heizkreis 1 Ist [°C]", 507, "INT16", 0.1), ("hk1_soll", "Heizkreis 1 Soll [°C]", 509, "INT16", 0.1),
+    ("hk2_ist", "Heizkreis 2 Ist [°C]", 510, "INT16", 0.1), ("hk2_soll", "Heizkreis 2 Soll [°C]", 511, "INT16", 0.1),
+    ("vorlauf_wp", "Vorlauf Wärmepumpe [°C]", 512, "INT16", 0.1),
+    ("vorlauf", "Vorlauftemperatur [°C]", 514, "INT16", 0.1), ("ruecklauf", "Rücklauftemperatur [°C]", 515, "INT16", 0.1),
+    ("puffer_ist", "Puffer Ist [°C]", 517, "INT16", 0.1), ("puffer_soll", "Puffer Soll [°C]", 518, "INT16", 0.1),
+    ("druck", "Heizungsdruck [bar]", 519, "INT16", 0.01), ("volumenstrom", "Volumenstrom [l/min]", 520, "INT16", 0.01),
+    ("ww_ist", "Warmwasser Ist [°C]", 521, "INT16", 0.1), ("ww_soll", "Warmwasser Soll [°C]", 522, "INT16", 0.1),
+    ("quelle", "Quellentemperatur [°C]", 535, "INT16", 0.1), ("heissgas", "Heißgastemperatur [°C]", 538, "INT16", 0.1),
+    ("wm_heizen_tag", "Wärmemenge Heizen heute [kWh]", 3500, "UINT16", 1),
+    ("wm_heizen_kwh", "Wärmemenge Heizen gesamt, kWh-Anteil", 3501, "UINT16", 1),
+    ("wm_heizen_mwh", "Wärmemenge Heizen gesamt, MWh-Anteil", 3502, "UINT16", 1),
+    ("wm_ww_tag", "Wärmemenge Warmwasser heute [kWh]", 3503, "UINT16", 1),
+    ("wm_ww_kwh", "Wärmemenge Warmwasser gesamt, kWh-Anteil", 3504, "UINT16", 1),
+    ("wm_ww_mwh", "Wärmemenge Warmwasser gesamt, MWh-Anteil", 3505, "UINT16", 1),
+    ("strom_heizen_tag", "Stromaufnahme Heizen heute [kWh]", 3510, "UINT16", 1),
+    ("strom_heizen_kwh", "Stromaufnahme Heizen gesamt, kWh-Anteil", 3511, "UINT16", 1),
+    ("strom_heizen_mwh", "Stromaufnahme Heizen gesamt, MWh-Anteil", 3512, "UINT16", 1),
+    ("strom_ww_tag", "Stromaufnahme Warmwasser heute [kWh]", 3513, "UINT16", 1),
+    ("strom_ww_kwh", "Stromaufnahme Warmwasser gesamt, kWh-Anteil", 3514, "UINT16", 1),
+    ("strom_ww_mwh", "Stromaufnahme Warmwasser gesamt, MWh-Anteil", 3515, "UINT16", 1),
+]]
+
+# Nibe S-Serie (S1155/S1255/S1156/S1256/S320/S325/S330/S332, SMO S40) mit eingebautem Modbus TCP, Unit-ID 1.
+# Register aus der Nibe-Registerliste (Export ModbusManager / Gerät), nur Werte, die bei allen genannten Modellen gleich sind.
+NIBE_S = [(n, l, IR, a, t, f, None, None, 1) for n, l, a, t, f in [
+    ("aussentemperatur", "Außentemperatur BT1 [°C]", 1, "INT16", 0.1),
+    ("vorlauf", "Vorlauf BT2 [°C]", 5, "INT16", 0.1), ("ruecklauf", "Rücklauf BT3 [°C]", 7, "INT16", 0.1),
+    ("ww_oben", "Warmwasser oben BT7 [°C]", 8, "INT16", 0.1), ("ww_ladung", "Warmwasser Ladung BT6 [°C]", 9, "INT16", 0.1),
+    ("aussentemperatur_mittel", "Außentemperatur Mittel BT1 [°C]", 37, "INT16", 0.1),
+    ("raum_hk1", "Raumtemperatur Heizkreis 1 BT50 [°C]", 116, "INT16", 0.1),
+    ("zuheizer_leistung", "Leistung interner Zuheizer [kW]", 1027, "INT16", 0.01),
+    ("prioritaet", "Priorität (10 Aus, 20 Warmwasser, 30 Heizen, 40 Pool, 60 Kühlen)", 1028, "UINT16", 1),
+    ("alarm", "Alarmnummer", 1975, "INT16", 1),
+]]
+
 TEMPLATES = {
     "SMA Wechselrichter (Unit-ID 3)": SMA,
     "Fronius (SunSpec Float)": FRONIUS,
@@ -183,6 +418,17 @@ TEMPLATES = {
     "Webasto Unite / Vestel EVC04 Wallbox (Unit-ID 255)": VESTEL,
     "Webasto Next Wallbox (Unit-ID 255)": WEBASTO_NEXT,
     "Mennekes AMTRON Compact 2.0s Wallbox (Unit-ID 50)": MENNEKES,
+    "Huawei SUN2000 Wechselrichter (Unit-ID 1)": HUAWEI,
+    "Kostal Plenticore Wechselrichter (Unit-ID 71, Port 1502)": KOSTAL,
+    "Victron GX System (Unit-ID 100)": VICTRON,
+    "Sungrow SH Hybrid-Wechselrichter (Unit-ID 1)": SUNGROW,
+    "SolaX X1/X3 Hybrid G3/G4 (Unit-ID 1)": SOLAX,
+    "GoodWe ET/EH/BT/BH Hybrid (Unit-ID 247)": GOODWE,
+    "Growatt Wechselrichter (Protokoll V1.24, Unit-ID 1)": GROWATT,
+    "Lambda Wärmepumpe EU-L (Unit-ID 1)": LAMBDA,
+    "iDM Wärmepumpe Navigator 2.0 (Unit-ID 1)": IDM,
+    "Stiebel Eltron Wärmepumpe WPM über ISG (Unit-ID 1)": STIEBEL,
+    "Nibe Wärmepumpe S-Serie (Unit-ID 1)": NIBE_S,
 }
 NONE = "keine"
 

@@ -6,7 +6,7 @@ einstellbar, Standard 3 GB, übersteht Neustarts) – und schreibt nach, sobald
 es wieder geht. Andere Ziele laufen unabhängig weiter.
 
 Ein Datensatz (Record) ist neutral:
-    {"measurement": str, "tags": {str: str}, "fields": {str: wert}, "ts_ms": int}
+    {"measurement": str, "tags": {str: str}, "fields": {str: wert}, "ts_ms": int, "unit": str (optional)}
 """
 from __future__ import annotations
 
@@ -98,6 +98,9 @@ class InfluxTarget(Target):
         Field("org", "Organisation"),
         Field("bucket", "Bucket", required=True),
         Field("token", "API-Token", "password"),
+        Field("unit_tag", "Einheit als Tag „unit“ schreiben", "bool", False,
+              help="Schreibt die Einheit der Variable (W, kWh, °C …) als Tag unit. Grafana zeigt sie dann im Namen an. "
+                   "Achtung: Für bestehende Reihen entsteht beim Einschalten eine neue Serie (anderer Tag-Satz)."),
     ]
 
     def _client(self):
@@ -111,10 +114,13 @@ class InfluxTarget(Target):
         from influxdb_client.client.write_api import SYNCHRONOUS
         from influxdb_client.rest import ApiException
         pts = []
+        unit_tag = bool(self.params.get("unit_tag"))
         for r in records:
             p = Point(r["measurement"])
             for k, v in r["tags"].items():
                 p.tag(k, v)
+            if unit_tag and r.get("unit") and "unit" not in r["tags"]:   # eigener Tag „unit“ hat Vorrang
+                p.tag("unit", r["unit"])
             for k, v in r["fields"].items():
                 p.field(k, v)
             pts.append(p.time(r["ts_ms"], WritePrecision.MS))
@@ -200,6 +206,7 @@ LAYOUT_ROWS = "Zeilen: eine Zeile pro Wert"
 LAYOUT_COLS = "Spalten: eine Spalte pro Variable"
 _UML = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "Ä": "Ae", "Ö": "Oe", "Ü": "Ue", "ß": "ss"})
 _RESERVED_COLS = {"id", "zeit", "verbindung", "measurement", "tags"}
+UNIT_LEN = 16
 
 
 def sql_name(name: str, maxlen: int = 60) -> str:
@@ -213,7 +220,7 @@ def sql_name(name: str, maxlen: int = 60) -> str:
 class SqlTarget(Target):
     """Zwei Tabellenformate, wahlweise eine Tabelle oder eine Tabelle je Measurement:
 
-    Zeilen (lang):  zeit (UTC), measurement, verbindung, feld, wert_num, wert_text, tags (JSON)
+    Zeilen (lang):  zeit (UTC), measurement, verbindung, feld, wert_num, wert_text, tags (JSON), einheit
     Spalten (breit): zeit (UTC), verbindung, tags + eine Spalte je Variable
     Fehlende Tabellen und (im Spaltenformat) fehlende Spalten werden automatisch angelegt.
     """
@@ -222,6 +229,7 @@ class SqlTarget(Target):
     fields_extra: list[Field] = []
     num_type = "DOUBLE PRECISION"
     text_type = "VARCHAR(1000)"
+    unit_type = "VARCHAR(16)"
     add_col = "ADD COLUMN"
     max_cols = 400
 
@@ -252,6 +260,7 @@ class SqlTarget(Target):
         self._cols: dict[str, dict[str, str]] = {}   # Tabelle -> {spalte_klein: spalte}
         self._text_cols: dict[str, set] = {}          # Tabelle -> Textspalten (klein)
         self._warned: set = set()
+        self._no_unit: set = set()                    # Tabellen, in denen die Spalte einheit fehlt und nicht anlegbar ist
 
     # --- Einstellungen ---
     @property
@@ -392,17 +401,51 @@ class SqlTarget(Target):
             verb = tags.pop("connection", "")
             tags_json = json.dumps(tags, ensure_ascii=False) if tags else None
             t = self.table_for(r["measurement"])
+            unit = str(r.get("unit") or "")[:UNIT_LEN] or None
             for feld, v in r["fields"].items():
                 num, txt = self._val(v)
-                out[t].append((ts, r["measurement"][:200], verb[:200], feld[:200], num, txt, tags_json))
+                out[t].append((ts, r["measurement"][:200], verb[:200], feld[:200], num, txt, tags_json, unit))
         return out
 
+    def _unit_col(self, t) -> bool:
+        """Spalte „einheit“ (seit v0.24) in bestehenden Tabellen nachrüsten. Ohne ALTER-Recht: ohne Einheit weiter."""
+        if (t, "einheit") in self._no_unit:
+            return False
+        cols = self._ensure_table(t)
+        if "einheit" in cols:
+            return True
+        try:
+            cur = self._conn().cursor()
+            try:
+                cur.execute(f"ALTER TABLE {self.q(t)} {self.add_col} {self.q('einheit')} {self.unit_type} NULL")
+                self._conn().commit()
+                self._cols[t] = self._existing_cols(cur, t)
+                self._conn().rollback()
+            finally:
+                cur.close()
+            log.info("SQL: Spalte einheit in Tabelle %s angelegt", t)
+            return "einheit" in self._cols[t]
+        except Exception as e:
+            try:
+                self._conn().rollback()
+            except Exception:
+                pass
+            self._no_unit.add((t, "einheit"))
+            log.warning("SQL: Spalte einheit in Tabelle %s konnte nicht angelegt werden (%s) - Einheit wird nicht "
+                        "geschrieben. Spalte von Hand anlegen: %s NULL", t, str(e).splitlines()[0][:200] if str(e) else
+                        type(e).__name__, self.unit_type)
+            return False
+
     def _write_rows(self, cur, records):
-        ph = ",".join([self.paramstyle] * 7)
         for t, rows in self._rows(records).items():
             self._ensure_table(t)
-            cur.executemany(f"INSERT INTO {self.q(t)} (zeit, measurement, verbindung, feld, wert_num, wert_text, tags) "
-                            f"VALUES ({ph})", rows)
+            names = "zeit, measurement, verbindung, feld, wert_num, wert_text, tags"
+            if self._unit_col(t):
+                names += ", einheit"
+            else:
+                rows = [r[:7] for r in rows]
+            ph = ",".join([self.paramstyle] * len(rows[0]))
+            cur.executemany(f"INSERT INTO {self.q(t)} ({names}) VALUES ({ph})", rows)
 
     def _write_wide(self, cur, records):
         # Werte desselben Zeitpunkts (gleiche Verbindung/Tags) zu einer Zeile zusammenfassen
@@ -560,6 +603,7 @@ class MssqlTarget(SqlTarget):
     default_port = 1433
     num_type = "FLOAT"
     text_type = "NVARCHAR(1000)"
+    unit_type = "NVARCHAR(16)"
     add_col = "ADD"
     fields_extra = [Field("instance", "Instanzname", help="Nur bei benannter Instanz ohne festen Port"),
                     Field("auth", "Anmeldung", "select", "SQL-Server-Login",
@@ -593,7 +637,8 @@ class MssqlTarget(SqlTarget):
                 feld NVARCHAR(200) NOT NULL,
                 wert_num FLOAT NULL,
                 wert_text NVARCHAR(1000) NULL,
-                tags NVARCHAR(MAX) NULL);
+                tags NVARCHAR(MAX) NULL,
+                einheit NVARCHAR(16) NULL);
             CREATE INDEX [ix_{t}_feld_zeit] ON [{t}] (measurement, feld, zeit);
             END"""]
 
@@ -642,6 +687,7 @@ class MariaDbTarget(SqlTarget):
                 wert_num DOUBLE NULL,
                 wert_text VARCHAR(1000) NULL,
                 tags TEXT NULL,
+                einheit VARCHAR(16) NULL,
                 INDEX ix_feld_zeit (measurement(100), feld(100), zeit)
             ) CHARACTER SET utf8mb4"""]
 
@@ -691,7 +737,8 @@ class PostgresTarget(SqlTarget):
                 feld VARCHAR(200) NOT NULL,
                 wert_num DOUBLE PRECISION NULL,
                 wert_text VARCHAR(1000) NULL,
-                tags JSONB NULL)""",
+                tags JSONB NULL,
+                einheit VARCHAR(16) NULL)""",
                 f'CREATE INDEX IF NOT EXISTS "ix_{t}_feld_zeit" ON "{t}" (measurement, feld, zeit)']
 
     def _create_wide_sql(self, t):

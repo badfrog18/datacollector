@@ -28,6 +28,7 @@ from(bucket: "Datacollector")
 | Organisation |  |  |
 | Bucket (Pflichtfeld) |  |  |
 | API-Token |  | 🔒 wird nie angezeigt oder exportiert |
+| Einheit als Tag „unit“ schreiben | `False` | Schreibt die Einheit der Variable (W, kWh, °C …) als Tag unit. Grafana zeigt sie dann im Namen an. Achtung: Für bestehende Reihen entsteht beim Einschalten eine neue Serie (anderer Tag-Satz). |
 <!-- /AUTO -->
 
 ## MSSQL, MariaDB, PostgreSQL

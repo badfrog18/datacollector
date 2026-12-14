@@ -6,6 +6,8 @@ import os
 import sqlite3
 import threading
 
+from . import units
+
 DB_PATH = os.environ.get("COLLECTOR_DB", "/data/collector.db")
 _lock = threading.RLock()
 
@@ -39,6 +41,7 @@ CREATE TABLE IF NOT EXISTS variables (
     offset REAL NOT NULL DEFAULT 0,
     params TEXT NOT NULL DEFAULT '{}',
     meter TEXT NOT NULL DEFAULT '{}',
+    unit TEXT NOT NULL DEFAULT '',
     UNIQUE(connection_id, name)
 );
 CREATE TABLE IF NOT EXISTS users (
@@ -107,6 +110,9 @@ def db():
             vcols = [r["name"] for r in _db.execute("PRAGMA table_info(variables)")]
             if "meter" not in vcols:  # Zähler-Einstellungen, seit v0.22
                 _db.execute("ALTER TABLE variables ADD COLUMN meter TEXT NOT NULL DEFAULT '{}'")
+            if "unit" not in vcols:  # Einheit je Variable, seit v0.24 (bisher nur beim Zähler)
+                _db.execute("ALTER TABLE variables ADD COLUMN unit TEXT NOT NULL DEFAULT ''")
+                _migrate_meter_units(_db)
             if "period" not in [r["name"] for r in _db.execute("PRAGMA table_info(views)")]:  # Verbrauchsansicht, seit v0.22
                 _db.execute("ALTER TABLE views ADD COLUMN period TEXT NOT NULL DEFAULT ''")
             if "lang" not in [r["name"] for r in _db.execute("PRAGMA table_info(users)")]:  # Sprache, seit v0.21
@@ -124,6 +130,17 @@ def reopen():
             _db.close()
             _db = None
         return db()
+
+
+def _migrate_meter_units(c):
+    """Bisherige Zähler-Einheit (meter.unit) als Einheit der Variable übernehmen."""
+    for r in c.execute("SELECT id, meter FROM variables WHERE meter != '{}'").fetchall():
+        try:
+            u = units.safe((json.loads(r["meter"] or "{}") or {}).get("unit") or "")
+        except ValueError:
+            continue
+        if u:
+            c.execute("UPDATE variables SET unit=? WHERE id=?", (u, r["id"]))
 
 
 def _migrate_influx(c):
@@ -167,7 +184,7 @@ def set_setting(key, value):
 # ---------- connections ----------
 CONN_COLS = ("name", "type", "enabled", "interval_s", "measurement", "tags", "params", "targets", "write")
 TARGET_COLS = ("name", "type", "enabled", "params")
-VAR_COLS = ("name", "enabled", "measurement", "tags", "scale", "offset", "params", "write", "meter")
+VAR_COLS = ("name", "enabled", "measurement", "tags", "scale", "offset", "params", "write", "meter", "unit")
 
 
 def _prep(data, cols):
@@ -337,6 +354,9 @@ def import_all(data, replace=False):
             for v in variables:
                 v.pop("id", None)
                 v.pop("connection_id", None)
+                if not v.get("unit") and isinstance(v.get("meter"), dict):
+                    v["unit"] = v["meter"].get("unit") or ""   # Export vor v0.24: Einheit nur beim Zähler
+                v["unit"] = units.safe(v.get("unit"))
                 var_map[(orig, v.get("name"))] = create_variable(cid, v)
         rules = data.get("alarms")
         if isinstance(rules, list) and rules and not (get_setting("alarms", {}) or {}).get("rules"):

@@ -67,7 +67,8 @@ window.DCChart = (() => {
         let rows = "";
         items.forEach((s, j) => {
           if (!u.series[j + 1].show) return;
-          rows += `<div class="r"><span class="sw" style="background:${s.color}"></span><span class="n">${escH(s.label)}</span><b>${fmtNum(lastVal(u.data[j + 1], i))}</b></div>`;
+          const val = lastVal(u.data[j + 1], i);
+          rows += `<div class="r"><span class="sw" style="background:${s.color}"></span><span class="n">${escH(s.label)}</span><b>${fmtNum(val)}${val != null && s.unit ? " " + escH(s.unit) : ""}</b></div>`;
         });
         tt.innerHTML = `<div class="t">${new Date(u.data[0][i] * 1000).toLocaleString(DCI18N.locale())}</div>` + rows;
         tt.style.display = "";
@@ -77,6 +78,16 @@ window.DCChart = (() => {
         tt.style.transform = `translate(${x}px,${y}px)`;
       },
     }};
+  }
+
+  // Breite der Y-Achse nach dem längsten Beschriftungstext (mit Einheit), damit nichts abgeschnitten wird
+  function yAxisSize(u, values, ai, cycle) {
+    const ax = u.axes[ai];
+    if (cycle > 1) return ax._size;
+    let size = (ax.ticks.size || 0) + (ax.gap || 0) + 8;
+    const longest = (values || []).reduce((a, v) => String(v).length > a.length ? String(v) : a, "");
+    if (longest) { u.ctx.font = ax.font[0]; size += u.ctx.measureText(longest).width / devicePixelRatio; }
+    return Math.max(40, Math.ceil(size));
   }
 
   /* render(box, {groups, series, start, end, onZoom, onReset, tall})
@@ -94,6 +105,9 @@ window.DCChart = (() => {
       box.append(card);
       const data = align(g.items.map(s => s.k), o.series);
       if (!data[0].length) { card.insertAdjacentHTML("beforeend", `<p class="muted">Keine Daten im gewählten Zeitraum.</p>`); return; }
+      // gemeinsame Einheit aller Kurven der Karte -> an der Y-Achse anzeigen
+      const units = [...new Set(g.items.map(s => s.unit || ""))], yUnit = units.length === 1 ? units[0] : "";
+      const withUnit = (v, s) => v == null || v === "–" || !s.unit ? v : v + " " + s.unit;
       const opts = {
         width, height: o.groups.length > 1 ? 220 : 380,
         cursor: {drag: {x: true, y: false}, points: {size: 8}},
@@ -108,12 +122,13 @@ window.DCChart = (() => {
                if (span <= 2 * 86400) return tm;
                const dd = dt.toLocaleDateString(L, {day: "2-digit", month: "2-digit"});
                return span < 10 * 86400 ? dd + "\n" + tm : dd; }); }},
-          {stroke: ink, grid: {stroke: grid, width: 1}, ticks: {stroke: grid}, size: 60, values: (u, vals) => vals.map(fmtNum)},
+          {stroke: ink, grid: {stroke: grid, width: 1}, ticks: {stroke: grid}, size: yAxisSize,
+           values: (u, vals) => vals.map(v => yUnit ? fmtNum(v) + " " + yUnit : fmtNum(v))},
         ],
         series: [
           {label: "Zeit", value: (u, v) => v == null ? "–" : new Date(v * 1000).toLocaleString(DCI18N.locale())},
           ...g.items.map(s => ({label: s.label, stroke: s.color, width: 2, spanGaps: false, points: {show: true, size: 6, filter: isolated},
-                                value: (u, v, si, i) => fmtNum(i == null ? v : lastVal(u.data[si], i))})),
+                                value: (u, v, si, i) => withUnit(fmtNum(i == null ? v : lastVal(u.data[si], i)), s)})),
         ],
         plugins: [tooltip(g.items)],
         hooks: {setSelect: [u => {

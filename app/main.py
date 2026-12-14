@@ -29,6 +29,7 @@ from . import backup
 from . import remote_backup
 from . import i18n
 from . import meter as meter_mod
+from . import units
 from . import targets as targets_mod
 from . import health as health_mod
 
@@ -90,18 +91,20 @@ def _monitor_states():
 
 def _monitor_values():
     """Aktuelle Werte für die Grenzwert-Alarme: (werte, vids laufender Verbindungen, anzeigenamen)."""
-    values, running, names = {}, set(), {}
+    values, running, names, unit_of = {}, set(), {}, {}
     status = manager.status()
     for c in store.list_connections():
         st = status.get(c["id"]) or {}
         for v in store.list_variables(c["id"]):
             names[v["id"]] = f"{v['name']} ({c['name']})"
+            if _unit_of(v):
+                unit_of[v["id"]] = _unit_of(v)
             if st.get("running") and v.get("enabled"):
                 running.add(v["id"])
                 e = (st.get("values") or {}).get(str(v["id"]))
                 if e:
                     values[v["id"]] = e
-    return values, running, names
+    return values, running, names, unit_of
 
 
 monitor = notify.Monitor(_monitor_states, _monitor_values)
@@ -638,6 +641,28 @@ class VariableIn(BaseModel):
     params: dict[str, Any] = {}
     write: dict[str, Any] = {}   # leer = wie Verbindung
     meter: MeterIn = MeterIn()
+    unit: str = PField("", max_length=units.MAX_LEN, pattern=units.PATTERN)   # W, kWh, °C … (seit v0.24)
+
+
+def _var_data(v: VariableIn, update: bool = False) -> dict:
+    """Variable speichern: Einheit und Zähler-Einheit gleich halten.
+
+    Ältere Oberflächen/Skripte kennen „unit“ nicht und schicken die Einheit nur beim Zähler mit."""
+    data = v.model_dump()
+    if "unit" not in v.model_fields_set:
+        if "meter" in v.model_fields_set and v.meter.unit:
+            data["unit"] = v.meter.unit
+        elif update:
+            data.pop("unit")
+    if "unit" in data:
+        data["unit"] = data["unit"].strip()
+    if update and "write" not in v.model_fields_set:
+        data.pop("write")  # ältere Oberflächen/Skripte: Schreibmodus nicht überschreiben
+    if update and "meter" not in v.model_fields_set:
+        data.pop("meter")
+    if "meter" in data and "unit" in data:
+        data["meter"]["unit"] = data["unit"] if data["meter"].get("kind") else ""
+    return data
 
 
 SECRET = secretutil.SECRET
@@ -960,7 +985,7 @@ def create_var(cid: int, v: VariableIn, request: Request):
     _sql_guard(request, ctype)
     try:
         _check_var(ctype, v.params)
-        vid = store.create_variable(cid, v.model_dump())
+        vid = store.create_variable(cid, _var_data(v))
     except Exception as e:
         raise HTTPException(400, str(e))
     manager.restart_if_running(cid)
@@ -975,7 +1000,7 @@ def create_vars_bulk(cid: int, items: list[VariableIn], request: Request):
     for v in items:
         try:
             _check_var(ctype, v.params)
-            store.create_variable(cid, v.model_dump())
+            store.create_variable(cid, _var_data(v))
             created += 1
         except Exception:
             skipped.append(v.name)
@@ -992,11 +1017,9 @@ def update_var(vid: int, v: VariableIn, request: Request):
     _sql_guard(request, ctype)
     try:
         _check_var(ctype, v.params)
-        data = v.model_dump()
-        if "write" not in v.model_fields_set:
-            data.pop("write")  # ältere Oberflächen/Skripte: Schreibmodus nicht überschreiben
-        if "meter" not in v.model_fields_set:
-            data.pop("meter")
+        data = _var_data(v, update=True)
+        if "unit" in data and "meter" not in data and (old.get("meter") or {}).get("kind"):
+            data["meter"] = {**old["meter"], "unit": data["unit"]}   # Zähler-Einheit mitziehen
         store.update_variable(vid, data)
     except Exception as e:
         raise HTTPException(400, str(e))
@@ -1032,6 +1055,10 @@ def bulk_update_vars(cid: int, b: BulkUpdate, request: Request):
     _sql_guard(request, c_type)
     own = {v["id"]: v for v in store.list_variables(cid)}
     ids = [i for i in b.ids if i in own]
+    try:
+        unit_set = units.clean(b.set["unit"]) if "unit" in b.set and not b.delete else ""
+    except ValueError as e:
+        raise HTTPException(400, str(e))
     if not b.delete and b.set.get("params"):  # erst alle prüfen, damit nicht nur ein Teil geändert wird
         for vid in ids:
             try:
@@ -1047,6 +1074,10 @@ def bulk_update_vars(cid: int, b: BulkUpdate, request: Request):
         for k in ("enabled", "scale", "offset", "measurement"):
             if k in s_:
                 data[k] = s_[k]
+        if "unit" in s_:
+            data["unit"] = unit_set
+            if (v.get("meter") or {}).get("kind"):
+                data["meter"] = {**v["meter"], "unit": unit_set}
         if "tags" in s_:
             data["tags"] = {**(v.get("tags") or {}), **(s_["tags"] or {})} if s_.get("tags_merge") else (s_["tags"] or {})
         if "write" in s_:
@@ -1067,7 +1098,7 @@ def bulk_update_vars(cid: int, b: BulkUpdate, request: Request):
     return {"changed": len(ids)}
 
 
-CSV_BASE = ["name", "enabled", "scale", "offset", "measurement", "tags", "schreiben", "totzone", "spaetestens_s"]
+CSV_BASE = ["name", "enabled", "scale", "offset", "measurement", "tags", "schreiben", "totzone", "spaetestens_s", "einheit"]
 
 
 @app.post("/api/connections/{cid}/ets-import")
@@ -1097,7 +1128,7 @@ async def ets_import(cid: int, request: Request, filename: str = ""):
         return {"ok": False, "error": "Datei konnte nicht gelesen werden"}
     if not entries:
         return {"ok": False, "error": "Keine Gruppenadressen in der Datei gefunden"}
-    return {"ok": True, "items": ets_items(entries)}
+    return {"ok": True, "items": units.fill(ets_items(entries))}
 
 
 @app.get("/api/connections/{cid}/variables.csv")
@@ -1114,7 +1145,7 @@ def export_vars_csv(cid: int):
         w.writerow([v["name"], 1 if v["enabled"] else 0, str(v["scale"]).replace(".", ","), str(v["offset"]).replace(".", ","),
                     v["measurement"], ",".join(f"{k}={x}" for k, x in (v.get("tags") or {}).items()),
                     {"immer": "immer", "aenderung": "aenderung"}.get(wr.get("mode"), ""),
-                    str(wr.get("deadband", "")).replace(".", ","), wr.get("heartbeat_s", "")]
+                    str(wr.get("deadband", "")).replace(".", ","), wr.get("heartbeat_s", ""), _unit_of(v)]
                    + [v["params"].get(k, "") for k in keys])
     name = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in c["name"])
     return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
@@ -1183,6 +1214,11 @@ async def import_vars_csv(cid: int, request: Request):
             data = {"name": name, "enabled": str(r.get("enabled", "1")).strip().lower() not in ("0", "nein", "false", "no"),
                     "scale": _num(r.get("scale"), 1.0), "offset": _num(r.get("offset"), 0.0),
                     "measurement": (r.get("measurement") or "").strip(), "tags": tags, "params": params, "write": wr}
+            if "einheit" in r:   # ältere CSV-Dateien ohne Spalte: Einheit nicht anfassen
+                data["unit"] = units.clean(r.get("einheit"))
+                old_m = (existing.get(name) or {}).get("meter") or {}
+                if old_m.get("kind"):
+                    data["meter"] = {**old_m, "unit": data["unit"]}
             if name in existing:
                 store.update_variable(existing[name]["id"], data)
                 updated += 1
@@ -1297,7 +1333,9 @@ def history_series():
         out.append({"connection": c["name"], "measurement": c.get("measurement") or c["name"],
                     "targets": c.get("targets") or [],
                     "variables": [{"name": v["name"], "measurement": v.get("measurement") or c.get("measurement") or c["name"],
-                                   **({"meter": {k: v["meter"].get(k) for k in ("kind", "unit", "stichtag")}}
+                                   "unit": _unit_of(v),
+                                   **({"meter": {"kind": v["meter"].get("kind"), "unit": _unit_of(v),
+                                                 "stichtag": v["meter"].get("stichtag")}}
                                       if meter_mod.active(v.get("meter")) else {})}
                                   for v in store.list_variables(c["id"])]})
     return {"connections": out,
@@ -1315,10 +1353,19 @@ class HistoryQuery(BaseModel):
     points: int = PField(800, ge=50, le=5000)
 
 
-def _meter_cfg(connection, field):
+def _unit_of(v) -> str:
+    """Einheit der Variable; Variablen von vor v0.24 hatten sie nur beim Zähler."""
+    v = v or {}
+    return v.get("unit") or ((v.get("meter") or {}).get("unit") if (v.get("meter") or {}).get("kind") else "") or ""
+
+
+def _var_cfg(connection, field):
     c = next((x for x in store.list_connections() if x["name"] == connection), None)
-    v = next((x for x in store.list_variables(c["id"]) if x["name"] == field), None) if c else None
-    return (v or {}).get("meter") or {}
+    return next((x for x in store.list_variables(c["id"]) if x["name"] == field), None) if c else None
+
+
+def _meter_cfg(connection, field):
+    return (_var_cfg(connection, field) or {}).get("meter") or {}
 
 
 async def _consumption(target_id, connection, measurement, fields, start, end, period):
@@ -1442,8 +1489,9 @@ def views_delete(vid: int):
 
 
 def _meter_pub(connection, field):
-    m = _meter_cfg(connection, field)
-    return {k: m.get(k) for k in ("kind", "unit")} if meter_mod.active(m) else {}
+    v = _var_cfg(connection, field) or {}
+    m = v.get("meter") or {}
+    return {"kind": m.get("kind"), "unit": _unit_of(v)} if meter_mod.active(m) else {}
 
 
 class ViewRange(BaseModel):
@@ -1472,7 +1520,8 @@ async def views_history(vid: int, r: ViewRange, request: Request):
         data, bucket = await _history(v["target"], c, m, [f for _, f in lst], r.start, r.end, r.points)
         for i, f in lst:
             out[str(i)] = data.get(f, [])
-    return {"series": out, "bucket_s": bucket}
+    return {"series": out, "bucket_s": bucket,
+            "units": {str(i): _unit_of(_var_cfg(it["c"], it["f"])) for i, it in enumerate(v["items"])}}
 
 
 # ---------- Benachrichtigung ----------

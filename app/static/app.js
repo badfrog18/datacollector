@@ -321,6 +321,7 @@ function bulkEditDialog(c, ids) {
     <label>Faktor<input name="b_scale" type="number" step="any" placeholder="unverändert"></label>
     <label>Offset<input name="b_offset" type="number" step="any" placeholder="unverändert"></label>
     <label>Measurement / Tabelle<input name="b_meas" placeholder="unverändert (- = leeren)"></label>
+    <label>Einheit<input name="b_unit" list="bUnitList" maxlength="16" placeholder="unverändert (- = leeren)">${unitList("bUnitList")}</label>
     <label>Tags hinzufügen/ändern<input name="b_tags" placeholder="z. B. standort=keller"></label>
     <label>Schreiben<select name="b_wmode">${unchanged}<option value="inherit">wie Verbindung</option><option value="immer">jede Abfrage</option><option value="aenderung">nur bei Änderung</option></select></label>
     <label>Totzone<input name="b_dead" type="number" step="any" min="0" placeholder="unverändert"></label>
@@ -333,6 +334,7 @@ function bulkEditDialog(c, ids) {
       if (E.b_scale.value !== "") set.scale = Number(E.b_scale.value);
       if (E.b_offset.value !== "") set.offset = Number(E.b_offset.value);
       if (E.b_meas.value !== "") set.measurement = E.b_meas.value === "-" ? "" : E.b_meas.value;
+      if (E.b_unit.value.trim() !== "") set.unit = E.b_unit.value.trim() === "-" ? "" : E.b_unit.value.trim();
       if (E.b_tags.value.trim()) { set.tags = strToTags(E.b_tags.value); set.tags_merge = true; }
       paramFields.forEach(f => { const x = E["p_" + f.key].value; if (x !== "") params[f.key] = f.type === "number" ? Number(x) : x; });
       if (Object.keys(params).length) set.params = params;
@@ -353,14 +355,17 @@ function bulkEditDialog(c, ids) {
 const METER_KINDS = [["", "kein Zähler"], ["strom_bezug", "Strom – Bezug"], ["strom_einspeisung", "Strom – Einspeisung"],
   ["wasser", "Wasser"], ["gas", "Gas"], ["waerme", "Wärme"], ["sonstige", "sonstiger Zähler"]];
 const METER_UNIT = {strom_bezug: "kWh", strom_einspeisung: "kWh", wasser: "m³", gas: "m³", waerme: "kWh", sonstige: ""};
+// Vorschläge für die Einheit (frei eingebbar, max. 16 Zeichen)
+const UNITS = ["W", "kW", "VA", "var", "Wh", "kWh", "MWh", "V", "A", "mA", "Hz", "%", "°C", "K", "bar", "mbar", "hPa",
+  "m³", "m³/h", "l", "l/min", "l/h", "kg", "m/s", "km/h", "lx", "ppm", "s", "min", "h", "rpm", "dBm", "W/m²", "€", "ct/kWh"];
+const unitList = id => `<datalist id="${id}">${UNITS.map(u => `<option value="${esc(u)}">`).join("")}</datalist>`;
+const unitOf = v => (v && (v.unit || (v.meter && v.meter.kind ? v.meter.unit : ""))) || "";
 function meterFields(m, vid) {
   m = m || {};
   const on = !!m.kind;
   return `<details class="full meterBox"${on ? " open" : ""}><summary>Zähler (Strom, Wasser, Gas, Wärme)</summary><div class="grid">
     <label>Zählerart<select name="_mkind">${METER_KINDS.map(([k, l]) => `<option value="${k}"${k === (m.kind || "") ? " selected" : ""}>${l}</option>`).join("")}</select>
       <span class="help">Als Zähler: Verbrauch je Stunde/Tag/Monat/Jahr als Balken im Verlauf, Überlauf und Zählertausch werden ausgeglichen.</span></label>
-    <label>Einheit<input name="_munit" list="meterUnits" maxlength="12" value="${esc(m.unit || "")}" placeholder="kWh, m³, l …">
-      <datalist id="meterUnits"><option value="kWh"><option value="Wh"><option value="MWh"><option value="m³"><option value="l"></datalist></label>
     <label>Überlauf bei<input name="_mroll" type="number" step="any" min="0" value="${m.rollover || ""}" placeholder="0 = kein Überlauf">
       <span class="help">Stand, bei dem der Zähler wieder bei 0 beginnt, z. B. 65536 (16 Bit), 4294967296 (32 Bit) oder 100000 (5 Stellen). Faktor bereits eingerechnet.</span></label>
     <label>Max. Verbrauch pro Stunde<input name="_mmax" type="number" step="any" min="0" value="${m.max_per_h || ""}" placeholder="0 = keine Prüfung">
@@ -373,7 +378,7 @@ function meterFields(m, vid) {
   </div></details>`;
 }
 function meterWire(form, vid) {
-  const k = form.elements._mkind, u = form.elements._munit;
+  const k = form.elements._mkind, u = form.elements._unit;
   k.onchange = () => { if (!u.value && METER_UNIT[k.value]) u.value = METER_UNIT[k.value]; };
   const rb = $(".meterReset", form);
   if (rb) rb.onclick = async () => {
@@ -385,18 +390,20 @@ function meterWire(form, vid) {
 function readMeter(form) {
   const e = form.elements;
   if (!e._mkind.value) return {kind: ""};
-  return {kind: e._mkind.value, unit: e._munit.value.trim(), rollover: Number(e._mroll.value || 0), max_per_h: Number(e._mmax.value || 0),
+  return {kind: e._mkind.value, rollover: Number(e._mroll.value || 0), max_per_h: Number(e._mmax.value || 0),
           ignore_zero: e._mzero.checked, stichtag: e._mday.value.trim() || "01-01"};
 }
 
 function editVar(c, v) {
   const p = PLUGINS[c.type];
-  v = v || {name: "", enabled: true, measurement: "", tags: {}, scale: 1, offset: 0, params: {}, meter: {}};
+  v = v || {name: "", enabled: true, measurement: "", tags: {}, scale: 1, offset: 0, params: {}, meter: {}, unit: ""};
   openDialog(`<h2 class="full">${v.id ? "Variable bearbeiten" : "Neue Variable"}</h2>
     <label>Name (Feldname in InfluxDB) *<input name="_name" value="${esc(v.name)}" required></label>
     ${p.variable_fields.map(f => fieldHtml(f, v.params[f.key])).join("")}
     <label>Faktor<input name="_scale" type="number" step="any" value="${v.scale}"></label>
     <label>Offset<input name="_offset" type="number" step="any" value="${v.offset}"></label>
+    <label>Einheit<input name="_unit" list="unitList" maxlength="16" value="${esc(unitOf(v))}" placeholder="z. B. W, kWh, °C">${unitList("unitList")}
+      <span class="help">Erscheint in der Liste, im Verlauf, bei Alarmen und (je nach Datenbank) in den gespeicherten Daten. Faktor so wählen, dass der Wert in dieser Einheit ankommt.</span></label>
     <label>Measurement / Tabelle (optional)<input name="_measurement" value="${esc(v.measurement)}" placeholder="wie Verbindung"><span class="help">Eigene Tabelle nur für diese Variable (SQL: „Eigene Tabelle je Measurement“)</span></label>
     <label>Zusätzliche Tags<input name="_tags" value="${esc(tagsToStr(v.tags))}"></label>
     ${writeFields(v.write || {}, true)}
@@ -405,7 +412,7 @@ function editVar(c, v) {
       const body = {name: form.elements._name.value, enabled: v.enabled, measurement: form.elements._measurement.value,
         tags: strToTags(form.elements._tags.value), scale: Number(form.elements._scale.value || 1),
         offset: Number(form.elements._offset.value || 0), params: readFields(form, p.variable_fields), write: readWrite(form),
-        meter: readMeter(form)};
+        meter: readMeter(form), unit: form.elements._unit.value.trim()};
       if (v.id) await api(`/api/variables/${v.id}`, {method: "PUT", body});
       else await api(`/api/connections/${c.id}/variables`, {method: "POST", body});
       await loadAll();
@@ -494,7 +501,7 @@ function showFound(c, box, items, msg) {
   $(".browseAdd", card).onclick = async () => {
     const sel = [...SEL].sort((a, b) => a - b).map(n => items[n]);
     if (!sel.length) return;
-    const vars = sel.map(i => ({name: i.name.replace(/[^\p{L}\p{N}_.\[\]-]/gu, "_"), enabled: true, measurement: "", tags: {}, scale: i.scale ?? 1, offset: 0, params: i.params, ...(i.meter ? {meter: i.meter} : {})}));
+    const vars = sel.map(i => ({name: i.name.replace(/[^\p{L}\p{N}_.\[\]-]/gu, "_"), enabled: true, measurement: "", tags: {}, scale: i.scale ?? 1, offset: 0, params: i.params, unit: i.unit || "", ...(i.meter ? {meter: i.meter} : {})}));
     const res = await api(`/api/connections/${c.id}/variables/bulk`, {method: "POST", body: vars});
     card.classList.add("hidden");
     await loadAll(); flash($("#connDetail"), `${res.created} Variablen übernommen.` + (res.skipped.length ? ` Übersprungen: ${res.skipped.join(", ")}` : ""));
@@ -520,7 +527,7 @@ function openDialog(html, onSubmit, onOpen) {
 function fmtVal(x, vr) {
   if (!x) return "–";
   if (x.error) return `<span class="verr" title="${esc(x.error)}">Fehler: ${esc(x.error.length > 50 ? x.error.slice(0, 50) + "…" : x.error)}</span>`;
-  const v = x.value, unit = vr && vr.meter && vr.meter.kind ? vr.meter.unit || "" : "";
+  const v = x.value, unit = typeof v === "number" ? unitOf(vr) : "";
   let out = typeof v === "number" ? (Number.isInteger(v) ? String(v) : v.toFixed(3)) : esc(typeof v === "object" ? JSON.stringify(v) : v);
   if (unit) out += ` <span class="muted" translate="no">${esc(unit)}</span>`;
   // Zähler: Rohwert und letzte Bereinigung (z. B. Überlauf, Zählertausch, verworfener Wert)

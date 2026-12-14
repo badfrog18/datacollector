@@ -95,14 +95,19 @@ def fmt(v) -> str:
     return str(v)
 
 
-def describe(rule: dict) -> str:
-    """Bedingung als kurzer Text, z. B. „< 50 (Hysterese 10)“."""
+def _u(unit: str) -> str:
+    return f" {unit}" if unit else ""
+
+
+def describe(rule: dict, unit: str = "") -> str:
+    """Bedingung als kurzer Text, z. B. „< 50 W (Hysterese 10 W)“."""
     op = rule["op"]
     if op == "stale":
         return f"kein neuer Wert seit {fmt(rule['delay_min'])} min"
-    s = f"{op} {fmt(rule['limit'])}"
+    num = _is_num(rule["limit"])
+    s = f"{op} {fmt(rule['limit'])}{_u(unit) if num else ''}"
     if rule.get("hyst"):
-        s += f" (Hysterese {fmt(rule['hyst'])})"
+        s += f" (Hysterese {fmt(rule['hyst'])}{_u(unit)})"
     return s
 
 
@@ -233,14 +238,14 @@ class AlarmEngine:
 
 
 # ---------------- Meldungstexte (deutsch, Übersetzung über i18n.tr) ----------------
-def message(kind: str, rule: dict, value, var_name: str, host: str, minutes: int = 0):
-    val = "–" if value is None else fmt(value)
+def message(kind: str, rule: dict, value, var_name: str, host: str, minutes: int = 0, unit: str = ""):
+    val = "–" if value is None else fmt(value) + (_u(unit) if _is_num(value) else "")
     if kind in ("come", "repeat"):
         title = f"🔔 Datencollector: {rule['name']}"
         if rule["op"] == "stale":
             line = f"{var_name}: kein neuer Wert seit {fmt(rule['delay_min'])} min"
         else:
-            line = f"{var_name} = {val} (Bedingung: {describe(rule)})"
+            line = f"{var_name} = {val} (Bedingung: {describe(rule, unit)})"
         if kind == "repeat":
             line += f"\nseit ca. {minutes} min"
         return title, f"{line}\nRechner: {host}"

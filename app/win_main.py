@@ -453,6 +453,16 @@ def main():
             drivers["report-pdf"] = "ok" if report.selftest() > 1000 else "FEHLER leeres PDF"
         except Exception as e:   # z. B. Schrift nicht im Paket
             drivers["report-pdf"] = f"FEHLER {e}"
+        try:   # MCP-Server: SDK im Paket und /mcp antwortet (tools/list über das eigene Fenster-Cookie)
+            body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}).encode()
+            req = urllib.request.Request(url + "/mcp", data=body, method="POST", headers={
+                "Cookie": f"dc_local={local_token}", "X-DC": "1", "Content-Type": "application/json",
+                "Accept": "application/json, text/event-stream"})
+            with urllib.request.urlopen(req, timeout=10) as r:
+                n = len(json.load(r)["result"]["tools"])
+            drivers["mcp"] = "ok" if n >= 10 else f"FEHLER nur {n} Werkzeuge"
+        except Exception as e:
+            drivers["mcp"] = f"FEHLER {e}"
         print("Treiber:", drivers)
         logging.getLogger("selftest").info("Treiber: %s", drivers)
         ok_drivers = all(v == "ok" for k, v in drivers.items() if k != "psycopg-impl") and drivers["psycopg-impl"] == "binary"

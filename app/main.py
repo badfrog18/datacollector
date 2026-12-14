@@ -19,6 +19,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.routing import Route
 from pydantic import BaseModel, Field as PField
 
 from . import auth, diag, secretutil, store, updates
@@ -147,7 +148,7 @@ READ_POSTS = [r"/api/history", r"/api/history/consumption", r"/api/views/\d+/his
               r"/api/targets/test", r"/api/notify/test", r"/api/auth/ldap/test", r"/api/login", r"/api/logout",
               r"/api/connections/\d+/ets-import", r"/api/connections/\d+/diagnose", r"/api/connections/diagnose",
               r"/api/backups/remote/test", r"/api/targets/\d+/retention/preview", r"/api/reports/render",
-              r"/api/dashboards/[^/]+/spark"]
+              r"/api/dashboards/[^/]+/spark", r"/mcp"]   # /mcp: Konfig-Werkzeuge prüfen Schreibrecht und protokollieren selbst
 
 
 def _match(rules, method, path):
@@ -304,8 +305,9 @@ async def _auth_mw(request: Request, call_next):
     user = await run_in_threadpool(_current_user, request)
     if user is None:
         setup = not await run_in_threadpool(auth.auth_active)
-        if path.startswith("/api/"):
-            return JSONResponse({"detail": "Ersteinrichtung nötig" if setup else "Bitte anmelden", "setup": setup}, status_code=401)
+        if path.startswith("/api/") or path == "/mcp":
+            return JSONResponse({"detail": "Ersteinrichtung nötig" if setup else "Bitte anmelden", "setup": setup}, status_code=401,
+                                headers={"WWW-Authenticate": "Bearer"} if path == "/mcp" else None)
         from urllib.parse import quote
         return RedirectResponse("/einrichtung" if setup else "/login?next=" + quote(path), status_code=303)
     role = user["role"]
@@ -2274,6 +2276,21 @@ def backups_restore(name: str):
 api_v1.bind(manager=manager, history=_history, consumption=_consumption, unit_of=_unit_of,
             target_types=TARGET_TYPES, version=VERSION)
 app.include_router(api_v1.router)
+try:   # MCP-Server (/mcp); fehlt das Paket, läuft der Rest trotzdem
+    from . import mcp_server
+    mcp_server.bind(version=VERSION, manager=manager, targets_diag=targets.diagnostics, alarm_snapshot=monitor.alarm_snapshot,
+                    registry=REGISTRY, mask=_mask, clean=_clean, ConnectionIn=ConnectionIn, VariableIn=VariableIn,
+                    create_conn=create_conn, update_conn=update_conn, sql_guard=_sql_guard, check_var=_check_var,
+                    var_data=_var_data, browse=browse_connection)
+    _mcp_app = mcp_server.app
+except Exception as _e:  # noqa: BLE001
+    log.error("MCP-Server nicht verfügbar: %s", _e)
+
+    class _NoMcp:
+        async def __call__(self, scope, receive, send):
+            await JSONResponse({"detail": "MCP-Server nicht verfügbar"}, status_code=503)(scope, receive, send)
+    _mcp_app = _NoMcp()
+app.router.routes.append(Route("/mcp", endpoint=_mcp_app))
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 

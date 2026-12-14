@@ -1,0 +1,554 @@
+"""MCP-Server (Model Context Protocol) unter /mcp für Claude & Co.
+
+Transport: Streamable HTTP, zustandslos mit JSON-Antworten (keine Sitzungen, kein SSE-Strom).
+Anmeldung und Rechte macht die Middleware in main wie bei /api/v1 (API-Token, Basic, Sitzung);
+Betrachter haben keinen Zugriff. Lese-Werkzeuge für Admins und Bearbeiter. Konfig-Werkzeuge
+(Verbindung anlegen/ändern/testen, durchsuchen, Variablen anlegen) nur mit Schreib-Token bzw.
+ohne Token mit Anmeldung – mit Lese-Token sind sie unsichtbar. Es gibt bewusst kein Löschen und kein
+Schreiben von Werten auf Geräte. Zugangsdaten kommen nie in Antworten (maskiert wie in der Oberfläche).
+
+Die Werkzeug-Beschreibungen sind Englisch, weil das Sprachmodell sie liest.
+"""
+from __future__ import annotations
+
+import collections
+import contextvars
+import json
+import logging
+import threading
+import time
+from types import SimpleNamespace
+from typing import Annotated, Any, Optional
+
+from fastapi import HTTPException
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
+from mcp.server.transport_security import TransportSecuritySettings
+from mcp_types import ListToolsResult, ToolAnnotations
+from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
+
+from . import api_v1, auth, diag, store
+
+log = logging.getLogger("datacollector.mcp")
+for _n in ("mcp.server.streamable_http_manager", "mcp.server.streamable_http", "mcp.server.mcpserver.server"):
+    logging.getLogger(_n).setLevel(logging.WARNING)   # sonst je Anfrage mehrere INFO-Zeilen
+
+MAX_CHARS = 120_000            # größte Antwort je Werkzeug (Zeichen JSON)
+MAX_BODY = 512 * 1024          # größte Anfrage
+RATE_PER_MIN = 120             # Aufrufe je Benutzer/Token und Minute
+MAX_LIST = 1000
+
+_ctx: dict = {}
+_user_var: contextvars.ContextVar[dict | None] = contextvars.ContextVar("dc_mcp_user", default=None)
+
+INSTRUCTIONS = """Datencollector: collects values from PLCs, inverters, meters, heat pumps etc. (connections with
+variables) and writes them to databases (InfluxDB/SQL). Use list_connections / list_variables to find names, then
+get_current_values, get_history (time series, with min/max/mean) or get_consumption (energy/water per day/month from
+meter readings). get_alarms and get_diagnostics explain problems. Names are case-sensitive; connection and variable
+names are often German (e.g. Leistung = power, Zähler = meter, Wärmepumpe = heat pump).
+Times: ISO 8601 (without zone = local time of the collector), 'now' or relative like -24h, -7d.
+Configuration tools (create_connection, update_connection, test_connection, browse_connection, add_variables) are only
+available with a write token. Call list_connection_types first to learn the parameters of a connection type.
+There is no tool to delete anything or to write values to devices."""
+
+
+class MCP(MCPServer):
+    """Werkzeugliste je nach Recht filtern (Konfig-Werkzeuge nur mit Schreibrecht sichtbar)."""
+
+    async def _handle_list_tools(self, ctx, params) -> ListToolsResult:
+        tools = await self.list_tools()
+        if not _can_configure(_user_var.get()):
+            tools = [t for t in tools if t.name not in WRITE_TOOLS]
+        return ListToolsResult(tools=tools)
+
+
+mcp = MCP(name="datencollector", title="Datencollector", instructions=INSTRUCTIONS,
+          warn_on_duplicate_tools=False)
+WRITE_TOOLS: set[str] = set()
+_RO = ToolAnnotations(read_only_hint=True, open_world_hint=False)
+
+
+def bind(**kw):
+    """Abhängigkeiten aus main (wie api_v1.bind)."""
+    _ctx.update(kw)
+    mcp._lowlevel_server.version = kw.get("version", "")
+
+
+# ---------------------------------------------------------------- Rechte, Limits
+def _can_configure(user: dict | None) -> bool:
+    if not user or user.get("role") not in ("admin", "bearbeiter"):
+        return False
+    tok = user.get("_token")
+    return not tok or tok.get("scope") == "write"
+
+
+def _user() -> dict:
+    u = _user_var.get()
+    if not u or u.get("role") not in ("admin", "bearbeiter"):
+        raise ToolError("Not authorized")
+    return u
+
+
+def _who(u: dict) -> str:
+    tok = u.get("_token")
+    return u["username"] + (f" (Token „{tok['name']}“)" if tok else "")
+
+
+class _Rate:
+    def __init__(self, per_min: int):
+        self.per_min = per_min
+        self.hits: dict[str, collections.deque] = {}
+        self.lock = threading.Lock()
+
+    def allow(self, key: str, now: float | None = None) -> bool:
+        now = time.monotonic() if now is None else now
+        with self.lock:
+            q = self.hits.setdefault(key, collections.deque())
+            while q and q[0] <= now - 60:
+                q.popleft()
+            if len(q) >= self.per_min:
+                return False
+            q.append(now)
+            if len(self.hits) > 1000:     # vergessene Schlüssel aufräumen
+                for k in [k for k, d in self.hits.items() if not d or d[-1] <= now - 60]:
+                    self.hits.pop(k, None)
+            return True
+
+
+RATE = _Rate(RATE_PER_MIN)
+
+
+def _out(data: Any) -> str:
+    """Kompaktes JSON; zu große Antworten werden abgelehnt statt abgeschnitten (sonst ungültiges JSON)."""
+    s = json.dumps(data, ensure_ascii=False, separators=(",", ":"), default=str)
+    if len(s) > MAX_CHARS:
+        raise ToolError(f"Result too large ({len(s)} characters, max. {MAX_CHARS}). "
+                        "Narrow it down: fewer variables, a search term, fewer points or a shorter time range.")
+    return s
+
+
+def _tool(write: bool = False, title: str | None = None):
+    """Werkzeug registrieren; HTTP-Fehler der gemeinsamen Hilfen werden zu lesbaren Werkzeug-Fehlern."""
+    def deco(fn):
+        import functools
+        import inspect
+
+        @functools.wraps(fn)
+        async def wrapper(*a, **kw):
+            u = _user()
+            if write and not _can_configure(u):
+                raise ToolError("This tool needs an API token with write access (scope 'write')")
+            try:
+                r = fn(*a, **kw)
+                if inspect.isawaitable(r):
+                    r = await r
+                return _out(r)
+            except ToolError:
+                raise
+            except HTTPException as e:
+                raise ToolError(str(e.detail))
+            except (ValueError, KeyError) as e:
+                raise ToolError(diag.redact(str(e))[:500])
+            except Exception as e:  # noqa: BLE001
+                log.warning("MCP-Werkzeug %s: %s", fn.__name__, e)
+                raise ToolError(f"{type(e).__name__}: {diag.redact(str(e))[:300]}")
+        ann = None if write else _RO
+        if write:
+            WRITE_TOOLS.add(fn.__name__)
+            ann = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=True)
+        mcp.add_tool(wrapper, name=fn.__name__, title=title, description=(fn.__doc__ or "").strip(),
+                     annotations=ann, structured_output=False)
+        return fn
+    return deco
+
+
+# ---------------------------------------------------------------- Hilfen
+def _match(text: str, search: str) -> bool:
+    return not search or search.casefold() in (text or "").casefold()
+
+
+def _limit(items: list, limit: int) -> dict:
+    limit = max(1, min(int(limit or 200), MAX_LIST))
+    return {"items": items[:limit], "count": len(items), "truncated": len(items) > limit}
+
+
+def _num(x):
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and x == x
+
+
+def _stats(points: list) -> dict:
+    vals = [p[1] for p in points if _num(p[1])]
+    if not vals:
+        return {"n": 0}
+    return {"n": len(vals), "min": min(vals), "max": max(vals), "mean": round(sum(vals) / len(vals), 6),
+            "first": vals[0], "last": vals[-1]}
+
+
+def _target_names() -> dict:
+    return {t["id"]: t["name"] for t in store.list_targets()}
+
+
+def _err(e) -> Optional[str]:
+    return diag.redact(e)[:500] if e else None
+
+
+# ---------------------------------------------------------------- Lese-Werkzeuge
+@_tool(title="Collector info")
+def info() -> Any:
+    """Version of the Datencollector, the authenticated user and whether configuration tools are available."""
+    u = _user()
+    tok = u.get("_token") or {}
+    return {"version": _ctx.get("version"), "user": u["username"], "role": u["role"],
+            "token": tok.get("name"), "scope": tok.get("scope") or "session/basic",
+            "can_configure": _can_configure(u), "time": api_v1._iso(time.time()),
+            "connections": len(store.list_connections()), "databases": len(store.list_targets())}
+
+
+@_tool(title="List connections")
+def list_connections(search: Annotated[str, Field(description="Filter by name or type (case-insensitive)")] = "") -> Any:
+    """List connections (devices/sources) with type, state, last error and number of variables."""
+    st = api_v1._ctx["manager"].status()
+    out = []
+    for c in store.list_connections():
+        if not (_match(c["name"], search) or _match(c["type"], search)):
+            continue
+        s = st.get(c["id"]) or {}
+        out.append({"id": c["id"], "name": c["name"], "type": c["type"], "enabled": bool(c["enabled"]),
+                    "running": bool(s.get("running")), "state": s.get("state"), "error": _err(s.get("error")),
+                    "interval_s": c.get("interval_s"), "last_read": api_v1._iso(s["last_read"]) if s.get("last_read") else None,
+                    "variables": len(store.list_variables(c["id"]))})
+    return out
+
+
+@_tool(title="Connection details")
+def get_connection(connection: Annotated[str, Field(description="Connection name or id")]) -> Any:
+    """Configuration of one connection (passwords/tokens masked as ********) incl. databases it writes to."""
+    c = _ctx["mask"](api_v1._conn(connection))
+    tn = _target_names()
+    return {"id": c["id"], "name": c["name"], "type": c["type"], "enabled": bool(c["enabled"]),
+            "interval_s": c.get("interval_s"), "measurement": c.get("measurement") or c["name"],
+            "tags": c.get("tags") or {}, "params": c.get("params") or {}, "write_mode": c.get("write") or {},
+            "databases": [{"id": t, "name": tn.get(t, "?")} for t in (c.get("targets") or [])] or "all",
+            "variables": len(store.list_variables(c["id"]))}
+
+
+@_tool(title="List variables")
+def list_variables(connection: Annotated[str, Field(description="Connection name or id (empty = all)")] = "",
+                   search: Annotated[str, Field(description="Filter by variable name (case-insensitive)")] = "",
+                   include_params: Annotated[bool, Field(description="Include the address parameters of each variable")] = False,
+                   limit: Annotated[int, Field(ge=1, le=MAX_LIST)] = 300) -> Any:
+    """List variables with unit, meter kind and (optionally) address parameters."""
+    conns = [api_v1._conn(connection)] if connection else store.list_connections()
+    unit_of = api_v1._ctx["unit_of"]
+    out = []
+    for c in conns:
+        for v in store.list_variables(c["id"]):
+            if not _match(v["name"], search):
+                continue
+            e = {"id": v["id"], "connection": c["name"], "name": v["name"], "enabled": bool(v["enabled"]),
+                 "unit": unit_of(v), "meter": (v.get("meter") or {}).get("kind") or None}
+            if v.get("scale", 1) != 1 or v.get("offset", 0):
+                e.update(scale=v.get("scale"), offset=v.get("offset"))
+            if include_params:
+                e["params"] = v.get("params") or {}
+            out.append(e)
+    return _limit(out, limit)
+
+
+@_tool(title="Current values")
+def get_current_values(connection: Annotated[str, Field(description="Connection name or id (empty = all)")] = "",
+                       variables: Annotated[list[str], Field(description="Exact variable names (empty = all)")] = [],
+                       search: Annotated[str, Field(description="Filter by variable name (case-insensitive)")] = "",
+                       limit: Annotated[int, Field(ge=1, le=MAX_LIST)] = 300) -> Any:
+    """Current values from the last read cycle (only running connections). Includes unit, time and read errors."""
+    conns = [api_v1._conn(connection)] if connection else store.list_connections()
+    vals = api_v1._values(conns, set(variables) or None)
+    out = [{"connection": v.connection, "variable": v.variable, "value": v.value, "unit": v.unit,
+            "time": v.time, **({"error": _err(v.error)} if v.error else {})}
+           for v in vals if _match(v.variable, search)]
+    return _limit(out, limit)
+
+
+@_tool(title="History")
+async def get_history(connection: Annotated[str, Field(description="Connection name or id")],
+                      variables: Annotated[list[str], Field(min_length=1, max_length=10, description="Variable names, max. 10")],
+                      start: Annotated[str, Field(description="Start: ISO 8601, unix seconds, 'now' or relative like -24h, -7d")] = "-24h",
+                      end: Annotated[str, Field(description="End, same formats")] = "now",
+                      points: Annotated[int, Field(ge=10, le=1000, description="Approx. points per variable (mean per bucket, meters: max)")] = 200,
+                      summary_only: Annotated[bool, Field(description="Only min/max/mean/first/last, no points")] = False,
+                      target: Annotated[Optional[int], Field(description="Database id (default: first database with history)")] = None) -> Any:
+    """Time series from the database with min/max/mean per variable. Points are [ISO time, value]."""
+    r = await api_v1.history(connection=connection, variable=list(variables), start=start, end=end,
+                             points=points, target=target)
+    out = {"database": _target_names().get(r.target, r.target), "connection": r.connection,
+           "start": api_v1._iso(r.start), "end": api_v1._iso(r.end), "bucket_s": r.bucket_s, "series": {}}
+    for name, s in r.series.items():
+        e = {"unit": s.unit, "stats": _stats(s.points)}
+        if not summary_only:
+            e["points"] = [[api_v1._iso(p[0] / 1000), p[1]] for p in s.points]
+        out["series"][name] = e
+    return out
+
+
+@_tool(title="Consumption")
+async def get_consumption(connection: Annotated[str, Field(description="Connection name or id")],
+                          variables: Annotated[list[str], Field(min_length=1, max_length=8, description="Meter variable names, max. 8")],
+                          period: Annotated[str, Field(pattern="^(stunde|tag|woche|monat|jahr)$",
+                                                       description="stunde (hour) | tag (day) | woche (week) | monat (month) | jahr (year)")] = "tag",
+                          start: Annotated[str, Field(description="Start: ISO 8601, 'now' or relative like -7d, -365d")] = "-7d",
+                          end: Annotated[str, Field(description="End, same formats")] = "now",
+                          target: Annotated[Optional[int], Field(description="Database id (default: first database with history)")] = None) -> Any:
+    """Consumption/production per period from cleaned meter readings (period boundaries in local time) and the total."""
+    r = await api_v1.consumption(connection=connection, variable=list(variables), period=period, start=start,
+                                 end=end, target=target)
+    out = {"database": _target_names().get(r.target, r.target), "connection": r.connection, "period": r.period, "series": {}}
+    for name, s in r.series.items():
+        bars = [[api_v1._iso(b.start), b.consumption] for b in s.bars]
+        tot = [b.consumption for b in s.bars if _num(b.consumption)]
+        out["series"][name] = {"unit": s.unit, "total": round(sum(tot), 6) if tot else None, "bars": bars}
+    return out
+
+
+@_tool(title="List databases")
+def list_databases() -> Any:
+    """Databases the collector writes to (without credentials) and their write state."""
+    tt = api_v1._ctx["target_types"]
+    st = {d["id"]: d for d in _ctx["targets_diag"]()}
+    out = []
+    for t in store.list_targets():
+        d = st.get(t["id"]) or {}
+        out.append({"id": t["id"], "name": t["name"], "type": t["type"], "enabled": bool(t["enabled"]),
+                    "history": bool(tt.get(t["type"]) and tt[t["type"]].supports_history),
+                    "ok": d.get("ok"), "error": _err(d.get("last_error")), "written": d.get("written"),
+                    "buffered": d.get("buffered"), "dropped": d.get("dropped")})
+    return out
+
+
+@_tool(title="Alarms")
+def get_alarms(active_only: Annotated[bool, Field(description="Only alarms that are currently active or delayed")] = False) -> Any:
+    """Limit alarm rules with their current state (Alarm, verzögert = delayed, kein Wert = no value, aus = off)."""
+    from . import alarms as alarms_mod
+    snap = _ctx["alarm_snapshot"]()
+    names = {}
+    for c in store.list_connections():
+        for v in store.list_variables(c["id"]):
+            names[v["id"]] = (c["name"], v["name"], api_v1._ctx["unit_of"](v))
+    out = []
+    for r in alarms_mod.get_rules():
+        s = snap.get(r["id"]) or {}
+        if active_only and s.get("status") not in ("Alarm", "verzögert"):
+            continue
+        cn, vn, unit = names.get(r["vid"], ("?", "?", ""))
+        out.append({"name": r["name"], "enabled": r.get("enabled", True), "connection": cn, "variable": vn,
+                    "condition": alarms_mod.describe(r, unit), "status": s.get("status"), "value": s.get("value"),
+                    "since_min": s.get("since_min")})
+    return out
+
+
+@_tool(title="Diagnostics")
+def get_diagnostics(log_lines: Annotated[int, Field(ge=0, le=100, description="Number of recent warnings/errors")] = 20) -> Any:
+    """System info, read statistics and recent errors per connection, database state and recent warnings."""
+    conns = []
+    for c in _ctx["manager"].diagnostics():
+        conns.append({**{k: c.get(k) for k in ("name", "type", "running", "state", "interval_s", "cycles", "read_ms",
+                                                 "read_ms_avg", "read_ms_max", "reconnects", "vars", "vars_err")},
+                      "error": _err(c.get("error")),
+                      "recent_errors": [{"time": api_v1._iso(e["ts"]), "count": e.get("count"), "msg": _err(e.get("msg"))}
+                                        for e in (c.get("errors") or [])[-5:]]})
+    dbs = [{k: d.get(k) for k in ("id", "name", "type", "ok", "written", "buffered", "buffer_pct", "dropped",
+                                  "rate_out_min", "rate_in_min")} | {"error": _err(d.get("last_error"))}
+           for d in _ctx["targets_diag"]()]
+    logs = [{"time": api_v1._iso(e["ts"]), "level": e["level"], "msg": e["msg"]}
+            for e in (diag.LOG.items()[-log_lines:] if log_lines else [])]
+    return {"system": diag.system_info(_ctx.get("version", "")), "connections": conns, "databases": dbs, "log": logs}
+
+
+@_tool(title="Connection types")
+def list_connection_types(type: Annotated[str, Field(description="Type id for full parameter details (empty = overview)")] = "") -> Any:
+    """Available connection types. With a type id: connection and variable parameters (key, label, type, default,
+    required, options, help) needed for create_connection and add_variables."""
+    reg = _ctx["registry"]
+    if not type:
+        return [{"type": k, "label": c.label, "browse": c.supports_browse} for k, c in sorted(reg.items())]
+    cls = reg.get(type)
+    if cls is None:
+        raise ToolError(f"Unknown connection type '{type[:40]}'")
+    return {"type": type, "label": cls.label, "description": cls.description, "browse": cls.supports_browse,
+            "connection_params": [f.to_dict() for f in cls.connection_fields],
+            "variable_params": [f.to_dict() for f in cls.variable_fields]}
+
+
+# ---------------------------------------------------------------- Konfig-Werkzeuge (Schreib-Token)
+def _req(u: dict):
+    """Minimales Request-Objekt für die Prüfungen in main (z. B. SQL-Quellen nur Admin)."""
+    return SimpleNamespace(state=SimpleNamespace(user=u))
+
+
+def _audit(u, action, detail):
+    auth.audit(_who(u), "MCP: " + action, detail)
+
+
+@_tool(write=True, title="Create connection")
+def create_connection(name: Annotated[str, Field(min_length=1, max_length=100)],
+                      type: Annotated[str, Field(description="Type id from list_connection_types")],
+                      params: Annotated[dict[str, Any], Field(description="Connection parameters (see list_connection_types)")] = {},
+                      interval_s: Annotated[float, Field(ge=0.1, le=86400, description="Read interval in seconds")] = 5,
+                      enabled: Annotated[bool, Field(description="Start reading right away (default: no, test first)")] = False,
+                      databases: Annotated[list[int], Field(description="Database ids to write to (empty = all)")] = [],
+                      measurement: Annotated[str, Field(description="Measurement/table name (empty = connection name)")] = "") -> Any:
+    """Create a new connection. Created stopped by default: run test_connection, add variables, then enable it with
+    update_connection(enabled=true)."""
+    u = _user()
+    if any(c["name"] == name for c in store.list_connections()):
+        raise ToolError(f"A connection named '{name}' already exists")
+    known = set(_target_names())
+    if any(t not in known for t in databases):
+        raise ToolError("Unknown database id")
+    c = _ctx["ConnectionIn"](name=name.strip(), type=type, enabled=enabled, interval_s=interval_s,
+                             measurement=measurement, params=_ctx["clean"](params or {}), targets=databases)
+    r = _ctx["create_conn"](c, _req(u))
+    _audit(u, "Verbindung angelegt", f"{name} ({type})")
+    return {"id": r["id"], "name": name, "enabled": enabled}
+
+
+@_tool(write=True, title="Change connection")
+def update_connection(connection: Annotated[str, Field(description="Connection name or id")],
+                      name: Annotated[Optional[str], Field(max_length=100, description="New name")] = None,
+                      params: Annotated[Optional[dict[str, Any]], Field(description="Parameters to change (others stay)")] = None,
+                      interval_s: Annotated[Optional[float], Field(ge=0.1, le=86400)] = None,
+                      enabled: Annotated[Optional[bool], Field(description="true = start reading, false = stop")] = None,
+                      databases: Annotated[Optional[list[int]], Field(description="Database ids (empty list = all)")] = None,
+                      measurement: Annotated[Optional[str], Field()] = None) -> Any:
+    """Change name, parameters, interval, databases or start/stop a connection. Only given fields change.
+    Stored passwords stay unless a new one is given; changing the address requires the password again."""
+    u = _user()
+    old = api_v1._conn(connection)
+    if name and name != old["name"] and any(c["name"] == name for c in store.list_connections()):
+        raise ToolError(f"A connection named '{name}' already exists")
+    if databases is not None and any(t not in set(_target_names()) for t in databases):
+        raise ToolError("Unknown database id")
+    p = dict(_ctx["mask"](old)["params"] or {})
+    p.update(_ctx["clean"](params or {}))
+    c = _ctx["ConnectionIn"](
+        name=(name or old["name"]).strip(), type=old["type"],
+        enabled=bool(old["enabled"]) if enabled is None else enabled,
+        interval_s=old.get("interval_s") or 5 if interval_s is None else interval_s,
+        measurement=old.get("measurement") or "" if measurement is None else measurement,
+        tags=old.get("tags") or {}, params=p,
+        targets=old.get("targets") or [] if databases is None else databases)
+    _ctx["update_conn"](old["id"], c, _req(u))
+    changed = [k for k, v in (("name", name), ("params", params), ("interval_s", interval_s), ("enabled", enabled),
+                              ("databases", databases), ("measurement", measurement)) if v is not None]
+    _audit(u, "Verbindung geändert", f"{old['name']}: {', '.join(changed) or '–'}")
+    return {"ok": True, "id": old["id"], "changed": changed}
+
+
+@_tool(write=True, title="Test connection")
+async def test_connection(connection: Annotated[str, Field(description="Connection name or id")]) -> Any:
+    """Test a saved connection step by step (DNS, ping, port, protocol, reading the variables once). Reads only."""
+    _user()
+    c = api_v1._conn(connection)
+    r = await run_in_threadpool(diag.run_test, c, store.list_variables(c["id"]), c["id"] in _ctx["manager"].workers)
+    names = {str(v["id"]): v["name"] for v in store.list_variables(c["id"])}
+    vals = {names.get(str(k), str(k)): ({"error": _err(x.get("error"))} if isinstance(x, dict) and x.get("error") else
+                                        (x.get("value") if isinstance(x, dict) else x))
+            for k, x in list((r.get("values") or {}).items())[:200]}
+    steps = [{k: (_err(v) if isinstance(v, str) else v) for k, v in s.items()} for s in r.get("steps") or []]
+    return {"ok": r.get("ok"), "steps": steps, "values": vals, "info": r.get("info") or {}}
+
+
+@_tool(write=True, title="Browse device")
+async def browse_connection(connection: Annotated[str, Field(description="Connection name or id")],
+                            search: Annotated[str, Field(description="Filter by name/label (case-insensitive)")] = "",
+                            limit: Annotated[int, Field(ge=1, le=MAX_LIST)] = 200) -> Any:
+    """Search the device for available variables (only types with browse support). Each item has the params to pass
+    to add_variables."""
+    _user()
+    c = api_v1._conn(connection)
+    if not _ctx["registry"][c["type"]].supports_browse:
+        raise ToolError("This connection type cannot browse")
+    items = await run_in_threadpool(_ctx["browse"], c)
+    items = [i for i in items if _match(str(i.get("name", "")) + " " + str(i.get("label", "")), search)]
+    return _limit(items, limit)
+
+
+class NewVariable(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    params: dict[str, Any] = Field(default_factory=dict, description="Address parameters (see list_connection_types)")
+    unit: str = Field("", max_length=12)
+    scale: float = 1
+    offset: float = 0
+    enabled: bool = True
+    meter: str = Field("", pattern=r"^(|strom_bezug|strom_einspeisung|wasser|gas|waerme|sonstige)$",
+                       description="Meter kind for meter readings (enables consumption), empty = none")
+
+
+@_tool(write=True, title="Add variables")
+def add_variables(connection: Annotated[str, Field(description="Connection name or id")],
+                  variables: Annotated[list[NewVariable], Field(min_length=1, max_length=200)]) -> Any:
+    """Add variables to a connection (max. 200 per call). Existing names are skipped. A running connection restarts."""
+    u = _user()
+    c = api_v1._conn(connection)
+    req = _req(u)
+    _ctx["sql_guard"](req, c["type"])
+    existing = {v["name"] for v in store.list_variables(c["id"])}
+    created, skipped = [], []
+    for nv in variables:
+        if nv.name in existing:
+            skipped.append({"name": nv.name, "reason": "exists"})
+            continue
+        try:
+            vi = _ctx["VariableIn"](name=nv.name, enabled=nv.enabled, scale=nv.scale, offset=nv.offset,
+                                    params=nv.params, unit=nv.unit, meter={"kind": nv.meter, "unit": nv.unit})
+            _ctx["check_var"](c["type"], vi.params)
+            store.create_variable(c["id"], _ctx["var_data"](vi))
+            created.append(nv.name)
+            existing.add(nv.name)
+        except Exception as e:  # noqa: BLE001
+            skipped.append({"name": nv.name, "reason": diag.redact(str(e))[:200]})
+    if created:
+        _ctx["manager"].restart_if_running(c["id"])
+        _audit(u, "Variablen angelegt", f"{c['name']}: {len(created)} ({', '.join(created)[:300]})")
+    return {"created": created, "skipped": skipped}
+
+
+# ---------------------------------------------------------------- ASGI-Endpunkt
+_SECURITY = TransportSecuritySettings(enable_dns_rebinding_protection=False)   # Host/Origin prüft main
+
+
+async def handle(scope, receive, send):
+    """/mcp: zustandslos – je Anfrage ein eigener Sitzungsmanager, damit kein Lifespan nötig ist
+    (läuft so auch im zweiten Web-Zugang der EXE und in Tests)."""
+    from starlette.responses import JSONResponse
+    user = (scope.get("state") or {}).get("user")
+    if not user or user.get("role") not in ("admin", "bearbeiter"):
+        await JSONResponse({"detail": "Keine Berechtigung"}, status_code=403)(scope, receive, send)
+        return
+    tok = user.get("_token") or {}
+    if not RATE.allow(f"{user['username']}:{tok.get('id', '')}"):
+        await JSONResponse({"detail": f"Zu viele Anfragen (max. {RATE_PER_MIN}/min)"}, status_code=429,
+                           headers={"Retry-After": "30"})(scope, receive, send)
+        return
+    mgr = StreamableHTTPSessionManager(app=mcp._lowlevel_server, json_response=True, stateless=True,
+                                       security_settings=_SECURITY, max_request_body_size=MAX_BODY)
+    t = _user_var.set(user)
+    try:
+        async with mgr.run():
+            await mgr.handle_request(scope, receive, send)
+    finally:
+        _user_var.reset(t)
+
+
+class _ASGI:
+    """Als Objekt (nicht Funktion), damit Starlette es als ASGI-App für alle Methoden einhängt."""
+
+    def __init__(self, fn):
+        self.fn = fn
+
+    async def __call__(self, scope, receive, send):
+        await self.fn(scope, receive, send)
+
+
+app = _ASGI(handle)

@@ -39,7 +39,7 @@
     <aside>
       <button id="newConn" class="primary wide">+ Neue Verbindung</button>
       <ul id="connList"></ul>
-      <div class="row space"><a href="#" id="connMulti" class="help">Mehrere auswählen</a></div>
+      <div class="row space"><a href="#" id="connMulti" class="help">Mehrere auswählen</a><a href="#" id="tplManage" class="help">Gerätevorlagen</a></div>
       <div id="connBulkBar" class="card small hidden"><b id="connBulkCount"></b>
         <div class="row"><button id="cbStart">Starten</button><button id="cbStop">Stoppen</button>
         <button id="cbEdit">Bearbeiten …</button><button id="cbDel" class="danger">Löschen</button></div></div>
@@ -332,6 +332,8 @@
   <div class="card">
     <div class="row space"><h2>Variablen</h2>
       <div class="row"><button class="csvExport">CSV exportieren</button><label class="button csvImportLbl">CSV importieren<input type="file" accept=".csv,text/csv" class="csvImport hidden"></label>
+        <button class="tplSave" title="Variablen dieser Verbindung (Adressen, Datentyp, Faktor, Einheit …) als eigene Gerätevorlage speichern – ohne IP, Benutzer oder Passwörter">Als Vorlage speichern …</button>
+        <button class="tplApply" title="Variablen aus einer eigenen Gerätevorlage auswählen und übernehmen">Aus Vorlage …</button>
         <button class="addVar primary">+ Variable</button></div></div>
     <div class="row bulkBar hidden"><b class="bulkCount"></b>
       <button class="bulkOn">Aktivieren</button><button class="bulkOff">Deaktivieren</button>

@@ -18,6 +18,7 @@
     <button data-view="conns" class="tab active">Verbindungen</button>
     <button data-view="targets" class="tab">Datenbanken</button>
     <button data-view="history" class="tab">Verlauf</button>
+    <button data-view="reports" class="tab">Berichte</button>
     <button data-view="diag" class="tab">Diagnose</button>
     <button data-view="notify" class="tab">Benachrichtigung</button>
     <button data-view="backup" class="tab">Sicherung</button>
@@ -90,6 +91,22 @@
         <p class="help" id="hInfo">Links Variablen anhaken. Im Diagramm: Bereich mit der Maus aufziehen = hineinzoomen, Doppelklick = zurück.</p>
       </div>
       <div id="hCharts"></div>
+    </div>
+  </section>
+
+  <!-- Berichte -->
+  <section id="view-reports" class="view hidden">
+    <div class="detail">
+      <div class="card">
+        <div class="row space"><h2>Verbrauchsberichte</h2><button id="newReport" class="primary hidden">+ Bericht</button></div>
+        <div class="row"><label class="inline">Zeitraum für PDF/CSV/Senden
+          <select id="rpWhich"><option value="last">letzter abgeschlossener</option><option value="current">laufender (bis jetzt)</option><option value="date">mit Datum …</option></select></label>
+          <input type="date" id="rpDate" class="hidden"></div>
+        <div class="tablewrap"><table><thead><tr><th>Name</th><th>Art</th><th>Variablen</th><th>Versand</th><th>Zuletzt gesendet</th><th></th></tr></thead>
+          <tbody id="rpList"></tbody></table></div>
+        <pre id="rpResult" class="result"></pre>
+        <p class="help">Zähler (⚡) zeigen den Verbrauch je Stunde, Tag oder Monat aus dem bereinigten Zählerstand, andere Variablen Mittelwert, Minimum und Maximum. Zeitgrenzen in Ortszeit. „mit Datum“: der Zeitraum, der diesen Tag enthält.</p>
+      </div>
     </div>
   </section>
 
@@ -330,5 +347,6 @@
 <script src="/static/users.js"></script>
 <script src="/static/diag.js"></script>
 <script src="/static/alarms.js"></script>
+<script src="/static/reports.js"></script>
 </body>
 </html>

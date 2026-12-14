@@ -327,7 +327,9 @@ def export_all():
     vnames = {v["id"]: (c["name"], v["name"]) for c in conns for v in c["variables"]}
     al = [{**r, "ref": list(vnames[r["vid"]])} for r in (get_setting("alarms", {}) or {}).get("rules", [])
           if r.get("vid") in vnames]
-    return {"version": 2, "targets": tg, "connections": conns, "notify": nt, "alarms": al}
+    rp = [{**r, "refs": [list(vnames[v]) for v in r.get("items", []) if v in vnames]}
+          for r in (get_setting("reports", {}) or {}).get("items", [])]
+    return {"version": 2, "targets": tg, "connections": conns, "notify": nt, "alarms": al, "reports": rp}
 
 
 def import_all(data, replace=False):
@@ -373,6 +375,25 @@ def import_all(data, replace=False):
                     pass
             if out:
                 set_setting("alarms", {"rules": out})
+        reps = data.get("reports")
+        if isinstance(reps, list) and reps and not (get_setting("reports", {}) or {}).get("items"):
+            out = []
+            for r in reps[:50]:
+                if not isinstance(r, dict):
+                    continue
+                items = [var_map.get(tuple(x)) for x in r.get("refs") or [] if isinstance(x, list) and len(x) == 2]
+                items = [v for v in items if v is not None]
+                if items and r.get("target") in id_map:
+                    from .i18n import languages
+                    from .report import clean as clean_report
+                    chans = {str(c.get("id")) for c in (get_setting("notify", {}) or {}).get("channels", [])}
+                    try:
+                        out.append(clean_report({**r, "items": items, "target": id_map[r["target"]]}, set(items),
+                                                {id_map[r["target"]]}, chans, set(languages())))
+                    except ValueError:
+                        pass
+            if out:
+                set_setting("reports", {"items": out})
 
 
 def secure_files():

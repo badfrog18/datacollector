@@ -110,18 +110,28 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Emulator (Android 14, AOSP ohne Google-Dienste)
         if: github.event_name != 'push'
+        timeout-minutes: 15
         run: |
           export JAVA_HOME=$JAVA_HOME_17_X64
           SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           SM="$SDK/cmdline-tools/latest/bin/sdkmanager"
           IMG="system-images;android-34;default;x86_64"
-          yes | "$SM" --install emulator platform-tools "$IMG" > /dev/null
+          yes | "$SM" --install emulator platform-tools "$IMG" > "$RUNNER_TEMP/sdk.log" || { tail -30 "$RUNNER_TEMP/sdk.log"; exit 1; }
+          ls "$SDK/system-images/android-34/default/x86_64" | head
           echo no | "$SDK/cmdline-tools/latest/bin/avdmanager" create avd -n ci -k "$IMG" --force
           nohup "$SDK/emulator/emulator" -avd ci -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect \
-            -memory 3072 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+            -camera-back none -camera-front none -memory 3072 > "$RUNNER_TEMP/emulator.log" 2>&1 &
           ADB="$SDK/platform-tools/adb"
-          "$ADB" wait-for-device
-          for i in $(seq 1 120); do [ "$("$ADB" shell getprop sys.boot_completed | tr -d '\r')" = "1" ] && break; sleep 3; done
+          ls -la /dev/kvm || true
+          booted=""
+          for i in $(seq 1 150); do
+            if [ "$(timeout 5 "$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then booted=1; break; fi
+            sleep 4
+          done
+          if [ -z "$booted" ]; then
+            echo "::error::Emulator nicht hochgefahren (10 min)"; tail -60 "$RUNNER_TEMP/emulator.log"; exit 1
+          fi
+          tail -5 "$RUNNER_TEMP/emulator.log"
           "$ADB" shell settings put global window_animation_scale 0
           "$ADB" shell settings put global transition_animation_scale 0
           echo "ADB=$ADB" >> "$GITHUB_ENV"
@@ -149,6 +159,7 @@ jobs:
       - name: Logcat auf Abstürze prüfen
         if: always() && github.event_name != 'push'
         run: |
+          mkdir -p shots; cp "$RUNNER_TEMP/emulator.log" shots/ 2>/dev/null || true
           $ADB logcat -d > shots/logcat.txt || true
           grep -n "FATAL EXCEPTION" -A20 shots/logcat.txt && exit 1 || true
           grep -c "dc_app" "$RUNNER_TEMP/dc/server.log" || true

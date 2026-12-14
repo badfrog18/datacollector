@@ -4,6 +4,14 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.24.0] – 2026-12-14
+
+Keine inkompatiblen Änderungen (kein BREAKING). Update wie gewohnt; neue Tabellen/Spalten legt der Collector beim Start bzw. beim ersten Schreiben selbst an. **Grafana-Dashboards neu importieren** (InfluxDB-Fehler behoben, Einheit im Namen).
+
+### Dokumentation
+- Wiki DE/EN: neue Seiten BACnet/IP, EtherNet/IP, Dashboard und App, Verbrauchsberichte, Aufbewahrung und Verdichtung, Health-Check und Prometheus, REST-API und Tokens, KI-Assistenten (MCP) mit Einrichtung für Claude Code und Claude Desktop. Ergänzt: zusätzliches Sicherungsziel, eigene Gerätevorlagen, Einheit je Variable (auch SQL-Spalte `einheit`/Influx-Tag `unit`), Variablenliste im Verlauf, Grafana neu importieren, Umgebungsvariablen `BACKUP_PASSPHRASE`, `MONITORING_TOKEN`, `HEALTHCHECK_STRICT`, Rechte von API-Tokens. README DE/EN entsprechend.
+- Unraid-Vorlage: neue Felder *Backup passphrase*, *Monitoring token* und *Strict health check* (erweiterte Ansicht), Beschreibung um die neuen Funktionen ergänzt. docker-compose.yml: neue Variablen als Kommentar, Beispielpasswort durch Platzhalter ersetzt.
+
 ### Hinzugefügt
 - Weboberfläche zeigt das Datencollector-Symbol als Favicon im Browser-Tab (auch auf Anmelde- und Einrichtungsseite) und als Home-Bildschirm-Symbol auf iOS/Android.
 
@@ -67,7 +75,7 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 - Grafana-Dashboard InfluxDB: „Verbrauch je Tag“ lief unter Grafana 10.4 auf einen Flux-Fehler (`undefined identifier`), weil 10.4 einen einzelnen Zähler bei `:json` ohne Anführungszeichen einsetzt. Getestet mit Grafana 10.4, 11.6 und 13.0.
 
 ### Sicherheit
-- Sicherheitsprüfung vor v0.24.0 (AuthN/AuthZ aller Endpunkte, Injection, SSRF, Geheimnisse, Uploads, Limits, Abhängigkeiten, Docker, EXE). Kein kritischer Befund; behoben:
+- Sicherheitsprüfung vor v0.24.0 (AuthN/AuthZ aller Endpunkte, Injection, SSRF, Geheimnisse, Uploads, Limits, Abhängigkeiten, Docker, EXE). Abhängigkeiten mit pip-audit geprüft: keine bekannten Schwachstellen. Kein kritischer Befund; behoben:
 - **API-Tokens kommen nicht mehr an Sicherungen** (hoch): Mit dem Token eines Admins ließ sich eine Konfig-Sicherung herunterladen – auch mit Umfang „nur lesen“. Die Sicherung enthält alle Passwörter der Verbindungen und Datenbanken sowie die Passwort-Hashes. Mit Schreib-Token waren zudem Hochladen und Wiederherstellen möglich (ersetzt die Benutzer). Mit Token jetzt gesperrt: Sicherung herunterladen, hochladen, wiederherstellen, löschen, Sicherungs-Einstellungen und zusätzliches Sicherungsziel ändern/testen/abgleichen. Erlaubt bleiben Liste, Stand des zusätzlichen Ziels und „Jetzt sichern“. Sitzung (Oberfläche) und Basic-Auth sind unverändert. API-Tokens gibt es erst seit dieser Version, daher nicht BREAKING.
 - **Lese-Tokens lösen keine Tests mehr aus** (mittel): Verbindungstest/Diagnose (auch mit frei wählbarer Adresse), Durchsuchen, Datenbank-Test (legt Testpunkt bzw. Tabelle an), Test-Benachrichtigung und ETS-Import brauchen jetzt ein Schreib-Token – wie schon die MCP-Werkzeuge. Mit Lese-Token gehen an POSTs nur noch Verlauf, Verbrauch, Ansichten, Dashboard-Verlaufslinien, Bericht erzeugen, Verdichtungs-Vorschau und `/mcp`.
 - **Größe von Anfragen begrenzt** (mittel): Anmeldung und Ersteinrichtung (ohne Anmeldung erreichbar) nehmen höchstens 64 KB an und verlangen `Content-Length` (sonst 411/413); alle übrigen Aufrufe höchstens 70 MB. Vorher konnte eine riesige Anfrage an `/api/login` den Arbeitsspeicher füllen.

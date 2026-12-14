@@ -23,9 +23,14 @@ services:
       # - ALLOWED_HOSTS=collector.firma.local,192.168.178.60
       # optional: Notfall-Zugang als Admin (Benutzer werden in der WebUI verwaltet)
       # - WEBUI_USER=admin
-      # - WEBUI_PASSWORD=geheim
+      # - WEBUI_PASSWORD=<langes-passwort>
       # optional: Konfig-Sicherungen in eigenen Ordner (zusätzlich Volume /pfad/backups:/backups)
       # - BACKUP_DIR=/backups
+      # optional: Passphrase für verschlüsselte Sicherungen am zusätzlichen Ziel (SMB/S3/WebDAV), mind. 12 Zeichen
+      # - BACKUP_PASSPHRASE=<lange-passphrase>
+      # optional: Token für /health?details=1 und /metrics (Prometheus), streng geprüfter HEALTHCHECK
+      # - MONITORING_TOKEN=<zufaelliges-token>
+      # - HEALTHCHECK_STRICT=1
       # optional: InfluxDB vorbelegen (sonst in der WebUI eintragen)
       # - INFLUX_URL=http://192.168.x.x:8086
       # - INFLUX_ORG=home

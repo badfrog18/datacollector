@@ -6,6 +6,8 @@ Reiter **Datenbanken → + Neue Datenbank**. Es können beliebig viele Datenbank
 
 * **Measurement** = Verbindungsname (oder eigenes, pro Verbindung oder Variable), **Tag** `connection=<Verbindungsname>` plus eigene Tags, **Feld** = Variablenname, Wert × Faktor + Offset.
 * Alle Zahlen werden als Float geschrieben, damit es keine Feldtyp-Konflikte gibt.
+* **Einheit als Tag „unit“ schreiben** (Standard aus): schreibt die Einheit der Variable als Tag `unit`. Achtung: ein zusätzlicher Tag legt für bestehende Reihen eine neue Serie an.
+* **Aufbewahrung und Verdichtung** (Standard aus) – siehe [eigene Seite](retention.md).
 * Token in InfluxDB unter *Load Data → API Tokens* anlegen (Schreibrecht auf den Bucket genügt; Leserecht für den Verlauf).
 * **InfluxDB 1.8:** Token als `benutzer:passwort`, Bucket als `datenbank/autogen`, Organisation leer.
 
@@ -43,7 +45,7 @@ In der Datenbank-Einstellung werden zwei Dinge gewählt:
 * **Tabellen:** *Eine Tabelle für alle Werte* (Name im Feld *Tabelle*, Standard `messwerte`) oder *Eigene Tabelle je Measurement*. Dann bestimmt das Feld **Measurement / Tabelle** der Verbindung oder einzelner Variablen die Tabelle, z. B. Verbindung „Fronius“ mit Measurement `pv` → Tabelle `pv`. Optional mit Präfix (`dc_` → `dc_pv`). Namen werden vereinfacht: klein, Umlaute ausgeschrieben, Sonderzeichen `_` („PV Anlage“ → `pv_anlage`).
 * **Format:** *Zeilen* (eine Zeile pro Wert) oder *Spalten* (eine Zeile pro Zeitpunkt, jede Variable eine Spalte – in Excel/Grafana oft übersichtlicher).
 
-**Fehlende Tabellen werden automatisch angelegt**, im Spaltenformat auch fehlende Spalten. Bestehende Tabellen und Daten werden nie verändert oder gelöscht.
+**Fehlende Tabellen werden automatisch angelegt**, im Spaltenformat auch fehlende Spalten, im Zeilenformat die Spalte `einheit` (per `ALTER TABLE … ADD` beim ersten Schreiben; fehlt dafür das Recht, wird ohne Einheit weitergeschrieben). Vorhandene Daten werden nie verändert oder gelöscht – außer mit eingeschalteter und bestätigter [Aufbewahrung und Verdichtung](retention.md).
 
 ### Zeilenformat
 
@@ -57,6 +59,7 @@ In der Datenbank-Einstellung werden zwei Dinge gewählt:
 | `wert_num` | Zahlenwert (bool als 0/1) |
 | `wert_text` | Textwert, falls keine Zahl |
 | `tags` | weitere Tags als JSON |
+| `einheit` | [Einheit der Variable](writing.md#einheit-je-variable), z. B. `kWh` (VARCHAR(16), leer wenn keine) |
 
 ### Spaltenformat
 

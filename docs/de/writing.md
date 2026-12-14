@@ -14,6 +14,14 @@ Gespeichert wird `Rohwert × Faktor + Offset`. Beispiel: Zähler in Wh, gewünsc
 
 > Bis Version 0.21 wurde der Faktor bei Einzelwerten beim Schreiben versehentlich doppelt angewendet (die Anzeige war richtig). Ab 0.22.0 ist das behoben; ältere Daten mit Faktor ≠ 1 sind entsprechend falsch skaliert.
 
+## Einheit je Variable
+
+Feld **Einheit** im Variablen-Dialog (mit Vorschlägen wie W, kWh, °C), in der Massenänderung (`-` = leeren) und als Spalte `einheit` im CSV-Export/-Import. Angezeigt in Variablenliste, Verlauf, Dashboard, Betrachter-Seite, Diagnose, Berichten und Grenzwert-Alarmen (z. B. „PAC = 12 W (Bedingung: < 50 W)“).
+
+* Beim Übernehmen aus *Variablen suchen* wird die Einheit vorbelegt, wo sie bekannt ist: Modbus-Vorlagen, KNX-Datenpunkttyp (auch ETS-Import), Home Assistant, SML/D0, BACnet.
+* Zähler übernehmen die Einheit der Variable (früheres eigenes Feld beim Zähler wurde beim Update automatisch übernommen).
+* In die Datenbank geht die Einheit nur, wenn gewünscht: SQL-Zeilenformat Spalte `einheit`, InfluxDB Tag `unit` (Option am Ziel, Standard aus), siehe [Datenbanken](databases.md).
+
 ## Puffer bei Datenbank-Ausfall
 
 Fällt eine Datenbank aus, puffert der Collector für genau diese Datenbank und schreibt alles nach, sobald sie wieder erreichbar ist.
@@ -26,7 +34,7 @@ Fällt eine Datenbank aus, puffert der Collector für genau diese Datenbank und 
 
 * **Mehrere Verbindungen:** *Mehrere auswählen* → Verbindungen anhaken → **Starten**, **Stoppen**, **Löschen** oder **Bearbeiten …** (Intervall, Measurement, Tags, Schreibmodus, Ziel-Datenbanken). Nur ausgefüllte Felder werden geändert.
 * **Mehrere Variablen:** links anhaken → **Aktivieren**, **Deaktivieren**, **Löschen** oder **Gemeinsam bearbeiten …** (Faktor, Offset, Measurement, Tags, Schreibmodus, Datentyp …).
-* **CSV exportieren / importieren:** Variablenliste als CSV (`;`, öffnet in Excel). Vorhandene Namen werden aktualisiert, neue angelegt. Spalten: `name`, `enabled`, `scale`, `offset`, `measurement`, `tags`, `schreiben`, `totzone`, `spaetestens_s` und die Parameter des Verbindungstyps. So lassen sich Variablen auch zwischen Verbindungen kopieren.
+* **CSV exportieren / importieren:** Variablenliste als CSV (`;`, öffnet in Excel). Vorhandene Namen werden aktualisiert, neue angelegt. Spalten: `name`, `enabled`, `scale`, `offset`, `measurement`, `tags`, `schreiben`, `totzone`, `spaetestens_s`, `einheit` und die Parameter des Verbindungstyps. So lassen sich Variablen auch zwischen Verbindungen kopieren.
 
 ## Sicherung
 

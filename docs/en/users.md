@@ -5,13 +5,14 @@ Applies to all versions. The interface is **never reachable without login**; the
 | Role | may |
 |---|---|
 | **Admin** | everything: connections, variables, databases, notifications, backup, users, domain login |
-| **Editor** | connections, variables, history and views (no databases, notifications, backup, users, SQL sources) |
-| **Viewer** | only shared views under `/ansicht`, time range freely selectable |
+| **Editor** | connections, variables, history, views, dashboards, downloading reports (no databases, notifications, backup, users, SQL sources) |
+| **Viewer** | only shared views under `/ansicht` and shared dashboards, time range freely selectable; no API access |
 
 * Tab **Users**: create, lock, reset password, change role. Everyone can change their own password (min. 8 characters). Passwords are stored only as a hash (PBKDF2).
 * After 5 failed attempts the user name is locked for 5 minutes (20 failed attempts per IP). Sessions expire after 12 h without use (`SESSION_HOURS`).
 * **Audit log:** logins, failed attempts and every change with user and time (last 5000 entries).
 * The last active admin cannot be deleted, locked or demoted.
+* **API tokens** for scripts, n8n and AI assistants are created by an admin under **Users → API tokens**, see [REST API and tokens](api.md).
 * Scripts can call the API with HTTP Basic (`-u user:password`); in the browser only the login page counts.
 
 ## Login with a domain account (Active Directory)

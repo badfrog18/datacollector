@@ -4,12 +4,16 @@
 
 Liest Werte aus Geräten und schreibt sie in eine oder mehrere Datenbanken. Läuft als Docker-Container (z. B. auf Unraid), als Windows-Programm oder direkt auf einem Raspberry Pi.
 
-* **Quellen (Verbindungen):** Siemens S7 (S7CommPlus), Siemens S7 (PUT/GET), Modbus TCP mit Gerätevorlagen (Wechselrichter SMA, Fronius, SolarEdge/SunSpec, Huawei, Kostal, Victron, Sungrow, SolaX, GoodWe, Growatt; Zähler Eastron; Wallboxen KEBA, Alfen, Phoenix/Wallbe, Webasto, Mennekes; Wärmepumpen Lambda, iDM, Stiebel Eltron, Nibe), Modbus RTU (RS485), MQTT, OPC UA, SNMP, Fronius (Solar API), KEBA-Wallbox (UDP), go-e Charger, evcc, HTTP/REST (JSON), Shelly, Tasmota, Home Assistant, IP-Symcon, KNX (KNXnet/IP), Stromzähler-Lesekopf (SML/D0, USB/TCP/WLAN), Wasserzähler (AI-on-the-Edge), SQL-Abfragen (MSSQL/MariaDB/PostgreSQL), berechnete Variablen (Formeln), Simulator
+* **Quellen (Verbindungen):** Siemens S7 (S7CommPlus), Siemens S7 (PUT/GET), Modbus TCP mit Gerätevorlagen (Wechselrichter SMA, Fronius, SolarEdge/SunSpec, Huawei, Kostal, Victron, Sungrow, SolaX, GoodWe, Growatt; Zähler Eastron; Wallboxen KEBA, Alfen, Phoenix/Wallbe, Webasto, Mennekes; Wärmepumpen Lambda, iDM, Stiebel Eltron, Nibe), Modbus RTU (RS485), MQTT, OPC UA, BACnet/IP, EtherNet/IP (Allen-Bradley, Omron), SNMP, Fronius (Solar API), KEBA-Wallbox (UDP), go-e Charger, evcc, HTTP/REST (JSON), Shelly, Tasmota, Home Assistant, IP-Symcon, KNX (KNXnet/IP), Stromzähler-Lesekopf (SML/D0, USB/TCP/WLAN), Wasserzähler (AI-on-the-Edge), SQL-Abfragen (MSSQL/MariaDB/PostgreSQL), berechnete Variablen (Formeln), Simulator
 * **Geräteliste:** alle unterstützten Geräte mit Schnittstelle und Teststand stehen in [GERAETE.md](GERAETE.md).
 * **Ziele (Datenbanken):** InfluxDB 2.x, Microsoft SQL Server, MariaDB/MySQL, PostgreSQL – pro Verbindung auswählbar
 * **Verlauf und Benutzer:** Diagramme direkt aus der Datenbank, voreingestellte Ansichten für Betrachter im Browser, Benutzerverwaltung mit Rollen (Admin/Bearbeiter/Betrachter) und Anmeldung mit Active-Directory-Konto
 * **Überwachung:** Verbindungstest in Stufen (DNS → Ping → Port → Protokoll → Testwert) mit Fehlererklärung, Diagnose-Seite (Lesedauern, Schreibraten, Puffer, letzte Fehler), Benachrichtigung bei Störungen und Grenzwert-Alarme je Variable
-* **Konfig-Sicherung:** täglich automatisch, Herunterladen, Hochladen, Wiederherstellen; fertige **Grafana-Dashboards** für alle Datenbanken unter [grafana/](grafana/README.md)
+* **Dashboard und App:** Kacheln mit Live-Werten, Gauges und Verlaufslinien unter `/dashboard`, als App aufs Handy installierbar (PWA)
+* **Berichte:** Verbrauchsberichte als PDF/CSV je Tag, Woche, Monat oder Jahr, zeitgesteuert per Mail, Telegram & Co.
+* **Einheit je Variable** (W, kWh, °C …) in Oberfläche, Alarmen, Berichten, SQL-Spalte bzw. InfluxDB-Tag und Grafana; **Aufbewahrung und Verdichtung** je Datenbank (opt-in)
+* **Schnittstellen:** REST-API `/api/v1` mit API-Tokens und OpenAPI-Doku (`/api-docs`), **MCP-Server** `/mcp` für KI-Assistenten wie Claude, `/health` und Prometheus-`/metrics`
+* **Konfig-Sicherung:** täglich automatisch, Herunterladen, Hochladen, Wiederherstellen, zusätzlich verschlüsselt auf SMB, S3 oder WebDAV; eigene Gerätevorlagen exportieren/importieren; fertige **Grafana-Dashboards** für alle Datenbanken unter [grafana/](grafana/README.md)
 * **Sprachen:** Deutsch, English, Français, Italiano, Español, Nederlands, Polski, Čeština – pro Benutzer umschaltbar (siehe *Sprache*)
 
 Alles wird über die Weboberfläche eingerichtet: Verbindung anlegen, Variablen wählen, starten.
@@ -31,6 +35,15 @@ Alles wird über die Weboberfläche eingerichtet: Verbindung anlegen, Variablen 
 | `app/formula.py` | Formel-Parser für berechnete Variablen (ohne `eval`) |
 | `app/diag.py` | Verbindungstest in Stufen, Diagnose-Daten, Maskierung von Geheimnissen |
 | `app/backup.py` | Automatische Konfig-Sicherung und Wiederherstellen |
+| `app/remote_backup.py` | Zusätzliches Sicherungsziel (SMB, S3, WebDAV), AES-Verschlüsselung |
+| `app/api_v1.py`, `app/apitokens.py` | REST-API `/api/v1` und API-Tokens |
+| `app/mcp_server.py` | MCP-Server `/mcp` für KI-Assistenten |
+| `app/health.py` | `/health` und Prometheus-`/metrics` |
+| `app/dashboard.py` | Dashboards (Kacheln) |
+| `app/report.py` | Verbrauchsberichte (PDF/CSV) und Versand |
+| `app/retention.py` | Aufbewahrung und Verdichtung je Datenbank |
+| `app/devtemplates.py` | Eigene Gerätevorlagen (Export/Import) |
+| `app/units.py` | Einheit je Variable |
 | `app/auth.py` | Benutzer, Rollen, Anmeldung (lokal und Active Directory/LDAP), Ansichten, Änderungsprotokoll |
 | `app/i18n.py` | Übersetzung für Benachrichtigungen und das Windows-Tray |
 | `app/static/i18n.js` | Sprachumschaltung der Weboberfläche |
@@ -157,6 +170,8 @@ Standardmäßig wird jeder gelesene Wert geschrieben (jede Abfrage). In den Verb
 
 Reiter **Verlauf**: Datenbank wählen, links bis zu 8 Variablen anhaken, Zeitraum wählen (1 h … 5 Jahre). Die Werte werden direkt aus InfluxDB, MSSQL, MariaDB oder PostgreSQL gelesen und auf ca. 1 Punkt pro Bildschirmpixel gemittelt, damit auch ein Jahr flott lädt. Im Diagramm Bereich aufziehen = Zoom, Doppelklick = zurück; beim Überfahren der Kurve zeigt ein Feld neben dem Mauszeiger Zeit und Wert (zusätzlich in der Legende); *CSV* exportiert die angezeigten Daten. Zeiten ohne Wert (z. B. bei *Schreiben nur bei Änderung*) werden überbrückt, die Linie läuft durch und das Feld am Mauszeiger zeigt den zuletzt gültigen Wert. Wer Ausfälle sehen will, wählt *Lücke ab 15 min / 1 h / 6 h zeigen*: dann wird die Linie bei längeren Pausen unterbrochen (einzelne Werte dazwischen erscheinen als Punkt). Die Einstellung gilt auch auf der Betrachter-Seite und wird im Browser gemerkt. Standardmäßig bekommt jede Variable ein eigenes Diagramm (unterschiedliche Einheiten), abschaltbar.
 
+Die Variablenliste links zeigt lange Namen vollständig, fasst Variablen mit gemeinsamem Präfix (z. B. DB-Name) unter einer Zwischenüberschrift zusammen und lässt Verbindungen und Gruppen auf- und zuklappen; die Seitenleiste ist an der unteren rechten Ecke breiter ziehbar. Y-Achse, Legende und Tooltip zeigen die **Einheit** der Variable (Feld *Einheit* im Variablen-Dialog, bei *Variablen suchen* oft vorbelegt).
+
 ### Zähler: Verbrauch je Stunde, Tag, Woche, Monat, Jahr
 
 Für Strom-, Wasser-, Gas- und Wärmezähler (Lesekopf, AI-on-the-Edge, Modbus-Zähler, Smart Meter, Wallbox-Energiezähler …):
@@ -219,6 +234,17 @@ Ist eine gestartete Verbindung oder eine aktive Datenbank länger als die einges
 Die Sprache der Meldungen wird im selben Reiter unter *Sprache der Meldungen* eingestellt (unabhängig von der Sprache der Oberfläche).
 
 **Grenzwert-Alarme:** im selben Reiter Regeln je Variable mit *über*, *unter*, *gleich*, *ungleich* oder *kein neuer Wert seit X min*, mit Hysterese, Verzögerung und optionalem Zeitfenster (z. B. „PV unter 50 W zwischen 10:00 und 16:00“). Meldung beim Kommen und mit Entwarnung beim Gehen. Details im [Wiki](https://badfrog18.github.io/datacollector/notifications/).
+
+## Dashboard, Berichte, Schnittstellen
+
+* **Dashboard** (`/dashboard`): frei anordenbare Kacheln *Wert*, *Anzeige* (Gauge) und *Verlaufslinie*, Warngrenzen, mehrere Dashboards, für Betrachter freigebbar. Über HTTPS als App installierbar (PWA). [Wiki](https://badfrog18.github.io/datacollector/dashboard/)
+* **Berichte** (Reiter *Berichte*): Verbrauch der Zähler und Ø/Min/Max anderer Variablen als PDF/CSV, herunterladen oder zeitgesteuert an die Benachrichtigungskanäle (mit Anhang bei E-Mail, Telegram, ntfy, Pushover, Discord). [Wiki](https://badfrog18.github.io/datacollector/reports/)
+* **Aufbewahrung und Verdichtung** (je Datenbank, Standard aus): Rohwerte N Tage, danach Mittelwerte (Zähler: Höchstwert), optional Stundenmittel und Löschen; läuft erst nach Vorschau und Bestätigung. [Wiki](https://badfrog18.github.io/datacollector/retention/)
+* **REST-API und API-Tokens:** lesende API `/api/v1` (Werte, Verlauf, Verbrauch …), Tokens je Benutzer mit Umfang *nur lesen* / *lesen und ändern* und Ablauf, Swagger-Doku unter `/api-docs`. [Wiki](https://badfrog18.github.io/datacollector/api/)
+* **MCP-Server** (`/mcp`): Claude Desktop, Claude Code & Co. fragen den Collector direkt („Wie viel hat die PV letzte Woche erzeugt?“); mit Schreib-Token auch Verbindungen anlegen. Kein Löschen, kein Schreiben auf Geräte. Einrichtung mit Beispiel im [Wiki](https://badfrog18.github.io/datacollector/mcp/).
+* **Health und Prometheus:** `/health` (ok/degraded/fail, 503 bei fail), `/health?details=1` und `/metrics` mit Token (`MONITORING_TOKEN` oder Reiter *Diagnose*). `HEALTHCHECK_STRICT=1` macht den Docker-HEALTHCHECK streng. [Wiki](https://badfrog18.github.io/datacollector/monitoring/)
+* **Zusätzliches Sicherungsziel:** Sicherungen zusätzlich auf SMB, S3 oder WebDAV, standardmäßig AES-256-verschlüsselt (Passphrase in der Oberfläche oder `BACKUP_PASSPHRASE`). [Wiki](https://badfrog18.github.io/datacollector/backup/)
+* **Eigene Gerätevorlagen:** *Als Vorlage speichern …* bei jeder Verbindung, Export/Import als JSON unter *Gerätevorlagen*. [Wiki](https://badfrog18.github.io/datacollector/connections/#eigene-geratevorlagen)
 
 ## Sprache
 
@@ -387,6 +413,14 @@ Universeller Adapter für alles, was Werte als JSON über HTTP liefert (Wechselr
 * Variable = Objekt-ID (z. B. `12345`). Alle Variablen werden gesammelt in einer Anfrage gelesen.
 * **Variablen suchen** listet alle Variablen mit Ort im Objektbaum (max. 2000); mit „Suchen ab Objekt-ID“ nur unterhalb einer Kategorie.
 
+## BACnet/IP
+
+Gebäudeleittechnik (Heizung, Lüftung, Klima, Zähler). Objekte als `analog-input,1` oder kurz `AI1`, Eigenschaft standardmäßig `present-value`. Gebündeltes Lesen per ReadPropertyMultiple, Geräte-Instanz per Who-Is, Geräte hinter BACnet-Router über `Netz:MAC`. *Variablen suchen* liest die Objektliste. Funktioniert im Docker-Bridge-Netz. Details im [Wiki](https://badfrog18.github.io/datacollector/connections/bacnet/).
+
+## EtherNet/IP
+
+Allen-Bradley ControlLogix/CompactLogix/Micro800 mit symbolischen Tags (Tag-Liste durchsuchen), Omron NJ/NX über veröffentlichte Netzwerkvariablen und CIP-Objekt-Attribute beliebiger Geräte als `@Klasse/Instanz/Attribut`. TCP 44818. Details im [Wiki](https://badfrog18.github.io/datacollector/connections/ethernetip/).
+
 ## SNMP
 
 * v1, v2c (Community) und v3 (Benutzer, SHA/SHA-256/SHA-512/MD5, AES/DES).
@@ -477,6 +511,7 @@ Der Collector fragt alle 12 Stunden bei GitHub nach der neuesten Version (nur di
 * **Passwörter und Tokens** von Geräten und Datenbanken zeigt die Oberfläche nie an (`********`). Wird die Adresse, der Port oder die Verschlüsselung einer Verbindung geändert, muss das Passwort neu eingegeben werden – so kann niemand eine Verbindung auf einen eigenen Rechner umbiegen und sich das gespeicherte Passwort schicken lassen.
 * **Export** (*Sicherung*) enthält keine Passwörter, Tokens und HTTP-Header. Nach einem Import diese neu eintragen.
 * **Konfig-Sicherungen** enthalten dagegen Passwörter/Tokens und Passwort-Hashes (ohne Sitzungen), damit das Wiederherstellen vollständig ist. Nur Admins dürfen sie herunterladen, hochladen und einspielen; Dateien 0600, Ordner 0700. Hochgeladene Dateien werden vorher geprüft (SQLite, Integrität, Tabellen, keine Trigger/Views, Version). Sicherungsordner bzw. Freigabe entsprechend schützen.
+* **API-Tokens** nur als SHA-256 gespeichert, höchstens mit den Rechten ihres Benutzers; mit Token gesperrt: Benutzer/Tokens verwalten, eigenes Passwort, Sicherungen herunterladen/hochladen/wiederherstellen. Lese-Tokens lösen keine Tests aus. Anmeldung/Einrichtung nehmen höchstens 64 KB an.
 * **Formeln** werden mit einem eigenen Parser ausgewertet, nie mit `eval`.
 * **Sprachdateien** sind reine Daten: Übersetzungen werden nur als Text eingesetzt (nie als HTML), der Sprachcode wird streng geprüft (keine Pfade).
 * Schutz gegen Fremdseiten-Angriffe (CSRF: eigener Kopf + Origin-Prüfung), Sicherheits-Header (CSP, `X-Frame-Options`). Optional `ALLOWED_HOSTS=collector.firma.local,192.168.178.60` – dann werden nur diese Hostnamen angenommen.

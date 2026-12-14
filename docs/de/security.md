@@ -4,6 +4,11 @@
 * **Passwörter und Tokens** von Geräten und Datenbanken zeigt die Oberfläche nie an. Ändert sich Adresse, Port oder Verschlüsselung einer Verbindung, muss das Passwort neu eingegeben werden – so kann niemand eine Verbindung auf einen eigenen Rechner umbiegen und sich das Passwort schicken lassen.
 * **Export** enthält keine Passwörter, Tokens und HTTP-Header.
 * **Konfig-Sicherungen** enthalten dagegen Passwörter/Tokens und Passwort-Hashes (ohne Sitzungen), damit das Wiederherstellen vollständig ist. Nur Admins können sie herunterladen, hochladen und einspielen; Dateien sind 0600, der Ordner 0700. Hochgeladene Dateien werden vor dem Einspielen geprüft (SQLite, Integrität, Tabellen, keine Trigger/Views, Version). Siehe [Konfig-Sicherung](backup.md).
+* **API-Tokens** ([REST-API](api.md), [MCP](mcp.md)): nur als SHA-256 gespeichert, höchstens die Rechte ihres Benutzers, Umfang *nur lesen* oder *lesen und ändern*, mit Ablauf und widerrufbar. Mit Token gesperrt: Benutzer/Tokens verwalten, Domänen-Anmeldung, eigenes Passwort sowie Sicherungen herunterladen, hochladen, wiederherstellen und Sicherungs-Einstellungen. Lese-Tokens lösen keine Tests, kein Durchsuchen und keinen ETS-Import aus. 20 falsche Tokens sperren die IP für 5 min.
+* **MCP** (`/mcp`): kein Löschen, kein Schreiben auf Geräte, 120 Aufrufe je Token und Minute, Antworten ohne Zugangsdaten.
+* **Anfragegröße begrenzt:** Anmeldung und Ersteinrichtung höchstens 64 KB und nur mit `Content-Length`, alle übrigen Aufrufe höchstens 70 MB.
+* **`/health`** liefert ohne Anmeldung nur den Gesamtzustand; Details und `/metrics` nur mit Token und ohne Adressen, Fehlertexte oder Zugangsdaten ([Health-Check](monitoring.md)).
+* **Zusätzliches Sicherungsziel:** Sicherungen standardmäßig AES-256-verschlüsselt, Passphrase nie im Protokoll oder in der Oberfläche ([Konfig-Sicherung](backup.md)).
 * **Formeln** werden mit einem eigenen Parser ausgewertet, nie mit `eval` – über eine Formel lässt sich kein Code ausführen.
 * **Verbindungstest/Diagnose:** nur Admin und Bearbeiter; Ping läuft ohne Shell und nur mit geprüfter IP-Adresse, Passwörter in Fehlermeldungen werden maskiert.
 * **CSRF-Schutz** (eigener Kopf + Origin-Prüfung), Sicherheits-Header (CSP, `X-Frame-Options`), optional `ALLOWED_HOSTS`.

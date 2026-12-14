@@ -28,3 +28,5 @@ Reiter **Diagnose** (Admin und Bearbeiter), aktualisiert sich alle 5 s:
 * **Datenbanken:** Schreib- und Eingangsrate (Datensätze/min, Mittel über 5 min), Pufferfüllstand, verworfene Datensätze, letzter Schreibzeitpunkt. Wächst der Puffer, ist die Eingangsrate höher als die Schreibrate.
 * **Letzte Fehler** je Verbindung und Datenbank und **letzte Warnungen** aus dem Protokoll.
 * **System:** Version, Laufzeit, Umgebung, freier Speicher im Datenordner.
+
+Für externe Überwachung (Uptime Kuma, Prometheus, Docker-HEALTHCHECK) gibt es [`/health` und `/metrics`](monitoring.md).

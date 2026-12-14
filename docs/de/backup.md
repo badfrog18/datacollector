@@ -1,6 +1,6 @@
 # Konfig-Sicherung
 
-Reiter **Sicherung** (nur Admin). Gesichert wird die komplette Konfiguration (`collector.db`): Verbindungen, Variablen, Datenbanken, Benutzer, Ansichten, Benachrichtigung und Alarme. Die Messwerte selbst liegen in den Datenbanken und sind nicht enthalten.
+Reiter **Sicherung** (nur Admin). Gesichert wird die komplette Konfiguration (`collector.db`): Verbindungen, Variablen, Datenbanken, Benutzer, API-Tokens, Ansichten, Dashboards, Berichte, Gerätevorlagen, Benachrichtigung und Alarme. Die Messwerte selbst liegen in den Datenbanken und sind nicht enthalten.
 
 ## Automatisch
 
@@ -17,6 +17,24 @@ Standard: `<Datenordner>/backups`. Mit der Umgebungsvariable `BACKUP_DIR` ein an
 
 Der Container legt den Ordner an und gibt ihn `PUID`/`PGID`.
 
+## Zusätzliches Sicherungsziel (SMB, S3, WebDAV)
+
+Unten im Reiter **Sicherung** (nur Admin): jede Sicherung wird zusätzlich kopiert auf
+
+| Art | Beispiele | Wichtige Felder |
+|---|---|---|
+| **SMB-Freigabe** | Windows-Server, NAS | Server, Freigabe, Unterordner, Benutzer (`DOMÄNE\benutzer`), Port 445, optional *SMB-Verschlüsselung erzwingen (SMB 3)* |
+| **S3-kompatibel** | AWS, MinIO, Backblaze B2, Wasabi | Endpunkt-URL, Region, Bucket (muss existieren), Ordner im Bucket, Access/Secret Key |
+| **WebDAV** | Nextcloud, ownCloud, NAS | Ordner-URL (Nextcloud: `https://cloud.example.com/remote.php/dav/files/BENUTZER/Backups`), Benutzer, App-Passwort |
+
+* **Abgleich** statt Einzelkopie: was am Ziel fehlt, wird nachgeholt (auch nach dem Start und nach Ausfällen). Hochgeladene Sicherungen werden nicht übertragen.
+* Am Ziel bleiben die letzten **N** automatischen Sicherungen (Standard 30); manuelle bleiben, bis man sie dort löscht.
+* **Verschlüsselung** (Standard an): vor dem Hochladen als AES-256-Zip (`*.db.zip`, mit 7-Zip zu öffnen). Passphrase mindestens 12 Zeichen, aus der Oberfläche oder der Umgebungsvariable **`BACKUP_PASSPHRASE`** (hat Vorrang). Sie wird nie protokolliert und nie an die Oberfläche zurückgegeben. **Gut aufbewahren** – ohne Passphrase lässt sich die Sicherung nicht wiederherstellen.
+* **Ziel testen** (Ordner anlegen, Testdatei schreiben, auflisten, löschen – mit den Werten aus dem Formular) und **Jetzt übertragen**.
+* Zeitüberschreitung 10 s Verbindungsaufbau / 30 s je Anfrage; Wiederholung nach 1, 5 und 15 min, dann stündlich. Fehler erscheinen in der Diagnose und werden über die [Benachrichtigung](notifications.md) gemeldet. Passwörter, Schlüssel und Passphrase werden aus Fehlermeldungen entfernt; gespeicherte Passwörter bleiben maskiert und werden bei geänderter Adresse nicht wiederverwendet.
+
+Verschlüsselte Sicherungen (`.db.zip`) lassen sich über **Hochladen** wieder einspielen; die Passphrase wird abgefragt (leer = gespeicherte).
+
 ## Liste
 
 **Jetzt sichern**, **Herunterladen**, **Hochladen** (Sicherung von einem anderen Rechner), **Wiederherstellen** und **Löschen**. Herunterladen und Wiederherstellen stehen im Änderungsprotokoll.
@@ -31,4 +49,4 @@ Der Container legt den Ordner an und gibt ihn `PUID`/`PGID`.
 !!! warning "Vertraulich"
     Sicherungen enthalten Passwörter und Tokens der Verbindungen und Datenbanken sowie die Passwort-Hashes der Benutzer, damit nach dem Wiederherstellen nichts neu einzugeben ist. Angemeldete Sitzungen werden entfernt. Dateien sind nur für den Collector lesbar (0600/0700) – den Sicherungsordner bzw. die Freigabe ebenso schützen.
 
-Unterschied zu **Export/Import**: der Export enthält nur Verbindungen, Variablen, Ansichten und Alarmregeln, ohne Passwörter – gedacht zum Übertragen auf eine andere Installation.
+Unterschied zu **Export/Import**: der Export enthält nur Verbindungen, Variablen, Ansichten, Dashboards, Berichte und Alarmregeln, ohne Passwörter – gedacht zum Übertragen auf eine andere Installation.

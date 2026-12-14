@@ -8,6 +8,8 @@ Jeder Typ hat eigene Einstellungen. Die Tabellen auf den Seiten werden direkt au
 | [Modbus](modbus.md) | Modbus TCP, Modbus RTU, Gerätevorlagen | Wechselrichter, Zähler, Wallboxen, Wärmepumpen |
 | [MQTT](mqtt.md) | MQTT | Zigbee2MQTT, ioBroker, openWB, ESPHome, Tasmota |
 | [OPC UA](opcua.md) | OPC UA | SPS, Leitsysteme, KEPServer |
+| [BACnet/IP](bacnet.md) | BACnet/IP | Gebäudeleittechnik: Heizung, Lüftung, Klima, Zähler |
+| [EtherNet/IP](ethernetip.md) | EtherNet/IP (CIP) | Allen-Bradley Logix/Micro800, Omron NJ/NX, CIP-Geräte |
 | [KNX](knx.md) | KNXnet/IP, ETS-Import | KNX-IP-Schnittstellen und -Router |
 | [SNMP](snmp.md) | SNMP v1/v2c/v3 | Router, Switches, NAS, USV |
 | [Energie](energy.md) | Fronius Solar API, KEBA (UDP), go-e, evcc | Wechselrichter, Wallboxen |
@@ -24,3 +26,13 @@ Jeder Typ hat eigene Einstellungen. Die Tabellen auf den Seiten werden direkt au
 * Fehlt ein Wert in einem Zyklus (z. B. MQTT ohne neue Nachricht, SMA nachts), wird für diese Variable nichts geschrieben.
 * Structs, Arrays und JSON-Objekte werden in einzelne Felder zerlegt (`Motor.Status.Ein`, `werte[0]`).
 * Passwörter und Tokens zeigt die Oberfläche nie an. Ändert sich Adresse, Port oder Verschlüsselung einer Verbindung, muss das Passwort neu eingegeben werden.
+
+## Eigene Gerätevorlagen
+
+Bei jeder Verbindung speichert **Als Vorlage speichern …** die Variablen (alle oder nur die ausgewählten) mit Adresse, Datentyp, Byte-Reihenfolge, Faktor, Offset, Einheit, Zähler- und Schreibeinstellungen – ohne IP, Benutzer, Passwörter, Tags oder Measurement.
+
+* **Gerätevorlagen** unter der Verbindungsliste: alle eigenen Vorlagen mit Export (JSON), Umbenennen, Löschen und Import. Eingebaute Modbus-Vorlagen lassen sich als Ausgangspunkt exportieren.
+* **Modbus:** eigene Vorlagen erscheinen in der Auswahl *Gerätevorlage* als „Eigene: …“ (Modbus TCP und RTU teilen sich die Vorlagen). Adressen stehen 0-basiert in der Vorlage und werden an die Adressierung der Verbindung angepasst.
+* **Alle anderen Typen** (außer SQL als Quelle): beim Anlegen *Variablen aus eigener Gerätevorlage*, bei bestehenden Verbindungen **Aus Vorlage …**.
+* **Import** prüft jede Datei: höchstens 1 MB, nur JSON, `format: "datacollector-template"`, jeder Parameter gegen das Schema des Verbindungstyps. Passwort-Felder und unbekannte Parameter werden verworfen und gemeldet. Höchstens 2000 Variablen je Vorlage, 200 Vorlagen.
+* Vorlagen stecken in den Einstellungen und sind daher in der [Konfig-Sicherung](../backup.md) enthalten.

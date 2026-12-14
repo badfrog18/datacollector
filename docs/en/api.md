@@ -1,0 +1,48 @@
+# REST API and API tokens
+
+For scripts, n8n, Node-RED, Home Assistant and your own evaluations. The stable, **read-only** API lives under `/api/v1`; fields there are only added, never renamed.
+
+## API tokens
+
+Tab **Users → API tokens** (admins only):
+
+* Per token: name, **user**, scope **read only** or **read and change**, expiry 30/90/365 days or unlimited. Can be revoked at any time; the list shows *last used* with IP.
+* The token (`dct_…`, 256 bit) is shown **only once**; only its SHA-256 is stored.
+* A token never has more rights than its user. Locked or deleted user = token invalid immediately. **Viewers** have no API access.
+* Send `Authorization: Bearer dct_…`. Also works for the internal API (`/api/…`), for [`/mcp`](mcp.md) and for [`/health?details=1` and `/metrics`](monitoring.md).
+* **Blocked** with a token: managing tokens and users, domain login, own password, downloading/uploading/restoring/deleting backups and backup settings.
+* **Read tokens** may only POST to history, consumption, views, dashboard sparklines, report rendering, downsampling preview and `/mcp`. Tests, browsing and ETS import need a write token.
+* Changes made with a token are recorded in the audit log with the token name. 20 wrong tokens lock the IP for 5 min. Tokens revoked in the meantime stay invalid after restoring a backup.
+
+HTTP Basic (`-u user:password`) for scripts keeps working.
+
+## Endpoints `/api/v1`
+
+| Endpoint | Content |
+|---|---|
+| `GET /api/v1/info` | version, authenticated user, token scope |
+| `GET /api/v1/connections` | connections with state |
+| `GET /api/v1/variables?connection=…` | variables (all or of one connection) |
+| `GET /api/v1/values?connection=…&variable=…` | current values with unit and timestamp (`variable` repeatable) |
+| `GET /api/v1/values/{id}` | current value of one variable |
+| `GET /api/v1/targets` | databases (without credentials) |
+| `GET /api/v1/history?connection=…&variable=…&start=…&end=…&points=800` | history from InfluxDB/SQL, averaged per step (max. 20 variables) |
+| `GET /api/v1/consumption?connection=…&variable=…&period=tag` | consumption per `stunde`/`tag`/`woche`/`monat`/`jahr` (hour/day/week/month/year) from meter readings (max. 8 meters) |
+
+Connection by name or id. Times as Unix seconds/milliseconds, ISO 8601 (without zone = local time), `now` or relative (`-24h`, `-7d`). Without `target`, `history`/`consumption` use the first database with history of that connection.
+
+Example:
+
+```sh
+curl -H "Authorization: Bearer dct_…" \
+  "http://192.168.178.60:8090/api/v1/values?connection=Fronius&variable=PAC"
+```
+
+**n8n:** node *HTTP Request*, authentication *Generic → Header Auth*, name `Authorization`, value `Bearer dct_…`.
+
+## OpenAPI documentation
+
+At **`/api-docs`** (Swagger UI, served locally, login required; `/docs` redirects there) you can try every endpoint. The schema is at `/api/v1/openapi.json`, with examples for curl and n8n.
+
+!!! tip "From the internet"
+    Only send tokens over HTTPS. For access from outside put a reverse proxy with TLS in front (see [Security](security.md)).

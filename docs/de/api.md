@@ -1,0 +1,48 @@
+# REST-API und API-Tokens
+
+Für Skripte, n8n, Node-RED, Home Assistant und eigene Auswertungen. Die stabile, **nur lesende** API liegt unter `/api/v1`; Felder werden dort nur ergänzt, nie umbenannt.
+
+## API-Tokens
+
+Reiter **Benutzer → API-Tokens** (nur Admin):
+
+* Je Token: Name, **Benutzer**, Umfang **nur lesen** oder **lesen und ändern**, Ablauf 30/90/365 Tage oder unbegrenzt. Jederzeit widerrufbar; die Liste zeigt *zuletzt benutzt* mit IP.
+* Das Token (`dct_…`, 256 bit) wird **nur einmal** angezeigt; gespeichert wird nur der SHA-256.
+* Ein Token hat höchstens die Rechte seines Benutzers. Gesperrter oder gelöschter Benutzer = Token sofort ungültig. **Betrachter** haben keinen API-Zugriff.
+* Anfrage mit `Authorization: Bearer dct_…`. Gilt auch für die interne API (`/api/…`), für [`/mcp`](mcp.md) und für [`/health?details=1` und `/metrics`](monitoring.md).
+* Mit Token **gesperrt**: Tokens und Benutzer verwalten, Domänen-Anmeldung, eigenes Passwort, Sicherungen herunterladen/hochladen/wiederherstellen/löschen und Sicherungs-Einstellungen.
+* **Lese-Tokens** dürfen per POST nur Verlauf, Verbrauch, Ansichten, Dashboard-Verlaufslinien, Bericht erzeugen, Verdichtungs-Vorschau und `/mcp`. Tests, Durchsuchen und ETS-Import brauchen ein Schreib-Token.
+* Änderungen per Token stehen mit Token-Namen im Änderungsprotokoll. 20 falsche Tokens sperren die IP für 5 min. Beim Wiederherstellen einer Sicherung bleiben inzwischen widerrufene Tokens ungültig.
+
+HTTP-Basic (`-u benutzer:passwort`) für Skripte funktioniert weiter.
+
+## Endpunkte `/api/v1`
+
+| Endpunkt | Inhalt |
+|---|---|
+| `GET /api/v1/info` | Version, angemeldeter Benutzer, Token-Umfang |
+| `GET /api/v1/connections` | Verbindungen mit Zustand |
+| `GET /api/v1/variables?connection=…` | Variablen (alle oder einer Verbindung) |
+| `GET /api/v1/values?connection=…&variable=…` | aktuelle Werte mit Einheit und Zeitstempel (`variable` wiederholbar) |
+| `GET /api/v1/values/{id}` | aktueller Wert einer Variable |
+| `GET /api/v1/targets` | Datenbanken (ohne Zugangsdaten) |
+| `GET /api/v1/history?connection=…&variable=…&start=…&end=…&points=800` | Verlauf aus InfluxDB/SQL, Mittel je Raster (max. 20 Variablen) |
+| `GET /api/v1/consumption?connection=…&variable=…&period=tag` | Verbrauch je `stunde`/`tag`/`woche`/`monat`/`jahr` aus Zählerständen (max. 8 Zähler) |
+
+Verbindung als Name oder ID. Zeiten als Unix-Sekunden/-Millisekunden, ISO 8601 (ohne Zone = Ortszeit), `now` oder relativ (`-24h`, `-7d`). Ohne `target` nimmt `history`/`consumption` die erste Datenbank mit Verlauf dieser Verbindung.
+
+Beispiel:
+
+```sh
+curl -H "Authorization: Bearer dct_…" \
+  "http://192.168.178.60:8090/api/v1/values?connection=Fronius&variable=PAC"
+```
+
+**n8n:** Knoten *HTTP Request*, Authentication *Generic → Header Auth*, Name `Authorization`, Wert `Bearer dct_…`.
+
+## OpenAPI-Doku
+
+Unter **`/api-docs`** (Swagger UI, lokal ausgeliefert, nur angemeldet; `/docs` leitet dorthin) lassen sich alle Endpunkte ausprobieren. Das Schema liegt unter `/api/v1/openapi.json`, mit Beispielen für curl und n8n.
+
+!!! tip "Aus dem Internet"
+    Tokens nur über HTTPS schicken. Für Zugriff von außen einen Reverse-Proxy mit TLS davorschalten (siehe [Sicherheit](security.md)).

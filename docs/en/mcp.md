@@ -1,0 +1,72 @@
+# AI assistants (MCP)
+
+At **`/mcp`** the collector is an MCP server (Model Context Protocol, Streamable HTTP, stateless with JSON responses). AI assistants such as Claude Desktop or Claude Code can query the collector directly, e.g.:
+
+* "How much did the PV produce last week?"
+* "Why is the heat pump not delivering values?"
+* "Create a Modbus connection to the SMA inverter at 192.168.178.40."
+
+Runs in the same process (Docker and Windows EXE), no extra container needed.
+
+## Authentication and permissions
+
+* With an [API token](api.md): `Authorization: Bearer dct_…`. Admins and editors, **viewers have no access**.
+* **Read token:** read tools only.
+* **Write token** (or Basic login): the configuration tools as well.
+* Deliberately **no deleting** and **no writing values to devices**. Every change is recorded in the audit log with the token name ("MCP: …").
+
+| Tool | Purpose |
+|---|---|
+| `info`, `list_connection_types` | version, available connection types with parameters |
+| `list_connections`, `get_connection` | connections (passwords, tokens and header values masked) |
+| `list_variables`, `get_current_values` | variables and current values |
+| `get_history` | history with min/max/mean/first/last value (max. 10 variables, 1000 points) |
+| `get_consumption` | consumption per hour/day/week/month/year with total |
+| `list_databases`, `get_alarms`, `get_diagnostics` | databases, alarms, diagnostics |
+| `create_connection` ✎ | new connection (stopped by default) |
+| `update_connection` ✎ | only the given fields; changing the address requires the password again |
+| `test_connection`, `browse_connection` ✎ | connection test, search variables |
+| `add_variables` ✎ | up to 200 variables, existing names are skipped |
+
+✎ = write token only. SQL queries as a source remain admin-only.
+
+**Limits:** 120 calls per token and minute (then 429), request max. 512 KB, response max. 120,000 characters (otherwise a hint to narrow down). Error messages never contain credentials.
+
+## Setup
+
+First create a token under **Users → API tokens** (*read only* for queries).
+
+### Claude Code
+
+```sh
+claude mcp add --transport http datencollector http://192.168.178.60:8090/mcp \
+  --header "Authorization: Bearer dct_…"
+```
+
+### Claude Desktop
+
+Claude Desktop connects to servers in your own network through the `mcp-remote` bridge (needs Node.js). In `claude_desktop_config.json` (Settings → Developer → Edit config):
+
+```json
+{
+  "mcpServers": {
+    "datencollector": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "http://192.168.178.60:8090/mcp",
+               "--allow-http", "--header", "Authorization:${DC_AUTH}"],
+      "env": { "DC_AUTH": "Bearer dct_…" }
+    }
+  }
+}
+```
+
+* `--allow-http` only inside your own network; with `HTTPS=1` use the `https://` address and drop `--allow-http`. With a self-signed certificate also add `"NODE_EXTRA_CA_CERTS": "<path to cert.pem>"` under `env` (certificate from `<data folder>/tls/`).
+* The space in `Bearer …` is in the environment variable on purpose, because Windows would otherwise split arguments containing spaces.
+* Restart Claude Desktop; the tools appear under *datencollector*.
+
+### Other clients
+
+Any MCP client with *Streamable HTTP* works: URL `http(s)://<server>:<port>/mcp`, header `Authorization: Bearer dct_…`.
+
+!!! warning "From the internet"
+    Only expose `/mcp` via HTTPS or a reverse proxy and use a read token for it.

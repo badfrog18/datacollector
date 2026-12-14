@@ -6,6 +6,8 @@ Tab **Databases → + New database**. You can create as many databases as you li
 
 * **Measurement** = connection name (or your own, per connection or variable), **tag** `connection=<connection name>` plus your own tags, **field** = variable name, value × factor + offset.
 * All numbers are written as float so there are no field type conflicts.
+* **Write unit as tag "unit"** (off by default): writes the unit of the variable as tag `unit`. Note: an additional tag creates a new series for existing data.
+* **Retention and downsampling** (off by default) – see [its own page](retention.md).
 * Create the token in InfluxDB under *Load Data → API Tokens* (write access to the bucket is enough; read access for the history).
 * **InfluxDB 1.8:** token as `user:password`, bucket as `database/autogen`, organisation empty.
 
@@ -43,7 +45,7 @@ Two things are chosen in the database settings:
 * **Tables:** *One table for all values* (name in the *Table* field, default `messwerte`) or *Own table per measurement*. Then the **Measurement / table** field of the connection or of individual variables decides the table, e.g. connection "Fronius" with measurement `pv` → table `pv`. Optionally with a prefix (`dc_` → `dc_pv`). Names are simplified: lower case, umlauts spelled out, special characters become `_` ("PV Anlage" → `pv_anlage`).
 * **Format:** *Rows* (one row per value) or *Columns* (one row per timestamp, one column per variable – often easier in Excel/Grafana).
 
-**Missing tables are created automatically**, in column format missing columns too. Existing tables and data are never changed or deleted.
+**Missing tables are created automatically**, in column format missing columns too, in row format the `einheit` (unit) column (via `ALTER TABLE … ADD` on the first write; without that permission writing continues without unit). Existing data is never changed or deleted – except with [retention and downsampling](retention.md) switched on and confirmed.
 
 ### Row format
 
@@ -57,6 +59,7 @@ Two things are chosen in the database settings:
 | `wert_num` | numeric value (bool as 0/1) |
 | `wert_text` | text value if not a number |
 | `tags` | further tags as JSON |
+| `einheit` | [unit of the variable](writing.md#unit-per-variable), e.g. `kWh` (VARCHAR(16), empty if none) |
 
 The column names are German and identical in every language, so queries keep working when the interface language changes.
 

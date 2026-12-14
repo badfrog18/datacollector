@@ -22,6 +22,7 @@ $$(".tab").forEach(b => b.onclick = () => {
   if (b.dataset.view === "notify") loadNotify();
   if (b.dataset.view === "history" && window.loadHistory) loadHistory();
   if (b.dataset.view === "users" && window.loadUsers) loadUsers();
+  if (b.dataset.view === "diag" && window.loadDiag) loadDiag();
 });
 
 // ---------- Formularfelder aus Plugin-Schema ----------
@@ -176,7 +177,8 @@ $("#newConn").onclick = () => {
     <label class="full">Verbindungstyp<select name="_type">${types.map(p => `<option value="${p.type_id}">${esc(p.label)}</option>`).join("")}</select>
     <span class="help" id="typeDesc"></span></label>
     ${commonConnFields({})}
-    <div id="typeFields" class="full grid"></div>`,
+    <div id="typeFields" class="full grid"></div>
+    <div class="full row"><button type="button" id="newConnTest">Verbindung testen</button></div><div id="newConnDiag" class="full"></div>`,
     async form => {
       const p = PLUGINS[form.elements._type.value];
       const res = await api("/api/connections", {method: "POST", body: {
@@ -194,6 +196,12 @@ $("#newConn").onclick = () => {
         $("#typeFields").innerHTML = p.connection_fields.map(f => fieldHtml(f)).join("");
       };
       form.elements._type.onchange = upd; upd();
+      $("#newConnTest").onclick = async e => {
+        const p = PLUGINS[form.elements._type.value];
+        e.target.disabled = true;
+        await DCDiag.run("/api/connections/diagnose", {type: p.type_id, params: readFields(form, p.connection_fields)}, $("#newConnDiag"));
+        e.target.disabled = false;
+      };
     });
 };
 
@@ -228,14 +236,10 @@ function renderDetail() {
     await api(`/api/connections/${c.id}`, {method: "DELETE"}); SEL = null; await loadAll();
   };
   $(".testBtn", box).onclick = async e => {
-    e.target.disabled = true; flash(box, "Verbinde und lese …");
-    const r = await api(`/api/connections/${c.id}/test`, {method: "POST"}).catch(err => ({ok: false, error: err.message}));
+    // Stufen-Test (DNS, Ping, Port, Protokoll, Testwert) mit den Werten aus dem Formular, auch ungespeichert
+    e.target.disabled = true; flash(box, "");
+    await DCDiag.run(`/api/connections/${c.id}/diagnose`, {params: readFields(form, p.connection_fields)}, $(".diagOut", box), c.variables);
     e.target.disabled = false;
-    if (!r.ok) return flash(box, "Test fehlgeschlagen: " + r.error);
-    const lines = c.variables.filter(v => v.enabled).map(v => {
-      const x = r.values[v.id]; return `${v.name}: ${x ? (x.error ? "FEHLER " + x.error : JSON.stringify(x.value)) : "–"}`;
-    });
-    flash(box, `OK in ${r.ms} ms\n${Object.entries(r.info || {}).map(([k, v]) => `${k}: ${v}`).join("\n")}\n\n${lines.join("\n")}`);
   };
   $(".browseBtn", box).onclick = e => doBrowse(c, box, e.target);
   $(".etsBtn", box).classList.toggle("hidden", c.type !== "knx");

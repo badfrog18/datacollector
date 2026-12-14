@@ -54,6 +54,7 @@ def _convert(val, dtype):
 
 class SnmpPlugin(ConnectionPlugin):
     type_id = "snmp"
+    transport = "udp"
     label = "SNMP"
     description = ("SNMP v1/v2c/v3 – z. B. USV (Akkustand, Last), Switches (Traffic-Zähler), NAS, Drucker. "
                    "Variablen suchen durchläuft den OID-Baum ab der Start-OID.")

@@ -30,6 +30,7 @@ from . import backup
 from . import remote_backup
 from . import retention
 from . import report as report_mod
+from . import dashboard as dash_mod
 from . import i18n
 from . import meter as meter_mod
 from . import units
@@ -125,10 +126,13 @@ monitor = notify.Monitor(_monitor_states, _monitor_values)
 # ---------- Anmeldung und Rechte ----------
 COOKIE = "dc_session"
 LOCAL_COOKIE = "dc_local"
-PUBLIC_PATHS = {"/health", "/metrics", "/api/i18n", "/login", "/api/login", "/api/login-info", "/einrichtung", "/api/setup", "/local-login", "/favicon.ico"}
+PUBLIC_PATHS = {"/health", "/metrics", "/api/i18n", "/login", "/api/login", "/api/login-info", "/einrichtung", "/api/setup", "/local-login", "/favicon.ico",
+                "/manifest.webmanifest", "/sw.js"}
 # Betrachter: nur Ansichten
 VIEWER_OK = [("GET", r"/ansicht"), ("GET", r"/api/me"), ("PUT", r"/api/me/lang"), ("POST", r"/api/logout"), ("PUT", r"/api/me/password"),
-             ("GET", r"/api/views"), ("POST", r"/api/views/\d+/history")]
+             ("GET", r"/api/views"), ("POST", r"/api/views/\d+/history"),
+             ("GET", r"/dashboard"), ("GET", r"/api/dashboards"), ("GET", r"/api/dashboards/[0-9a-f]{8}/live"),
+             ("POST", r"/api/dashboards/[0-9a-f]{8}/spark")]
 # nur Admin
 ADMIN_ONLY = [("*", r"/api/users.*"), ("*", r"/api/auth/.*"), ("GET", r"/api/audit"),
               ("POST", r"/api/targets.*"), ("PUT", r"/api/targets/.*"), ("DELETE", r"/api/targets/.*"),
@@ -140,7 +144,8 @@ ADMIN_ONLY = [("*", r"/api/users.*"), ("*", r"/api/auth/.*"), ("GET", r"/api/aud
 READ_POSTS = [r"/api/history", r"/api/history/consumption", r"/api/views/\d+/history", r"/api/connections/\d+/test", r"/api/connections/\d+/browse",
               r"/api/targets/test", r"/api/notify/test", r"/api/auth/ldap/test", r"/api/login", r"/api/logout",
               r"/api/connections/\d+/ets-import", r"/api/connections/\d+/diagnose", r"/api/connections/diagnose",
-              r"/api/backups/remote/test", r"/api/targets/\d+/retention/preview", r"/api/reports/render"]
+              r"/api/backups/remote/test", r"/api/targets/\d+/retention/preview", r"/api/reports/render",
+              r"/api/dashboards/[^/]+/spark"]
 
 
 def _match(rules, method, path):
@@ -233,6 +238,7 @@ AUDIT_TEXT = [
     (r"/api/monitoring", "Überwachungszugang geändert"), (r"/api/monitoring/token", "Überwachungs-Token erzeugt bzw. gelöscht"),
     (r"/api/reports", "Bericht gespeichert"), (r"/api/reports/[^/]+", "Bericht gelöscht"),
     (r"/api/reports/[^/]+/send", "Bericht gesendet"),
+    (r"/api/dashboards", "Dashboard gespeichert"), (r"/api/dashboards/[^/]+", "Dashboard gelöscht"),
     (r"/api/tokens", "API-Token angelegt"), (r"/api/tokens/\d+", "API-Token widerrufen"),
 ]
 
@@ -1662,6 +1668,82 @@ async def views_history(vid: int, r: ViewRange, request: Request):
             "units": {str(i): _unit_of(_var_cfg(it["c"], it["f"])) for i, it in enumerate(v["items"])}}
 
 
+# ---------- Dashboards (Kacheln) ----------
+class DashboardIn(BaseModel):
+    id: str = PField("", max_length=20)
+    name: str = PField(max_length=100)
+    shared: bool = True
+    target: int | None = None
+    tiles: list[dict[str, Any]] = PField([], max_length=dash_mod.MAX_TILES)
+
+
+def _history_target_ids():
+    return {t["id"] for t in store.list_targets() if TARGET_TYPES.get(t["type"]) and TARGET_TYPES[t["type"]].supports_history}
+
+
+def _dash_or_404(did: str, request: Request):
+    d = next((x for x in dash_mod.visible(dash_mod.load(), _user(request)["role"]) if x["id"] == did), None)
+    if not d:
+        raise HTTPException(404, "Dashboard nicht gefunden oder nicht freigegeben")
+    return d
+
+
+@app.get("/api/dashboards")
+def dashboards_list(request: Request):
+    role = _user(request)["role"]
+    edit = role in ("admin", "bearbeiter")
+    out = {"items": dash_mod.visible(dash_mod.load(), role), "can_edit": edit,
+           "max_tiles": dash_mod.MAX_TILES, "ranges": list(dash_mod.RANGES)}
+    if edit:
+        out["targets"] = [{"id": t["id"], "name": t["name"]} for t in store.list_targets() if t["id"] in _history_target_ids()]
+    return out
+
+
+@app.post("/api/dashboards")
+def dashboards_save(d: DashboardIn):
+    known = set(dash_mod.var_index())
+    old = {x["id"]: x for x in dash_mod.load()}.get(d.id)
+    # Kacheln, deren Variable inzwischen gelöscht/umbenannt wurde, dürfen beim Umsortieren bleiben
+    keep = {(t["c"], t["f"]) for t in (old or {}).get("tiles", [])}
+    try:
+        clean = dash_mod.clean(d.model_dump(), _history_target_ids() | ({old["target"]} if old and old.get("target") else set()),
+                               known | keep)
+        return dash_mod.upsert(clean)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.delete("/api/dashboards/{did}")
+def dashboards_delete(did: str):
+    if not dash_mod.delete(did):
+        raise HTTPException(404, "Dashboard nicht gefunden")
+    return {"ok": True}
+
+
+@app.get("/api/dashboards/{did}/live")
+def dashboards_live(did: str, request: Request):
+    d = _dash_or_404(did, request)
+    return {"tiles": dash_mod.live(d, manager.status(), _unit_of, time.time()), "now": time.time()}
+
+
+@app.post("/api/dashboards/{did}/spark")
+async def dashboards_spark(did: str, request: Request):
+    d = _dash_or_404(did, request)
+    if not d.get("target") or not store.get_target(d["target"]):
+        return {"series": {}, "info": "Keine Datenbank für Verlaufslinien gewählt"}
+    out, errs = {}, []
+    now = time.time()
+    for (rng, c, m), lst in (await run_in_threadpool(dash_mod.spark_groups, d)).items():
+        try:
+            data, _ = await _history(d["target"], c, m, sorted({f for _, f in lst}), now - rng, now, dash_mod.SPARK_POINTS)
+        except HTTPException as e:
+            errs.append(str(e.detail))
+            continue
+        for tid, f in lst:
+            out[tid] = data.get(f, [])
+    return {"series": out, **({"error": errs[0]} if errs else {})}
+
+
 # ---------- Verbrauchsberichte (CSV/PDF) ----------
 class ReportIn(BaseModel):
     id: str = PField("", max_length=20)
@@ -2136,6 +2218,24 @@ def openapi_v1():
 @app.get("/ansicht")
 def viewer_page():
     return FileResponse(os.path.join(STATIC, "ansicht.html"), headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/dashboard")
+def dashboard_page():
+    return FileResponse(os.path.join(STATIC, "dashboard.html"), headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/manifest.webmanifest", include_in_schema=False)
+def manifest():
+    return FileResponse(os.path.join(STATIC, "manifest.webmanifest"), media_type="application/manifest+json",
+                        headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/sw.js", include_in_schema=False)
+def service_worker():
+    # Liegt im Wurzelpfad, damit der Service Worker die ganze Oberfläche abdeckt (Geltungsbereich "/")
+    return FileResponse(os.path.join(STATIC, "sw.js"), media_type="text/javascript",
+                        headers={"Cache-Control": "no-cache"})
 
 
 # ---------- Updates ----------

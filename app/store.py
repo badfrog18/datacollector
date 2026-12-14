@@ -341,7 +341,8 @@ def export_all():
           if r.get("vid") in vnames]
     rp = [{**r, "refs": [list(vnames[v]) for v in r.get("items", []) if v in vnames]}
           for r in (get_setting("reports", {}) or {}).get("items", [])]
-    return {"version": 2, "targets": tg, "connections": conns, "notify": nt, "alarms": al, "reports": rp}
+    db_ = (get_setting("dashboards", {}) or {}).get("items", [])   # Kacheln verweisen schon über Namen
+    return {"version": 2, "targets": tg, "connections": conns, "notify": nt, "alarms": al, "reports": rp, "dashboards": db_}
 
 
 def import_all(data, replace=False):
@@ -406,6 +407,20 @@ def import_all(data, replace=False):
                         pass
             if out:
                 set_setting("reports", {"items": out})
+        dashs = data.get("dashboards")
+        if isinstance(dashs, list) and dashs and not (get_setting("dashboards", {}) or {}).get("items"):
+            from .dashboard import MAX_DASHBOARDS, clean as clean_dash
+            out = []
+            for d in dashs[:MAX_DASHBOARDS]:
+                if not isinstance(d, dict):
+                    continue
+                tgt = id_map.get(d.get("target"))
+                try:
+                    out.append(clean_dash({**d, "target": tgt}, {tgt} if tgt else set()))
+                except ValueError:
+                    pass
+            if out:
+                set_setting("dashboards", {"items": out})
 
 
 def secure_files():

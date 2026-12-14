@@ -1038,7 +1038,7 @@
  "Web-Zugang geändert": "Accesso web modificato",
  "Web-Zugang im Netzwerk (Windows)": "Accesso web in rete (Windows)",
  "Webhook-URL": "URL webhook",
- "Wechselrichter, Zähler, Wärmepumpen usw. über Modbus TCP (Port 502). Vorlagen für SMA, Fronius, SolarEdge/SunSpec und Eastron-Zähler.": "Inverter, contatori, pompe di calore ecc. tramite Modbus TCP (porta 502). Modelli per SMA, Fronius, SolarEdge/SunSpec e contatori Eastron.",
+ "Wechselrichter, Zähler, Wärmepumpen usw. über Modbus TCP (Port 502). Gerätevorlagen für Wechselrichter, Zähler, Wallboxen und Wärmepumpen.": "Inverter, contatori, pompe di calore ecc. via Modbus TCP (porta 502). Modelli di dispositivo per inverter, contatori, wallbox e pompe di calore.",
  "Wechselrichter-Nr. (DeviceId)": "N. inverter (DeviceId)",
  "Wenn du das liest, funktioniert die Benachrichtigung. 👍": "Se leggi questo, le notifiche funzionano. 👍",
  "Wert": "Valore",
@@ -1311,5 +1311,6 @@
  "„{0}“ ist in einer Leseabfrage nicht erlaubt": "«{0}» non è consentito in una query di lettura",
  "⚠️ Datencollector: {0} gestört": "⚠️ Datencollector: {0} guasto",
  "✅ Datencollector: {0} beendet": "✅ Datencollector: {0} terminato",
- "✅ Datencollector: {0} wieder OK": "✅ Datencollector: {0} di nuovo OK"
+ "✅ Datencollector: {0} wieder OK": "✅ Datencollector: {0} di nuovo OK",
+ "Unit-ID / Slave-ID": "Unit-ID / Slave-ID"
 }

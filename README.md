@@ -20,14 +20,17 @@ Datencollector is a lightweight, plugin-based data logger with a web UI. Add a c
 
 ## Highlights
 
-- **20+ connection types** – Siemens S7 (S7CommPlus and PUT/GET), Modbus TCP/RTU with device templates, MQTT, OPC UA, KNX (incl. ETS project import), SNMP, Fronius, KEBA, go-e, evcc, Shelly, Tasmota, Home Assistant, IP-Symcon, HTTP/JSON, smart-meter IR heads (SML/D0), AI-on-the-Edge water meters, SQL queries and a simulator.
+- **20+ connection types** – Siemens S7 (S7CommPlus and PUT/GET), Modbus TCP/RTU with device templates (inverters, meters, wallboxes, heat pumps), MQTT, OPC UA, KNX (incl. ETS project import), SNMP, Fronius, KEBA, go-e, evcc, Shelly, Tasmota, Home Assistant, IP-Symcon, HTTP/JSON, smart-meter IR heads (SML/D0), AI-on-the-Edge water meters, SQL queries, calculated variables (formulas) and a simulator.
 - **Several databases at once** – InfluxDB 2.x, Microsoft SQL Server, MariaDB/MySQL, PostgreSQL. Choose per connection where to write; SQL tables and columns are created automatically (one table per measurement if you like).
 - **Never lose data** – per-database write threads with a disk buffer (up to 3 GB) while a database is down, *write on change only* with dead band and heartbeat.
 - **Browse instead of typing addresses** – *Search variables* reads the PLC symbol table, the Modbus template, the MQTT topics, the KNX group addresses …
 - **Built-in history viewer** – charts straight from the database with zoom, tooltips and CSV export, plus **saved views** for read-only users at `/ansicht`.
 - **Utility meters** – electricity (import/export), water, gas and heat: consumption per hour/day/week/month/year as bars, readings table with a configurable reading date, automatic handling of counter overflow, meter replacement, zero readings and outliers.
 - **Users and roles** – Admin / Editor / Viewer, local accounts or Active Directory/LDAP with group mapping, audit log.
-- **Notifications** – e-mail, Pushover, Telegram, ntfy, Gotify, Discord or any Apprise URL when a connection or database fails.
+- **Notifications and limit alarms** – e-mail, Pushover, Telegram, ntfy, Gotify, Discord or any Apprise URL when a connection or database fails, or when a value crosses a limit (with hysteresis, delay and time window).
+- **Connection test and diagnostics** – step-by-step test (DNS → ping → port → protocol → test value) that explains what is wrong, plus a diagnostics page with read durations, write rates, buffer and recent errors.
+- **Configuration backup** – daily automatic backup, download, upload and one-click restore; optional separate folder (`BACKUP_DIR`).
+- **Grafana dashboards** – ready to import for InfluxDB, PostgreSQL, MariaDB and MSSQL in [grafana/](grafana/README.md).
 - **8 languages** – Deutsch, English, Français, Italiano, Español, Nederlands, Polski, Čeština; per user, defaults to the browser language. [Contributions welcome](#languages).
 - **Secure by default** – login always required, CSRF protection, HTTPS option, secrets never shown or exported, container runs as non-root.
 
@@ -43,7 +46,7 @@ All supported devices with interface and test status are listed in **[GERAETE.md
 
 ### Unraid
 
-Search for **Datencollector** in *Community Applications* (once listed) – or install the template manually:
+Search for **Datencollector** in *Community Applications* – or install the template manually:
 
 ```sh
 mkdir -p /boot/config/plugins/dockerMan/templates-user
@@ -79,7 +82,7 @@ Installs a hardened systemd service; the web UI is on port 8090. Run the same co
 
 The web UI is never reachable without login. On first start it asks for a **setup code**, which is printed in the log (line `ERSTEINRICHTUNG`) and stored in `EINRICHTUNGSCODE.txt` in the data folder. Enter it and create the first admin. The Windows window is logged in automatically.
 
-Then: **Databases → + New database**, **+ New connection**, *Search variables*, *Test read*, *Start*.
+Then: **Databases → + New database**, **+ New connection**, *Search variables*, *Test connection*, *Start*.
 
 ## Configuration
 
@@ -93,6 +96,7 @@ Then: **Databases → + New database**, **+ New connection**, *Search variables*
 | `ALLOWED_HOSTS` | – | Accept only these host names |
 | `UPDATE_CHECK` | `1` | `0` disables the GitHub version check |
 | `PUID` / `PGID` | `99` / `100` | User the container runs as |
+| `BACKUP_DIR` | `<data folder>/backups` | Folder for the configuration backups, e.g. `/backups` with its own volume |
 
 ## Languages
 
@@ -113,11 +117,11 @@ Each file in `app/plugins/` is one connection type and is loaded automatically. 
 
 ## Documentation
 
-The detailed manual – every connection type, Modbus templates, S7/TIA Portal settings, KNX, SQL table layouts, Active Directory, Windows service, security notes – is in **[README.de.md](README.de.md)** (German).
+The detailed manual – every connection type, Modbus templates, S7/TIA Portal settings, KNX, formulas, SQL table layouts, alarms, diagnostics, backup, Active Directory, Windows service, security notes – is in the **[wiki](https://badfrog18.github.io/datacollector/en/)** (English and German). The German [README.de.md](README.de.md) has the same content in one page.
 
 ## Security
 
-Login is always required and roles are checked on every request. Passwords and tokens are never sent to the browser or included in exports. See the *Sicherheit* section in [README.de.md](README.de.md#sicherheit). Please report vulnerabilities via a GitHub issue without details, and we'll get in touch.
+Login is always required and roles are checked on every request. Passwords and tokens are never sent to the browser or included in exports; configuration backups do contain them and are admin-only. See [Security](https://badfrog18.github.io/datacollector/en/security/) in the wiki. Please report vulnerabilities via a GitHub issue without details, and we'll get in touch.
 
 ## License
 

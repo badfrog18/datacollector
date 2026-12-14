@@ -235,7 +235,7 @@ class ModbusTcpPlugin(_ModbusBase):
     type_id = "modbus_tcp"
     label = "Modbus TCP"
     description = ("Wechselrichter, Zähler, Wärmepumpen usw. über Modbus TCP (Port 502). "
-                   "Vorlagen für SMA, Fronius, SolarEdge/SunSpec und Eastron-Zähler.")
+                   "Gerätevorlagen für Wechselrichter, Zähler, Wallboxen und Wärmepumpen.")
     connection_fields = [
         Field("host", "IP-Adresse", required=True),
         Field("port", "Port", "number", 502),

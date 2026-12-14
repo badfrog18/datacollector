@@ -19,7 +19,10 @@ Der Datencollector liest Werte aus Steuerungen, Wechselrichtern, Wallboxen, Zäh
 | [Verlauf und Ansichten](history.md) | Diagramme, Zoom, CSV, voreingestellte Ansichten für Betrachter |
 | [Zähler](meters.md) | Strom, Wasser, Gas, Wärme: Verbrauch je Tag/Monat/Jahr, Zählertausch, Überlauf |
 | [Benutzer und Anmeldung](users.md) | Rollen, Active Directory, Notfall-Zugang |
-| [Benachrichtigung](notifications.md) | E-Mail, Telegram, Pushover, ntfy … bei Störungen |
+| [Grafana-Dashboards](grafana.md) | Fertige Dashboards für InfluxDB, PostgreSQL, MariaDB, MSSQL |
+| [Benachrichtigung](notifications.md) | E-Mail, Telegram, Pushover, ntfy … bei Störungen und Grenzwert-Alarmen |
+| [Verbindungstest und Diagnose](diagnostics.md) | Stufentest DNS → Port → Protokoll, Lesedauern, Schreibraten, letzte Fehler |
+| [Konfig-Sicherung](backup.md) | Tägliche Sicherung, Herunterladen, Wiederherstellen |
 | [Updates](updates.md) | Update-Suche, Ein-Klick-Update unter Windows |
 | [Sicherheit](security.md) | HTTPS, Rechte, Passwörter, Härtung |
 | [Sprachen](languages.md) | Sprachumschaltung, eigene Übersetzung beisteuern |

@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import csv
 import io
+import json
 import logging
 import os
 import re
@@ -34,6 +35,7 @@ from . import report as report_mod
 from . import dashboard as dash_mod
 from . import i18n
 from . import meter as meter_mod
+from . import devtemplates
 from . import units
 from . import targets as targets_mod
 from . import health as health_mod
@@ -241,6 +243,9 @@ AUDIT_TEXT = [
     (r"/api/reports/[^/]+/send", "Bericht gesendet"),
     (r"/api/dashboards", "Dashboard gespeichert"), (r"/api/dashboards/[^/]+", "Dashboard gelöscht"),
     (r"/api/tokens", "API-Token angelegt"), (r"/api/tokens/\d+", "API-Token widerrufen"),
+    (r"/api/connections/\d+/device-template", "Gerätevorlage aus Verbindung gespeichert"),
+    (r"/api/device-templates/[^/]+", "Gerätevorlage geändert/gelöscht"),
+    (r"/api/device-templates/import", "Gerätevorlage importiert"),
 ]
 
 
@@ -903,7 +908,14 @@ def tokens_delete(tid: int):
 
 @app.get("/api/plugins")
 def plugins():
-    return [cls.describe() for cls in REGISTRY.values()]
+    out = [cls.describe() for cls in REGISTRY.values()]
+    own = [t["name"] for t in devtemplates.list_templates() if t["family"] == "modbus"]
+    for p in out:   # eigene Modbus-Vorlagen in der Auswahl „Gerätevorlage“ anbieten
+        p["templates"] = devtemplates.allowed_type(p["type_id"])
+        for f in p["connection_fields"]:
+            if f["key"] == "template" and devtemplates.family(p["type_id"]) == "modbus":
+                f["options"] = f["options"] + [devtemplates.PREFIX + n for n in own]
+    return out
 
 
 @app.get("/api/connections")
@@ -1068,10 +1080,110 @@ async def browse_conn(cid: int):
     c = _conn_or_404(cid)
     if not REGISTRY[c["type"]].supports_browse:
         raise HTTPException(400, "Dieser Verbindungstyp kann nicht durchsuchen")
+    tname = str(c["params"].get("template") or "")
+    if devtemplates.family(c["type"]) == "modbus" and tname.startswith(devtemplates.PREFIX):
+        t = devtemplates.by_name(tname[len(devtemplates.PREFIX):])
+        if not t:
+            return {"ok": False, "error": f"Eigene Vorlage {tname[len(devtemplates.PREFIX):]} gibt es nicht mehr"}
+        return {"ok": True, "items": devtemplates.items_for(t, c)}
     try:
         return {"ok": True, "items": await run_in_threadpool(browse_connection, c)}
     except Exception as e:
         return {"ok": False, "error": f"{type(e).__name__}: {e}"}
+
+
+# ---------- Eigene Gerätevorlagen ----------
+class TemplateFromConn(BaseModel):
+    name: str = PField(..., max_length=devtemplates.NAME_MAX)
+    description: str = PField("", max_length=devtemplates.DESC_MAX)
+    ids: list[int] | None = None     # nur diese Variablen (leer = alle)
+
+
+class TemplateMeta(BaseModel):
+    name: str = PField(..., max_length=devtemplates.NAME_MAX)
+    description: str = PField("", max_length=devtemplates.DESC_MAX)
+
+
+def _tpl_or_404(tid: str) -> dict:
+    t = devtemplates.get(tid)
+    if not t:
+        raise HTTPException(404, "Vorlage nicht gefunden")
+    return t
+
+
+def _tpl_file(t: dict) -> Response:
+    name = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in t["name"])[:60] or "vorlage"
+    return Response(json.dumps(devtemplates.export(t), ensure_ascii=False, indent=1), media_type="application/json",
+                    headers={"Content-Disposition": f'attachment; filename="vorlage_{name}.json"'})
+
+
+@app.get("/api/device-templates")
+def device_templates():
+    from .plugins import _modbus_templates as mt
+    return {"items": devtemplates.list_templates(), "builtin": list(mt.TEMPLATES)}
+
+
+@app.post("/api/connections/{cid}/device-template")
+def save_device_template(cid: int, b: TemplateFromConn):
+    c = _conn_or_404(cid)
+    vs = store.list_variables(cid)
+    if b.ids:
+        vs = [v for v in vs if v["id"] in set(b.ids)]
+    if not vs:
+        raise HTTPException(400, "Keine Variablen für die Vorlage")
+    try:
+        return devtemplates.add(devtemplates.from_connection(c, vs, b.name, b.description))
+    except devtemplates.TemplateError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/device-templates/import")
+async def import_device_template(request: Request):
+    raw = await request.body()
+    try:
+        tpl, notes = devtemplates.parse(raw)
+        return {**devtemplates.add(tpl), "notes": notes}
+    except devtemplates.TemplateError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/device-templates/builtin/export")
+def export_builtin_template(name: str):
+    try:
+        return _tpl_file(devtemplates.from_builtin(name))
+    except KeyError:
+        raise HTTPException(404, "Vorlage nicht gefunden")
+
+
+@app.get("/api/device-templates/{tid}/export")
+def export_device_template(tid: str):
+    return _tpl_file(_tpl_or_404(tid))
+
+
+@app.put("/api/device-templates/{tid}")
+def update_device_template(tid: str, b: TemplateMeta):
+    _tpl_or_404(tid)
+    try:
+        return devtemplates.update_meta(tid, b.name, b.description)
+    except devtemplates.TemplateError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.delete("/api/device-templates/{tid}")
+def delete_device_template(tid: str):
+    _tpl_or_404(tid)
+    devtemplates.delete(tid)
+    return {"ok": True}
+
+
+@app.get("/api/connections/{cid}/device-templates/{tid}/items")
+def device_template_items(cid: int, tid: str):
+    """Variablen einer eigenen Vorlage zum Auswählen, Adressen passend zur Verbindung."""
+    c = _conn_or_404(cid)
+    try:
+        return {"ok": True, "items": devtemplates.items_for(_tpl_or_404(tid), c)}
+    except devtemplates.TemplateError as e:
+        raise HTTPException(400, str(e))
 
 
 @app.post("/api/connections/{cid}/variables")

@@ -224,8 +224,12 @@ def list_connections(search: Annotated[str, Field(description="Filter by name or
 
 @_tool(title="Connection details")
 def get_connection(connection: Annotated[str, Field(description="Connection name or id")]) -> Any:
-    """Configuration of one connection (passwords/tokens masked as ********) incl. databases it writes to."""
+    """Configuration of one connection (passwords/tokens and the values of extra HTTP headers masked as ********)
+    incl. databases it writes to. Do not pass masked headers back to update_connection."""
     c = _ctx["mask"](api_v1._conn(connection))
+    if (c.get("params") or {}).get("headers"):   # „Zusätzliche Header“ tragen oft API-Schlüssel
+        c["params"] = {**c["params"], "headers": "\n".join(
+            ln.split(":", 1)[0] + ": ********" if ":" in ln else ln for ln in str(c["params"]["headers"]).splitlines())}
     tn = _target_names()
     return {"id": c["id"], "name": c["name"], "type": c["type"], "enabled": bool(c["enabled"]),
             "interval_s": c.get("interval_s"), "measurement": c.get("measurement") or c["name"],

@@ -140,7 +140,8 @@ class InfluxTarget(Target):
         fn = "max" if agg == "max" else "mean"
 
         def fs(x):
-            return '"' + str(x).replace("\\", "\\\\").replace('"', '\\"') + '"'
+            # auch ${ entschärfen: Flux wertet ${…} in Zeichenketten sonst als Ausdruck aus
+            return '"' + str(x).replace("\\", "\\\\").replace('"', '\\"').replace("${", "\\${") + '"'
         flt = " or ".join(f"r._field == {fs(f)}" for f in fields)
         q = f"""
 from(bucket: {fs(self.params['bucket'].strip())})

@@ -149,6 +149,15 @@ READ_POSTS = [r"/api/history", r"/api/history/consumption", r"/api/views/\d+/his
               r"/api/connections/\d+/ets-import", r"/api/connections/\d+/diagnose", r"/api/connections/diagnose",
               r"/api/backups/remote/test", r"/api/targets/\d+/retention/preview", r"/api/reports/render",
               r"/api/dashboards/[^/]+/spark", r"/mcp"]   # /mcp: Konfig-Werkzeuge prüfen Schreibrecht und protokollieren selbst
+# Davon darf ein API-Token mit Umfang "read" nur aufrufen, was wirklich nur liest. Tests (Verbindung, Datenbank,
+# Benachrichtigung, Sicherungsziel) gehören nicht dazu: sie bauen Verbindungen zu frei wählbaren Adressen auf,
+# verschicken Nachrichten oder legen beim Ziel etwas an (Testpunkt, Tabelle, Testdatei).
+TOKEN_READ_POSTS = [r"/api/history", r"/api/history/consumption", r"/api/views/\d+/history", r"/api/dashboards/[^/]+/spark",
+                    r"/api/reports/render", r"/api/targets/\d+/retention/preview", r"/api/logout", r"/mcp"]
+# Größte Anfrage: ohne Anmeldung erreichbare Aufrufe (Anmeldung, Ersteinrichtung) bzw. alle übrigen
+# (größter Upload: Sicherung mit 64 MB)
+MAX_PUBLIC_BODY = 64 * 1024
+MAX_BODY = 70 * 1024 * 1024
 
 
 def _match(rules, method, path):
@@ -171,8 +180,13 @@ def _from_browser(request: Request) -> bool:
                 or "text/html" in h.get("accept", ""))
 
 
-# Mit API-Token nicht erreichbar: Tokens/Benutzer verwalten, eigenes Passwort (kein Weg zu dauerhaftem Vollzugriff)
-TOKEN_DENY = [("*", r"/api/tokens.*"), ("*", r"/api/users.*"), ("PUT", r"/api/me/password"), ("*", r"/api/auth/.*")]
+# Mit API-Token nicht erreichbar: Tokens/Benutzer verwalten, eigenes Passwort (kein Weg zu dauerhaftem Vollzugriff).
+# Ebenso Sicherungen herunterladen, hochladen, wiederherstellen und das zusätzliche Sicherungsziel ändern: die
+# Sicherung enthält alle Passwörter und die Benutzer, ein Wiederherstellen ersetzt die Benutzer. Mit Token bleiben
+# nur Liste (GET /api/backups), Stand des zusätzlichen Ziels (GET /api/backups/remote) und „Jetzt sichern“.
+TOKEN_DENY = [("*", r"/api/tokens.*"), ("*", r"/api/users.*"), ("PUT", r"/api/me/password"), ("*", r"/api/auth/.*"),
+              ("GET", r"/api/backups/(?!remote$)[^/]+"), ("POST", r"/api/backups/.+"), ("PUT", r"/api/backups/.+"),
+              ("DELETE", r"/api/backups/.+")]
 
 
 def _token_user(request: Request):
@@ -300,6 +314,15 @@ async def _auth_mw(request: Request, call_next):
         return JSONResponse({"detail": "Unbekannter Hostname (ALLOWED_HOSTS)"}, status_code=400)
     if method not in ("GET", "HEAD", "OPTIONS") and not _origin_ok(request):
         return JSONResponse({"detail": "Anfrage von fremder Seite abgelehnt"}, status_code=403)
+    if method not in ("GET", "HEAD", "OPTIONS"):
+        # Größe begrenzen, bevor der Rumpf gelesen wird (sonst füllt eine riesige Anfrage den Arbeitsspeicher).
+        # Ohne Anmeldung erreichbare Aufrufe brauchen Content-Length; der Webserver liest nie mehr als angegeben.
+        clen = request.headers.get("content-length", "")
+        public = path in PUBLIC_PATHS
+        if public and not clen.isdigit():
+            return JSONResponse({"detail": "Content-Length fehlt"}, status_code=411)
+        if clen.isdigit() and int(clen) > (MAX_PUBLIC_BODY if public else MAX_BODY):
+            return JSONResponse({"detail": "Anfrage zu groß"}, status_code=413)
     if path in PUBLIC_PATHS or path.startswith("/static/"):
         return await call_next(request)
     user = await run_in_threadpool(_current_user, request)
@@ -322,7 +345,7 @@ async def _auth_mw(request: Request, call_next):
         if _match(TOKEN_DENY, method, path):
             return JSONResponse({"detail": "Mit API-Token nicht erlaubt"}, status_code=403)
         if tok["scope"] != "write" and method not in ("GET", "HEAD", "OPTIONS") \
-                and not any(re.fullmatch(rx, path) for rx in READ_POSTS):
+                and not any(re.fullmatch(rx, path) for rx in TOKEN_READ_POSTS):
             return JSONResponse({"detail": "API-Token ist nur lesend"}, status_code=403)
     # CSRF-Schutz: ändernde Aufrufe aus dem Browser brauchen den Kopf X-DC (fremde Seiten können ihn nicht setzen).
     # Bearer-Tokens schickt ein Browser nie von selbst mit, daher wie Skripte behandeln.

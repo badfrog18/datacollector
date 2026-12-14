@@ -220,3 +220,52 @@ def test_restore_does_not_revive_revoked(env):
     tok2, _ = apitokens.create(ids["admin"], "neu")
     backup.restore(b["name"])
     assert apitokens.check(tok) is None
+
+
+# ---------- Sicherheitsprüfung v0.24: Tokens und Sicherungen, lesende Tokens, Anfragegröße ----------
+def test_token_cannot_reach_backups(env):
+    from app import backup
+    client, main, ids = env
+    name = backup.create("manuell")["name"]
+    rd, _ = apitokens.create(ids["admin"], "lesen", "read")
+    wr, _ = apitokens.create(ids["admin"], "schreiben", "write")
+    for tok in (rd, wr):   # Sicherung enthält alle Passwörter und die Benutzer
+        assert client.get(f"/api/backups/{name}", headers=bearer(tok)).status_code == 403
+        assert client.get("/api/backups", headers=bearer(tok)).status_code == 200
+        assert client.get("/api/backups/remote", headers=bearer(tok)).status_code == 200
+    assert client.post("/api/backups/upload", headers=bearer(wr), content=b"x").status_code == 403
+    assert client.post(f"/api/backups/{name}/restore", headers=bearer(wr)).status_code == 403
+    assert client.put("/api/backups/remote", headers=bearer(wr), json={"type": "smb"}).status_code == 403
+    assert client.delete(f"/api/backups/{name}", headers=bearer(wr)).status_code == 403
+    assert client.post("/api/backups", headers=bearer(wr)).status_code == 200      # „Jetzt sichern“ bleibt
+
+
+def test_read_token_cannot_run_tests(env):
+    client, main, ids = env
+    rd, _ = apitokens.create(ids["admin"], "lesen", "read")
+    for path, body in (("/api/connections/diagnose", {"type": "simulator", "params": {}}),
+                       (f"/api/connections/{ids['cid']}/diagnose", None),
+                       (f"/api/connections/{ids['cid']}/test", None),
+                       (f"/api/connections/{ids['cid']}/browse", None),
+                       ("/api/targets/test", {"name": "x", "type": "influxdb", "params": {}}),
+                       ("/api/notify/test", {"name": "x", "type": "apprise", "params": {"url": "json://127.0.0.1"}}),
+                       ("/api/backups/remote/test", {"type": "smb"})):
+        r = client.post(path, headers=bearer(rd), json=body)
+        assert r.status_code == 403, path
+    # wirklich nur lesende POSTs gehen weiter (hier: unbekannte Datenbank -> 404, nicht 403)
+    r = client.post("/api/history", headers=bearer(rd), json={"target": 99, "connection": "SPS", "measurement": "SPS",
+                                                               "fields": ["Leistung"], "start": 0, "end": 10})
+    assert r.status_code == 404
+
+
+def test_request_size_limits(env):
+    client, main, ids = env
+    big = "x" * (main.MAX_PUBLIC_BODY + 1)
+    assert client.post("/api/login", json={"username": "admin", "password": big}).status_code == 413
+    assert client.post("/api/setup", json={"code": big, "username": "a", "password": "b"}).status_code == 413
+    r = client.post("/api/login", content=iter([b'{"username":"admin",', b'"password":"geheim123"}']),
+                    headers={"Content-Type": "application/json"})     # ohne Content-Length (chunked)
+    assert r.status_code == 411
+    assert client.post("/api/login", json={"username": "admin", "password": "geheim123"}).status_code == 200
+    assert client.post("/api/import", headers={"X-DC": "1", "Content-Length": str(main.MAX_BODY + 1)},
+                       content=b"{}").status_code in (400, 413)

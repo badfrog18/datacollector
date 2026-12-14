@@ -192,3 +192,29 @@ def test_rate_limit(env, monkeypatch):
     assert codes == [200, 200, 200, 429]
     assert rpc(c, tok["er"], "tools/list").status_code == 200       # anderer Token, eigenes Kontingent
 
+
+
+def test_get_connection_masks_header_values(tmp_path, monkeypatch):
+    """„Zusätzliche Header“ einer HTTP-Verbindung tragen oft API-Schlüssel: Namen ja, Werte nie."""
+    from app import main, mcp_server, store
+    monkeypatch.setattr(store, "DB_PATH", str(tmp_path / "collector.db"))
+    monkeypatch.setattr(store, "_db", None)
+    store.db()
+    try:
+        store.create_connection({"name": "API", "type": "http_json", "enabled": False, "interval_s": 5, "measurement": "",
+                                 "tags": {}, "params": {"url": "http://127.0.0.1/x", "headers": "X-Api-Key: geheim\nAccept: a/b"}})
+        c = mcp_server._ctx["mask"](store.list_connections()[0])
+        assert "geheim" in c["params"]["headers"]            # die Oberfläche bekommt sie (zum Bearbeiten)
+        tok = mcp_server._user_var.set({"username": "a", "role": "admin"})
+        try:
+            import asyncio
+            import json
+            tool = next(t for t in asyncio.run(mcp_server.mcp.list_tools()) if t.name == "get_connection")
+            out = asyncio.run(mcp_server.mcp.call_tool("get_connection", {"connection": "API"}))
+        finally:
+            mcp_server._user_var.reset(tok)
+        text = json.dumps(out, default=str, ensure_ascii=False)
+        assert tool and "geheim" not in text and "X-Api-Key: ********" in text
+    finally:
+        store._db.close()
+        store._db = None

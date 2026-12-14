@@ -4,7 +4,18 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
-Keine inkompatiblen Änderungen (kein BREAKING).
+## [0.26.0] – 2026-12-14
+
+Keine inkompatiblen Änderungen (kein BREAKING). Update wie gewohnt; die Android-App ist optional und kommt als APK am GitHub-Release.
+
+### Dokumentation
+- Wiki DE/EN: neue Seite **Android-App** (Installieren, Koppeln per QR, Widget, Alarme/ntfy, Debug- vs. signierte APK, Sicherheit); API (`/api/v1/alarms`, Betrachter-Tokens), Benutzer, Dashboard und Startseite ergänzt. README (EN/DE) nennen die App.
+
+### Sicherheit
+- **Android-App:** Kopplung per Link (`datacollector://pair…`) fragt jetzt immer mit der Zieladresse nach, auch ohne bestehende Kopplung. Bisher konnte eine Webseite oder App eine noch nicht gekoppelte App ohne Rückfrage mit einem fremden Server koppeln (mittel, Prüfung zu v0.26.0).
+- **GitHub Action `android.yml`:** Build nur noch mit Leserechten und ohne gespeichertes Token; ein eigener Job „release“ hängt das APK an das Release. Signiert wird nur der Stand von `main`.
+- **Gradle-Wrapper:** Prüfsumme der Gradle-Distribution festgelegt (`distributionSha256Sum`).
+- Kein kritischer oder hoher Befund.
 
 ### Neu
 - **Android-App** (`android/`, Kotlin, ohne Google-Dienste): Dashboard, Ansichten und Weboberfläche in der App (WebView, auch per `http://` im LAN), Kopplung per **QR-Code** aus der Weboberfläche oder von Hand, **Homescreen-Widget** mit 1–4 Kacheln eines Dashboards (Einheit, Zustand alt/Fehler, letzter Stand bei Ausfall), **Alarm-Benachrichtigungen** per Hintergrundabfrage (WorkManager, 15/30/60/180 min, nur mit Netz) inkl. Meldung „Server nicht erreichbar“ und Hinweis auf ntfy für Sofort-Push. Das Token liegt AES-GCM-verschlüsselt mit Schlüssel im Android Keystore, keine Sicherung. Oberfläche DE/EN. Nur im Emulator bzw. per CI gebaut, nicht auf echten Geräten getestet.

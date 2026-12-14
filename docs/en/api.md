@@ -8,7 +8,7 @@ Tab **Users → API tokens** (admins only):
 
 * Per token: name, **user**, scope **read only** or **read and change**, expiry 30/90/365 days or unlimited. Can be revoked at any time; the list shows *last used* with IP.
 * The token (`dct_…`, 256 bit) is shown **only once**; only its SHA-256 is stored.
-* A token never has more rights than its user. Locked or deleted user = token invalid immediately. **Viewers** have no API access.
+* A token never has more rights than its user. Locked or deleted user = token invalid immediately. **Viewer** tokens (for the [Android app](android.md)) work like their session: only released dashboards and views, not `/api/v1`.
 * Send `Authorization: Bearer dct_…`. Also works for the internal API (`/api/…`), for [`/mcp`](mcp.md) and for [`/health?details=1` and `/metrics`](monitoring.md).
 * Tokens of domain (AD) users stop working as soon as the account is blocked or removed in the domain ([Users](users.md)).
 * **Blocked** with a token: managing tokens and users, domain login, own password, downloading/uploading/restoring/deleting backups and backup settings.
@@ -26,6 +26,7 @@ HTTP Basic (`-u user:password`) for scripts keeps working.
 | `GET /api/v1/variables?connection=…` | variables (all or of one connection) |
 | `GET /api/v1/values?connection=…&variable=…` | current values with unit and timestamp (`variable` repeatable) |
 | `GET /api/v1/values/{id}` | current value of one variable |
+| `GET /api/v1/alarms` | open limit alarms, anomalies and faults (connection, database, buffer, backup) with stable key and start time; error texts masked |
 | `GET /api/v1/targets` | databases (without credentials) |
 | `GET /api/v1/history?connection=…&variable=…&start=…&end=…&points=800` | history from InfluxDB/SQL, averaged per step (max. 20 variables) |
 | `GET /api/v1/consumption?connection=…&variable=…&period=tag` | consumption per `stunde`/`tag`/`woche`/`monat`/`jahr` (hour/day/week/month/year) from meter readings (max. 8 meters) |

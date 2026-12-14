@@ -6,7 +6,7 @@ Gilt für alle Versionen. Die Oberfläche ist **nie ohne Anmeldung** erreichbar;
 |---|---|
 | **Admin** | alles: Verbindungen, Variablen, Datenbanken, Benachrichtigung, Sicherung, Benutzer, Domänen-Anmeldung |
 | **Bearbeiter** | Verbindungen, Variablen, Verlauf, Ansichten, Dashboards, Berichte herunterladen (keine Datenbanken, Benachrichtigung, Sicherung, Benutzer, SQL-Quellen) |
-| **Betrachter** | nur freigegebene Ansichten unter `/ansicht` und freigegebene Dashboards, Zeitraum frei wählbar; kein API-Zugriff |
+| **Betrachter** | nur freigegebene Ansichten unter `/ansicht` und freigegebene Dashboards, Zeitraum frei wählbar; kein API-Zugriff (nur ein Token für die [Android-App](android.md)) |
 
 * Reiter **Benutzer**: anlegen, sperren, Passwort zurücksetzen, Rolle ändern. Jeder kann sein Passwort ändern (mind. 8 Zeichen). Passwörter nur als Hash (PBKDF2-HMAC-SHA256, 600.000 Runden; ältere Hashes werden bei der nächsten Anmeldung automatisch umgestellt).
 * Nach 5 Fehlversuchen ist der Benutzername 5 Minuten gesperrt (20 Fehlversuche je IP). Sitzungen laufen nach 12 h ohne Nutzung ab (`SESSION_HOURS`).

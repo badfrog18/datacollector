@@ -17,6 +17,7 @@ Datencollector reads values from PLCs, inverters, wallboxes, meters and smart-ho
 | [Databases](databases.md) | InfluxDB and SQL, row and column layout, permissions |
 | [Writing and buffer](writing.md) | On change only, dead band, buffer during outages, bulk edits, CSV |
 | [History and views](history.md) | Charts, zoom, CSV, saved views for viewers |
+| [Android app](android.md) | Dashboard, widget and alarm notifications on your phone, pairing by QR code |
 | [Dashboard and app](dashboard.md) | Tiles with live values, gauges, sparklines; installable as an app (PWA) |
 | [Consumption reports](reports.md) | PDF/CSV per day, week, month, year – scheduled via e-mail/Telegram |
 | [Retention and downsampling](retention.md) | Combine old raw values into averages, delete very old ones |

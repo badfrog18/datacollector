@@ -10,6 +10,7 @@ Liest Werte aus Geräten und schreibt sie in eine oder mehrere Datenbanken. Läu
 * **Verlauf und Benutzer:** Diagramme direkt aus der Datenbank, voreingestellte Ansichten für Betrachter im Browser, Benutzerverwaltung mit Rollen (Admin/Bearbeiter/Betrachter) und Anmeldung mit Active-Directory-Konto
 * **Überwachung:** Verbindungstest in Stufen (DNS → Ping → Port → Protokoll → Testwert) mit Fehlererklärung, Diagnose-Seite (Lesedauern, Schreibraten, Puffer, letzte Fehler), Benachrichtigung bei Störungen, Grenzwert-Alarme und Anomalie-Erkennung (gelerntes Tagesprofil) je Variable
 * **Dashboard und App:** Kacheln mit Live-Werten, Gauges und Verlaufslinien unter `/dashboard`, als App aufs Handy installierbar (PWA)
+* **Android-App** (ohne Google-Dienste, APK am GitHub-Release): Dashboard, Ansichten, Kopplung per QR-Code, Homescreen-Widget und Alarm-Benachrichtigungen (ntfy für Sofort-Push). [Wiki](https://badfrog18.github.io/datacollector/android/)
 * **Berichte:** Verbrauchsberichte als PDF/CSV je Tag, Woche, Monat oder Jahr, zeitgesteuert per Mail, Telegram & Co.
 * **Einheit je Variable** (W, kWh, °C …) in Oberfläche, Alarmen, Berichten, SQL-Spalte bzw. InfluxDB-Tag und Grafana; **Aufbewahrung und Verdichtung** je Datenbank (opt-in)
 * **Schnittstellen:** REST-API `/api/v1` mit API-Tokens und OpenAPI-Doku (`/api-docs`), **MCP-Server** `/mcp` für KI-Assistenten wie Claude, `/health` und Prometheus-`/metrics`
@@ -240,7 +241,7 @@ Die Sprache der Meldungen wird im selben Reiter unter *Sprache der Meldungen* ei
 
 ## Dashboard, Berichte, Schnittstellen
 
-* **Dashboard** (`/dashboard`): frei anordenbare Kacheln *Wert*, *Anzeige* (Gauge) und *Verlaufslinie*, Warngrenzen, mehrere Dashboards, für Betrachter freigebbar. Über HTTPS als App installierbar (PWA). [Wiki](https://badfrog18.github.io/datacollector/dashboard/)
+* **Dashboard** (`/dashboard`): frei anordenbare Kacheln *Wert*, *Anzeige* (Gauge) und *Verlaufslinie*, Warngrenzen, mehrere Dashboards, für Betrachter freigebbar. Über HTTPS als App installierbar (PWA), alternativ die [Android-App](https://badfrog18.github.io/datacollector/android/). [Wiki](https://badfrog18.github.io/datacollector/dashboard/)
 * **Berichte** (Reiter *Berichte*): Verbrauch der Zähler und Ø/Min/Max anderer Variablen als PDF/CSV, herunterladen oder zeitgesteuert an die Benachrichtigungskanäle (mit Anhang bei E-Mail, Telegram, ntfy, Pushover, Discord). [Wiki](https://badfrog18.github.io/datacollector/reports/)
 * **Aufbewahrung und Verdichtung** (je Datenbank, Standard aus): Rohwerte N Tage, danach Mittelwerte (Zähler: Höchstwert), optional Stundenmittel und Löschen; läuft erst nach Vorschau und Bestätigung. [Wiki](https://badfrog18.github.io/datacollector/retention/)
 * **REST-API und API-Tokens:** lesende API `/api/v1` (Werte, Verlauf, Verbrauch …), Tokens je Benutzer mit Umfang *nur lesen* / *lesen und ändern* und Ablauf, Swagger-Doku unter `/api-docs`. [Wiki](https://badfrog18.github.io/datacollector/api/)

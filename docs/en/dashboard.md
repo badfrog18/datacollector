@@ -26,4 +26,5 @@ The collector ships a web app manifest (starts at `/dashboard`) and a service wo
 
 * Installing only works over **HTTPS** (`HTTPS=1`, own certificate or reverse proxy) or on `localhost`. Over `http://<IP>` browsers only offer a shortcut.
 * Android/Chrome: menu → *Install app*. iOS/Safari: Share → *Add to Home Screen*.
+* Alternatively the [Android app](android.md): works over `http://` in the LAN too, with widget and alarm notifications.
 * With a self-signed certificate the certificate must be installed as trusted on the device, otherwise browsers refuse to install.

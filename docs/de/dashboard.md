@@ -26,4 +26,5 @@ Der Collector bringt ein Web-App-Manifest (Start auf `/dashboard`) und einen Ser
 
 * Installieren klappt nur über **HTTPS** (`HTTPS=1`, eigenes Zertifikat oder Reverse-Proxy) oder über `localhost`. Über `http://<IP>` bieten Browser nur eine Verknüpfung an.
 * Android/Chrome: Menü → *App installieren*. iOS/Safari: Teilen → *Zum Home-Bildschirm*.
+* Alternativ die [Android-App](android.md): läuft auch über `http://` im LAN, mit Widget und Alarm-Meldungen.
 * Bei selbstsigniertem Zertifikat muss das Zertifikat auf dem Gerät als vertrauenswürdig installiert sein, sonst verweigern die Browser die Installation.

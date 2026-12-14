@@ -8,7 +8,7 @@ Reiter **Benutzer → API-Tokens** (nur Admin):
 
 * Je Token: Name, **Benutzer**, Umfang **nur lesen** oder **lesen und ändern**, Ablauf 30/90/365 Tage oder unbegrenzt. Jederzeit widerrufbar; die Liste zeigt *zuletzt benutzt* mit IP.
 * Das Token (`dct_…`, 256 bit) wird **nur einmal** angezeigt; gespeichert wird nur der SHA-256.
-* Ein Token hat höchstens die Rechte seines Benutzers. Gesperrter oder gelöschter Benutzer = Token sofort ungültig. **Betrachter** haben keinen API-Zugriff.
+* Ein Token hat höchstens die Rechte seines Benutzers. Gesperrter oder gelöschter Benutzer = Token sofort ungültig. **Betrachter**-Tokens (für die [Android-App](android.md)) gelten wie deren Sitzung nur für freigegebene Dashboards und Ansichten, nicht für `/api/v1`.
 * Anfrage mit `Authorization: Bearer dct_…`. Gilt auch für die interne API (`/api/…`), für [`/mcp`](mcp.md) und für [`/health?details=1` und `/metrics`](monitoring.md).
 * Tokens von Domänenbenutzern (AD) gelten nicht mehr, sobald das Konto in der Domäne gesperrt oder entfernt wird ([Benutzer](users.md)).
 * Mit Token **gesperrt**: Tokens und Benutzer verwalten, Domänen-Anmeldung, eigenes Passwort, Sicherungen herunterladen/hochladen/wiederherstellen/löschen und Sicherungs-Einstellungen.
@@ -26,6 +26,7 @@ HTTP-Basic (`-u benutzer:passwort`) für Skripte funktioniert weiter.
 | `GET /api/v1/variables?connection=…` | Variablen (alle oder einer Verbindung) |
 | `GET /api/v1/values?connection=…&variable=…` | aktuelle Werte mit Einheit und Zeitstempel (`variable` wiederholbar) |
 | `GET /api/v1/values/{id}` | aktueller Wert einer Variable |
+| `GET /api/v1/alarms` | offene Grenzwert-Alarme, Anomalien und Störungen (Verbindung, Datenbank, Puffer, Sicherung) mit stabilem Schlüssel und Beginn; Fehlertexte maskiert |
 | `GET /api/v1/targets` | Datenbanken (ohne Zugangsdaten) |
 | `GET /api/v1/history?connection=…&variable=…&start=…&end=…&points=800` | Verlauf aus InfluxDB/SQL, Mittel je Raster (max. 20 Variablen) |
 | `GET /api/v1/consumption?connection=…&variable=…&period=tag` | Verbrauch je `stunde`/`tag`/`woche`/`monat`/`jahr` aus Zählerständen (max. 8 Zähler) |

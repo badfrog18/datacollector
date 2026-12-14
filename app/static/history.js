@@ -4,7 +4,7 @@
   // validierte Kategorienpalette, feste Reihenfolge (hell / dunkel)
   const MAX_SERIES = 8;
 
-  let MODE = "", METER = {};
+  let MODE = "", METER = {}, UNIT = {};
   let META = null, RANGE = 86400, SELECTED = [], COLOR = {}, PLOTS = [], LAST = null, TIMER = null, ZOOM = null;
   const key = (c, f) => `${c}\u0000${f}`;
 
@@ -16,7 +16,9 @@
       || `<option value="">– keine Datenbank angelegt –</option>`;
     if (prev && META.targets.some(t => String(t.id) === prev)) sel.value = prev;
     METER = {};
-    META.connections.forEach(c => c.variables.forEach(v => { if (v.meter) METER[key(c.connection, v.name)] = v.meter; }));
+    UNIT = {};
+    META.connections.forEach(c => c.variables.forEach(v => { if (v.meter) METER[key(c.connection, v.name)] = v.meter;
+                                                          if (v.unit) UNIT[key(c.connection, v.name)] = v.unit; }));
     renderVars();
     loadViews();
     if (SELECTED.length) refresh();
@@ -31,7 +33,7 @@
         const k = key(c.connection, v.name), on = SELECTED.some(s => s.k === k);
         const col = on ? COLOR[k] : "transparent";
         return `<label title="${esc(v.name)}"><input type="checkbox" data-c="${esc(c.connection)}" data-m="${esc(v.measurement)}" data-f="${esc(v.name)}"${on ? " checked" : ""}>
-          <span class="sw" style="background:${col}"></span><span class="vn" translate="no">${esc(short).replace(/[_.]/g, "$&<wbr>")}</span>${v.meter ? ` <span class="muted" translate="no">${esc(v.meter.unit || "")}</span>` : ""}</label>`;
+          <span class="sw" style="background:${col}"></span><span class="vn" translate="no">${esc(short).replace(/[_.]/g, "$&<wbr>")}</span>${v.unit ? ` <span class="muted" translate="no">${esc(v.unit)}</span>` : ""}</label>`;
       };
       // gemeinsames Präfix (Teil vor dem letzten Punkt, z. B. DB-Name) als Zwischenüberschrift, Rest eingerückt
       const groups = new Map();
@@ -134,11 +136,10 @@
     PLOTS.forEach(p => p.destroy());
     const split = $("#hSplit").checked;
     const multiConn = new Set(SELECTED.map(x => x.c)).size > 1;
-    const item = s => ({k: s.k, color: COLOR[s.k], label: s.f + (!split && multiConn ? ` (${s.c})` : "")});
+    const item = s => ({k: s.k, color: COLOR[s.k], unit: UNIT[s.k] || "", label: s.f + (!split && multiConn ? ` (${s.c})` : "")});
     const groups = split ? SELECTED.map(s => ({title: s.c + " · " + s.f, items: [item(s)]}))
                          : [{title: SELECTED.length === 1 ? SELECTED[0].c + " · " + SELECTED[0].f : "", items: SELECTED.map(item)}];
     if (d.mode) {
-      groups.forEach(g => g.items.forEach(it => it.unit = (METER[it.k] || {}).unit || ""));
       PLOTS = DCChart.renderBars($("#hCharts"), {groups, bars: d.bars, period: d.mode});
       return;
     }

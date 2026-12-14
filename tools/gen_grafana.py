@@ -78,6 +78,8 @@ SQL = {
     },
 }
 
+# Anzeigename „Verbindung · Variable Einheit“ (Spalte einheit seit v0.24, leer = ohne Einheit)
+UNIT_METRIC = "CONCAT(verbindung, ' · ', feld, ' ', COALESCE(MAX(einheit), ''))"
 SEL_SQL = ("measurement IN (${measurement}) AND verbindung IN (${verbindung})")
 
 
@@ -87,19 +89,19 @@ def sql_queries(d):
         "measurement": f"SELECT DISTINCT measurement FROM {t} WHERE $__timeFilter(zeit)",
         "verbindung": f"SELECT DISTINCT verbindung FROM {t} WHERE $__timeFilter(zeit) AND measurement IN (${{measurement}})",
         "feld": f"SELECT DISTINCT feld FROM {t} WHERE $__timeFilter(zeit) AND {SEL_SQL} AND wert_num IS NOT NULL",
-        "hist": (f"SELECT $__timeGroupAlias(zeit, $__interval), CONCAT(verbindung, ' · ', feld) AS metric, "
+        "hist": (f"SELECT $__timeGroupAlias(zeit, $__interval), {UNIT_METRIC} AS metric, "
                  f"AVG(wert_num) AS value\nFROM {t}\nWHERE $__timeFilter(zeit) AND {SEL_SQL} AND feld IN (${{feld}}) "
                  f"AND wert_num IS NOT NULL\nGROUP BY {d['grp']}, verbindung, feld\nORDER BY 1"),
         # Tageshöchstwert minus Vortag; der Zusatztag vor dem Zeitraum liefert nur den Startwert
         "day": (f"SELECT time, metric, value FROM (\n"
-                f"  SELECT tag AS time, CONCAT(verbindung, ' · ', feld) AS metric,\n"
+                f"  SELECT tag AS time, CONCAT(verbindung, ' · ', feld, ' ', COALESCE(einheit, '')) AS metric,\n"
                 f"    mx - LAG(mx) OVER (PARTITION BY verbindung, feld ORDER BY tag) AS value\n"
-                f"  FROM (SELECT {d['day']} AS tag, verbindung, feld, MAX(wert_num) AS mx\n"
+                f"  FROM (SELECT {d['day']} AS tag, verbindung, feld, MAX(wert_num) AS mx, MAX(einheit) AS einheit\n"
                 f"        FROM {t}\n"
                 f"        WHERE zeit >= {d['from_1d']} AND zeit <= $__timeTo() AND {SEL_SQL} AND feld IN (${{zaehler}})\n"
                 f"        GROUP BY {d['day']}, verbindung, feld) d\n"
                 f") x\nWHERE value IS NOT NULL\nORDER BY 1"),
-        "last": (f"SELECT w.zeit AS time, w.measurement, w.verbindung, w.feld, w.wert_num, w.wert_text\n"
+        "last": (f"SELECT w.zeit AS time, w.measurement, w.verbindung, w.feld, w.wert_num, w.einheit, w.wert_text\n"
                  f"FROM {t} w\nJOIN (SELECT verbindung, feld, MAX(zeit) AS zeit FROM {t}\n"
                  f"      WHERE $__timeFilter(zeit) AND {SEL_SQL} GROUP BY verbindung, feld) l\n"
                  f"  ON w.verbindung = l.verbindung AND w.feld = l.feld AND w.zeit = l.zeit\n"
@@ -131,16 +133,16 @@ def flux_queries():
         "bucket": 'buckets()\n  |> filter(fn: (r) => r.name !~ /^_/)\n  |> rename(columns: {name: "_value"})\n  |> keep(columns: ["_value"])',
         "hist": ('import "types"\n' + b + rng + SEL_FLUX + fld + NUM_FLUX +
                  '  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n'
-                 '  |> keep(columns: ["_time", "_value", "_field", "connection"])'),
+                 '  |> keep(columns: ["_time", "_value", "_field", "connection", "unit"])'),
         "day": ('import "date"\nimport "timezone"\nimport "types"\noption location = timezone.location(name: "${tz}")\n' + b +
                 '  |> range(start: date.sub(d: 1d, from: v.timeRangeStart), stop: v.timeRangeStop)\n' + SEL_FLUX +
                 '  |> filter(fn: (r) => contains(value: r._field, set: ${zaehler:json}))\n' + NUM_FLUX +
                 '  |> aggregateWindow(every: 1d, fn: max, createEmpty: false, timeSrc: "_start")\n'
                 '  |> difference(nonNegative: true)\n'
-                '  |> keep(columns: ["_time", "_value", "_field", "connection"])'),
+                '  |> keep(columns: ["_time", "_value", "_field", "connection", "unit"])'),
         "last": (b + rng + SEL_FLUX +
                  '  |> last()\n  |> map(fn: (r) => ({r with _value: string(v: r._value)}))\n'
-                 '  |> group()\n  |> keep(columns: ["_time", "_measurement", "connection", "_field", "_value"])\n'
+                 '  |> group()\n  |> keep(columns: ["_time", "_measurement", "connection", "_field", "_value", "unit"])\n'
                  '  |> sort(columns: ["connection", "_field"])'),
         "count": (b + rng + SEL_FLUX +
                   # erst je Zeile 1 setzen: Felder unterschiedlichen Typs lassen sich sonst nicht gruppieren
@@ -189,8 +191,9 @@ def row(title, y, pid):
 
 
 def flux_names():
-    # Flux liefert _value mit Labels _field/connection -> Anzeigename „Verbindung · Variable“
-    return "${__field.labels.connection} · ${__field.name}"
+    # Flux liefert _value mit Labels _field/connection(/unit) -> Anzeigename „Verbindung · Variable Einheit“.
+    # Tag unit schreibt das Ziel nur mit „Einheit als Tag“; fehlt er, bleibt der Platzhalter leer.
+    return "${__field.labels.connection} · ${__field.name} ${__field.labels.unit}"
 
 
 def panels(plugin, q, sql, tr):

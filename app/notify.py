@@ -166,7 +166,7 @@ def save_cfg(cfg: dict):
 class Monitor:
     def __init__(self, get_states, get_values=None):
         """get_states() -> {schlüssel: (anzeigename, gestört: bool, fehlertext)}
-        get_values() -> ({vid: werte-eintrag}, {vids laufender Verbindungen}, {vid: anzeigename})"""
+        get_values() -> ({vid: werte-eintrag}, {vids laufender Verbindungen}, {vid: anzeigename}[, {vid: einheit}])"""
         self.get_states = get_states
         self.get_values = get_values
         self.alarms = alarms.AlarmEngine(store.get_setting("alarm_active", {}) or {})
@@ -209,7 +209,9 @@ class Monitor:
             cfg = get_cfg()
             now = time.time() if now is None else now
             lt = time.localtime(now)
-            values, running, names = self.get_values()
+            res = self.get_values()
+            values, running, names = res[:3]
+            units = res[3] if len(res) > 3 else {}
             events = self.alarms.evaluate(rules, values, running, now, lt.tm_hour * 60 + lt.tm_min,
                                           float(cfg.get("repeat_h") or 0) * 3600)
             active = self.alarms.active_ids()
@@ -222,7 +224,8 @@ class Monitor:
             log.info("Grenzwert-Alarm %s: %s (Wert %s)", kind, rule["name"], value)
             if not (cfg.get("enabled") and chans) or (kind in ("go", "window") and not cfg.get("recovery")):
                 continue
-            title, body = alarms.message(kind, rule, value, names.get(rule["vid"], f"Variable {rule['vid']}"), host, minutes)
+            title, body = alarms.message(kind, rule, value, names.get(rule["vid"], f"Variable {rule['vid']}"), host, minutes,
+                                         units.get(rule["vid"], ""))
             res = send(chans, title, body)
             self.last_send = {"ts": now, "title": title.split(": ", 1)[-1], "result": res}
 

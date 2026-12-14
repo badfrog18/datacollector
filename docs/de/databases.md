@@ -28,6 +28,7 @@ from(bucket: "Datacollector")
 | Organisation |  |  |
 | Bucket (Pflichtfeld) |  |  |
 | API-Token |  | 🔒 wird nie angezeigt oder exportiert |
+| Einheit als Tag „unit“ schreiben | `False` | Schreibt die Einheit der Variable (W, kWh, °C …) als Tag unit. Grafana zeigt sie dann im Namen an. Achtung: Für bestehende Reihen entsteht beim Einschalten eine neue Serie (anderer Tag-Satz). |
 | Aufbewahrung und Verdichtung | `False` | Alte Rohwerte zu Mittelwerten zusammenfassen. Läuft erst nach Vorschau und Bestätigung. |
 | Rohwerte behalten (Tage) | `30` |  |
 | Danach verdichten auf | `1 min` | Mittelwert je Intervall; Zähler: Höchstwert · Auswahl: `1 min`, `5 min`, `15 min`, `1 h` |

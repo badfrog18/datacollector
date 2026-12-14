@@ -28,6 +28,7 @@ from(bucket: "Datacollector")
 | Organisation |  |  |
 | Bucket (required) |  |  |
 | API-Token |  | 🔒 never shown or exported |
+| Write unit as tag “unit” | `False` | Writes the variable's unit (W, kWh, °C …) as tag unit. Grafana then shows it in the name. Note: when switched on, existing series continue as a new series (different tag set). |
 | Retention and downsampling | `False` | Combine old raw values into averages. Runs only after preview and confirmation. |
 | Keep raw values (days) | `30` |  |
 | Then downsample to | `1 min` | Average per interval; meters: maximum · Options: `1 min`, `5 min`, `15 min`, `1 h` |

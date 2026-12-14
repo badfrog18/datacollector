@@ -18,7 +18,7 @@ Tab **Notifications**: create channels and check them with *Test*.
 * A **buffer** is above the warning threshold.
 * A **new version** is available (if the update check is on).
 * The **automatic configuration backup** failed ([Backup](backup.md)).
-* A **limit alarm** comes or goes (see below).
+* A **limit alarm** or an **anomaly** comes or goes (see below).
 * Optional: a **reminder** every x hours while the fault lasts, and an **all-clear** once it works again.
 
 The **language of the messages** is set in the same tab, independently of the interface language.
@@ -42,3 +42,24 @@ In the same tab under **Limit alarms**, create rules per variable (**New rule**,
 * Export/import includes the rules; variables are matched by connection and variable name.
 
 Variables from [formulas](connections/formula.md) can be monitored too, e.g. a temperature difference.
+
+## Anomaly detection
+
+Fixed limits do not fit when "normal" depends on time of day and weekday (night consumption, PV yield, heat pump). Under **Anomaly detection** (same tab, **New rule**, at most 50, every rule is opt-in) the collector learns a **daily profile** per variable and reports unusual curves through the channels above. No AI or ML libraries: for each time slot the median and spread (MAD) of the last days are calculated, so the profile follows the seasons.
+
+| Type | measures | Example |
+|---|---|---|
+| **Curve** | mean per slot (15, 30 or 60 min) | base load at night far too high |
+| **Switching cycles** | switch-ons per slot (60, 120 or 240 min); "on" = value above the *on threshold* (bool: true) | heat pump short-cycling |
+
+* **Profile:** every day the same, weekday/weekend, or per weekday. Public holidays count as weekdays.
+* **Reference variable** (*Curve* only, optional): the rule learns value ÷ reference, e.g. PV power ÷ irradiation or string A ÷ string B, so overcast days raise no alarm. Slots where the reference is below *Reference at least* (e.g. at night) are ignored.
+* **Report when:** too high, too low or both. **Sensitivity:** threshold as a multiple of the usual spread (low 6, normal 4, high 3). **Minimum deviation:** automatic or a fixed value; smaller deviations are never reported.
+* **Slots in a row** (default 2): this many unusual slots in a row before a message. **All-clear** only when the value is below 75 % of the threshold; reminders at the interval of the general setting. Optional **time window** as for limit alarms (learning continues around the clock).
+* **Learning days** (default 28, 7–120): older values are forgotten. **Minimum count per slot** (default 5): this many days (weeks for "per weekday") each slot needs before the rule reports. During the **learning phase** it reports nothing; the learning progress is shown in the list.
+* Slots with too few values (connection stopped, gap) count neither for reporting nor for learning.
+* **Profile view** per rule: usual value and no-alarm range per slot, plus today's slots (unusual ones in red).
+* **Learn from database** (InfluxDB or SQL with history) replaces the profile with the last learning days; the rule is armed immediately. Switching cycles are counted from one-minute values, shorter cycles are lost. **Relearn** discards the profile.
+* If variable, type, reference, on threshold, slot or profile change, the learning phase restarts automatically.
+* The learned profile and open messages survive restarts. Export/import includes the rules (variables by name) but not the learned profile.
+* Admins only; the MCP tool `get_alarms` does not know anomalies.

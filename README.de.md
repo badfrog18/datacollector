@@ -8,7 +8,7 @@ Liest Werte aus Geräten und schreibt sie in eine oder mehrere Datenbanken. Läu
 * **Geräteliste:** alle unterstützten Geräte mit Schnittstelle und Teststand stehen in [GERAETE.md](GERAETE.md).
 * **Ziele (Datenbanken):** InfluxDB 2.x, Microsoft SQL Server, MariaDB/MySQL, PostgreSQL – pro Verbindung auswählbar
 * **Verlauf und Benutzer:** Diagramme direkt aus der Datenbank, voreingestellte Ansichten für Betrachter im Browser, Benutzerverwaltung mit Rollen (Admin/Bearbeiter/Betrachter) und Anmeldung mit Active-Directory-Konto
-* **Überwachung:** Verbindungstest in Stufen (DNS → Ping → Port → Protokoll → Testwert) mit Fehlererklärung, Diagnose-Seite (Lesedauern, Schreibraten, Puffer, letzte Fehler), Benachrichtigung bei Störungen und Grenzwert-Alarme je Variable
+* **Überwachung:** Verbindungstest in Stufen (DNS → Ping → Port → Protokoll → Testwert) mit Fehlererklärung, Diagnose-Seite (Lesedauern, Schreibraten, Puffer, letzte Fehler), Benachrichtigung bei Störungen, Grenzwert-Alarme und Anomalie-Erkennung (gelerntes Tagesprofil) je Variable
 * **Dashboard und App:** Kacheln mit Live-Werten, Gauges und Verlaufslinien unter `/dashboard`, als App aufs Handy installierbar (PWA)
 * **Berichte:** Verbrauchsberichte als PDF/CSV je Tag, Woche, Monat oder Jahr, zeitgesteuert per Mail, Telegram & Co.
 * **Einheit je Variable** (W, kWh, °C …) in Oberfläche, Alarmen, Berichten, SQL-Spalte bzw. InfluxDB-Tag und Grafana; **Aufbewahrung und Verdichtung** je Datenbank (opt-in)
@@ -225,6 +225,7 @@ Reiter **Benutzer → Anmeldung mit Domänenkonto**:
 * Benutzer melden sich mit `benutzer`, `FIRMA\benutzer` oder `benutzer@firma.local` und ihrem Windows-Passwort an. Beim ersten Mal erscheinen sie in der Benutzerliste (Herkunft *Domäne*); die Rolle kommt bei jeder Anmeldung aus den Gruppen, zusätzliche Ansichten können dort freigegeben werden.
 * Ein **Dienstkonto** ist nur nötig, wenn normale Benutzer das Verzeichnis nicht lesen dürfen oder bei OpenLDAP/anderen LDAP-Servern (dann Benutzerfilter z. B. `(uid={user})`).
 * **Zertifikat:** Windows nutzt die Zertifikate des Systems (Firmen-CA per Gruppenrichtlinie). Unter Docker/Pi die Firmen-CA als PEM-Datei einbinden und `LDAP_CA_FILE=/data/firmen-ca.pem` setzen, oder im internen Netz „Zertifikat prüfen“ abschalten.
+* **Sitzungen und Neuprüfung:** *Sitzung höchstens* (Standard 12 h) erzwingt eine neue Anmeldung; *Neuprüfung alle* (Standard 15 min, braucht das Dienstkonto) prüft jeden Domänenbenutzer mit Sitzung oder API-Token – gesperrt, abgelaufen oder aus den Gruppen entfernt: Sitzungen enden, Tokens gelten nicht mehr. Ist die Domäne nicht erreichbar, gelten sie noch die *Kulanzzeit* (Standard 24 h). Details im [Wiki](https://badfrog18.github.io/datacollector/users/).
 * Lokale Benutzer funktionieren weiter (z. B. als Rückfallebene, falls der Domänencontroller ausfällt). Bevor die Domänen-Anmeldung aktiviert werden kann, muss es einen lokalen Admin oder den Notfall-Zugang geben.
 
 ## Benachrichtigung
@@ -234,6 +235,8 @@ Ist eine gestartete Verbindung oder eine aktive Datenbank länger als die einges
 Die Sprache der Meldungen wird im selben Reiter unter *Sprache der Meldungen* eingestellt (unabhängig von der Sprache der Oberfläche).
 
 **Grenzwert-Alarme:** im selben Reiter Regeln je Variable mit *über*, *unter*, *gleich*, *ungleich* oder *kein neuer Wert seit X min*, mit Hysterese, Verzögerung und optionalem Zeitfenster (z. B. „PV unter 50 W zwischen 10:00 und 16:00“). Meldung beim Kommen und mit Entwarnung beim Gehen. Details im [Wiki](https://badfrog18.github.io/datacollector/notifications/).
+
+**Anomalie-Erkennung:** im selben Reiter lernt der Collector je Variable ein Tagesprofil (Median und Streuung der letzten 7–120 Tage, jeder Tag gleich, Werktag/Wochenende oder je Wochentag) und meldet ungewöhnliche Verläufe (Mittelwert je 15/30/60 min) oder zu viele Schaltspiele (z. B. Wärmepumpe taktet). Optional mit Bezugsvariable (Wert ÷ Bezug, z. B. PV-Leistung ÷ Einstrahlung), Profil-Ansicht und „Aus Datenbank anlernen“. Details im [Wiki](https://badfrog18.github.io/datacollector/notifications/#anomalie-erkennung).
 
 ## Dashboard, Berichte, Schnittstellen
 

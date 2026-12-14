@@ -37,6 +37,13 @@ Wer ein Gerät erfolgreich (oder erfolglos) betreibt: bitte als Issue melden, da
 | SMA Wechselrichter | Modbus TCP, Vorlage „SMA (Unit-ID 3)“ | TCP 502 | 📄 |
 | SolarEdge und andere SunSpec-Geräte | Modbus TCP, Vorlage „SolarEdge / SunSpec Int+SF“ | TCP 502 | 📄 |
 | Eastron SDM630 / SDM120 / SDM72 | Modbus RTU oder TCP, Vorlage „Eastron“ | RS485 bzw. Gateway | 📄 |
+| Huawei SUN2000 (mit Smart Meter, LUNA2000) | Modbus TCP, Vorlage „Huawei SUN2000“ | TCP 502 über SDongle, Unit-ID 1 | 📄 |
+| Kostal Plenticore / PLENTICORE plus / G3 | Modbus TCP, Vorlage „Kostal Plenticore“ | TCP 1502, Unit-ID 71 | 📄 |
+| Victron GX (Cerbo GX, Venus OS) | Modbus TCP, Vorlage „Victron GX System“ | TCP 502, Unit-ID 100 | 📄 |
+| Sungrow SH-Hybrid (RT/RS) | Modbus TCP, Vorlage „Sungrow SH Hybrid“ | TCP 502 (LAN bzw. WiNet-S), Unit-ID 1 | 📄 |
+| SolaX X1/X3 Hybrid G3/G4 | Modbus TCP oder RTU, Vorlage „SolaX X1/X3 Hybrid G3/G4“ | TCP 502 bzw. RS485, Unit-ID 1 | 📄 |
+| GoodWe ET/EH/BT/BH | Modbus TCP oder RTU, Vorlage „GoodWe Hybrid“ | TCP 502 (LAN-Modul), Unit-ID 247 | 📄 |
+| Growatt MIN/MIC/MOD/SPH u. a. | Modbus RTU, Vorlage „Growatt (Protokoll V1.24)“ | RS485, Unit-ID 1 | 📄 |
 | Stromzähler mit SML (z. B. EMH, ISKRA, EasyMeter, DZG) | Stromzähler (SML/D0-Lesekopf) | IR-Lesekopf an USB oder TCP | 🧪 |
 | Stromzähler mit D0 (IEC 62056-21) | Stromzähler (SML/D0-Lesekopf) | IR-Lesekopf an USB oder TCP | 🧪 |
 | WLAN-Lesekopf mit Tasmota (z. B. Hichi, bitShake) | Stromzähler (WLAN-Lesekopf, Tasmota) | HTTP | 🧪 |
@@ -59,6 +66,17 @@ Zählerstände (Strom Bezug/Einspeisung, Wasser, Gas, Wärme) jeder Quelle lasse
 | openWB | MQTT (openWB-Broker) | MQTT | 📄 |
 | evcc (alle von evcc unterstützten Wallboxen, Fahrzeuge, Zähler) | evcc | HTTP API | 🧪 |
 | ABL, Easee und weitere | über evcc | HTTP API | 📄 |
+
+## Wärmepumpen
+
+| Gerät | Verbindung | Schnittstelle | Teststand |
+|---|---|---|---|
+| Lambda EU-L | Modbus TCP, Vorlage „Lambda Wärmepumpe EU-L“ | TCP 502, Unit-ID 1 | 📄 |
+| iDM mit Navigator 2.0 | Modbus TCP, Vorlage „iDM Wärmepumpe Navigator 2.0“ | TCP 502, Unit-ID 1 | 📄 |
+| Stiebel Eltron mit WPM 3/3i/4 und ISG web/plus | Modbus TCP, Vorlage „Stiebel Eltron WPM über ISG“ | TCP 502, Unit-ID 1 | 📄 |
+| Nibe S-Serie (S1155/S1255/S1156/S1256/S320/S325/S330/S332) | Modbus TCP, Vorlage „Nibe S-Serie“ | TCP 502, Unit-ID 1 | 📄 |
+
+Nicht als Vorlage: **Nibe F-Serie** (Registerliste je Modell über MODBUS 40, mit Modbus TCP/RTU und eigener Liste anbindbar), **Stiebel Eltron LWZ** (andere Registerliste), **Ochsner** (keine öffentliche Registerliste gefunden), **Viessmann** und **Daikin** (Modbus nur über Zusatz-Gateways mit eigener Datenpunktliste), **Vaillant** (kein Modbus, nur eBUS bzw. Cloud).
 
 ## Smart Home und Gateways
 
@@ -89,13 +107,30 @@ Zählerstände (Strom Bezug/Einspeisung, Wasser, Gas, Wärme) jeder Quelle lasse
 | MariaDB / MySQL | 🧪 |
 | PostgreSQL | 🧪 |
 
+## Quellen der Registerlisten (Wechselrichter und Wärmepumpen)
+
+Register aus der Herstellerdoku, abgeglichen mit quelloffenen Umsetzungen, die mit echten Geräten im Einsatz sind:
+
+| Vorlage | Herstellerdoku | Abgeglichen mit |
+|---|---|---|
+| Huawei SUN2000 | Solar Inverter Modbus Interface Definitions | huawei-solar-lib, evcc |
+| Kostal Plenticore | KOSTAL Interface MODBUS (TCP) & SunSpec | evcc, kostal-modbusquery |
+| Victron GX | CCGX Modbus-TCP register list (Victron, Repo dbus_modbustcp) | evcc |
+| Sungrow SH | Communication Protocol of Residential Hybrid Inverter | evcc, Sungrow-SHx-Inverter-Modbus-Home-Assistant |
+| SolaX X1/X3 Hybrid | SolaX Hybrid X1/X3 Modbus TCP/RTU | evcc, homeassistant-solax-modbus |
+| GoodWe Hybrid | GoodWe ARM Modbus Protocol (ET/EH/BT/BH) | evcc, goodwe |
+| Growatt | Growatt Inverter Modbus RTU Protocol V1.20/V1.24 | evcc, Growatt-Local-Modbus |
+| Lambda EU-L | Lambda Modbus Beschreibung und Protokoll | openHAB Lambda-Binding |
+| iDM Navigator 2.0 | iDM Modbus TCP Navigator 2.0 | hacs-idm-heatpump |
+| Stiebel Eltron WPM | Stiebel Eltron ISG Modbus TCP/IP | pystiebeleltron |
+| Nibe S-Serie | Nibe Modbus-Registerliste (Export aus dem Gerät bzw. ModbusManager) | nibe (Python) |
+
+Vorzeichen (Bezug/Einspeisung, Laden/Entladen) und Wortreihenfolge stehen im Variablennamen bzw. sind in der Vorlage voreingestellt. Bei unplausiblen 32-Bit-Werten die Wortreihenfolge der Variable umstellen.
+
 ## In Arbeit bzw. geplant
 
 | Gerät / Schnittstelle | Geplant als |
 |---|---|
-| Huawei SUN2000, Kostal, Victron, Growatt, GoodWe, Sungrow, SolaX | Modbus-Vorlagen für Wechselrichter |
-| Lambda, iDM, Stiebel Eltron, Nibe, Ochsner | Modbus-Vorlagen für Wärmepumpen |
-| Viessmann, Vaillant, Daikin | wird geprüft (teils nur Cloud bzw. eigenes Protokoll) |
 | BACnet/IP | eigene Verbindung |
 | EtherNet/IP (Allen-Bradley u. a.) | eigene Verbindung |
 

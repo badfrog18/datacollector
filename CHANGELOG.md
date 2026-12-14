@@ -4,6 +4,12 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+### Hinzugefügt
+- Modbus-Gerätevorlagen für Wechselrichter: Huawei SUN2000, Kostal Plenticore, Victron GX, Sungrow SH-Hybrid, SolaX X1/X3 Hybrid G3/G4, GoodWe ET/EH/BT/BH, Growatt (Protokoll V1.24). Register nach Herstellerdoku, Teststand 📄.
+- Modbus-Gerätevorlagen für Wärmepumpen: Lambda EU-L, iDM Navigator 2.0, Stiebel Eltron WPM über ISG, Nibe S-Serie. Register nach Herstellerdoku, Teststand 📄.
+- Übersetzungen der neuen Vorlagen in allen Sprachen; Muster wie „Spannung {0} [V]“ übersetzen auch die Beschriftungen älterer Vorlagen.
+- Tests für alle Modbus-Vorlagen (tests/test_modbus_templates.py).
+
 ### Geändert
 - Unraid-Vorlage und CA-Profil: Beschreibung nennt jetzt die mehrsprachige Weboberfläche (8 Sprachen) statt „web UI (German)“.
 - Docker-Image basiert jetzt auf Python 3.13 (vorher 3.12); alle Abhängigkeiten haben Wheels für amd64 und arm64. Windows-EXE bleibt vorerst auf 3.12 (#1).

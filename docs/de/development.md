@@ -44,3 +44,7 @@ mkdocs serve                       # Vorschau unter http://127.0.0.1:8000
 ```
 
 Bei jedem Push auf `main` baut GitHub Actions die Webseite (GitHub Pages).
+
+## Release
+
+`VERSION` in `app/main.py` anheben und den Abschnitt in `CHANGELOG.md` anlegen. Der Push auf `main` baut Docker-Image und Windows-EXE und legt das Release `v<Version>` an. Die Beschreibung kommt aus `.github/release-notes/v<Version>.md` (handgeschriebene Notes DE/EN), sonst aus dem CHANGELOG-Abschnitt (`tools/release_notes.py`).

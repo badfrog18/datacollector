@@ -243,7 +243,7 @@ def locked(key) -> float:
     now = time.time()
     lst = [t for t in _FAILS.get(key, []) if now - t < FAIL_WINDOW]
     _FAILS[key] = lst
-    limit = FAIL_MAX * 4 if key.startswith(("ip:", "basic:")) else FAIL_MAX
+    limit = FAIL_MAX * 4 if key.startswith(("ip:", "basic:", "token:")) else FAIL_MAX
     return (lst[-1] + LOCK_S - now) if len(lst) >= limit else 0
 
 

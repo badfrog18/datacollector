@@ -23,7 +23,7 @@
       try { await api(`/api/users/${u.id}`, {method: "DELETE"}); loadUsers(); } catch (e) { alert(e.message); }
     });
     $("#envAdminHint").textContent = DATA.env_admin ? "Notfall-Zugang über WEBUI_USER/WEBUI_PASSWORD ist aktiv (funktioniert immer, auch wenn die Domäne nicht erreichbar ist)." : "";
-    loadLdap(); loadWebAccess(); loadAudit();
+    loadLdap(); loadWebAccess(); loadAudit(); loadTokens();
   };
 
   function editUser(u) {
@@ -53,6 +53,47 @@
       f => { const upd = () => $(".viewsBox", f).classList.toggle("hidden", f.elements.role.value !== "betrachter"); f.elements.role.onchange = upd; upd(); });
   }
   $("#newUser").onclick = () => editUser(null);
+
+  // ---------- API-Tokens ----------
+  let TOK = null;
+  const SCOPE = {read: "nur lesen", write: "lesen und ändern"};
+  async function loadTokens() {
+    TOK = await api("/api/tokens");
+    $("#tokList").innerHTML = TOK.tokens.map(t => `<tr>
+      <td><b>${esc(t.name)}</b> <span class="muted" translate="no">…${esc(t.hint)}</span></td>
+      <td translate="no">${esc(t.username)}</td><td>${SCOPE[t.scope] || esc(t.scope)}</td><td>${fmtTs(t.created)}</td>
+      <td>${t.expires ? (t.expired ? `<span class='verr'>abgelaufen</span>` : fmtTs(t.expires)) : "nie"}</td>
+      <td>${fmtTs(t.last_used)}${t.last_ip ? ` <span class="muted" translate="no">${esc(t.last_ip)}</span>` : ""}${t.user_enabled ? "" : ` <span class='verr'>Benutzer gesperrt</span>`}</td>
+      <td><button class="danger" data-revoke="${t.id}">Widerrufen</button></td></tr>`).join("")
+      || `<tr><td colspan="7" class="muted">Noch kein Token.</td></tr>`;
+    $$("#tokList [data-revoke]").forEach(b => b.onclick = async () => {
+      const t = TOK.tokens.find(x => x.id === +b.dataset.revoke);
+      if (!confirm(`Token „${t.name}“ widerrufen? Skripte mit diesem Token erhalten sofort keinen Zugriff mehr.`)) return;
+      try { await api(`/api/tokens/${t.id}`, {method: "DELETE"}); $("#tokOut").classList.add("hidden"); loadTokens(); } catch (e) { alert(e.message); }
+    });
+  }
+  $("#newToken").onclick = () => {
+    const users = (TOK ? TOK.users : []).filter(u => u.enabled && u.role !== "betrachter");
+    openDialog(`<h2 class="full">Neues API-Token</h2>
+      <label>Name *<input name="name" required maxlength="80" placeholder="z. B. n8n Tagesbericht"></label>
+      <label>Benutzer (Rechte)<select name="user_id">${users.map(u => `<option value="${u.id}" translate="no">${esc(u.username)} (${ROLE[u.role]})</option>`).join("")}</select>
+        <span class="help">Betrachter haben keinen Zugriff auf die API.</span></label>
+      <label>Umfang<select name="scope"><option value="read">nur lesen</option><option value="write">lesen und ändern</option></select></label>
+      <label>Gültig<select name="days"><option value="30">30 Tage</option><option value="90">90 Tage</option><option value="365" selected>1 Jahr</option><option value="">unbegrenzt</option></select></label>`,
+      async f => {
+        if (!f.elements.user_id.value) throw new Error("Kein Admin oder Bearbeiter vorhanden");
+        const r = await api("/api/tokens", {method: "POST", body: {name: f.elements.name.value, user_id: +f.elements.user_id.value,
+          scope: f.elements.scope.value, days: f.elements.days.value ? +f.elements.days.value : null}});
+        $("#tokValue").value = r.token;
+        const o = location.origin;
+        $("#tokExample").textContent = `curl -H "Authorization: Bearer ${r.token}" ${o}/api/v1/values\n`
+          + `curl -H "Authorization: Bearer ${r.token}" "${o}/api/v1/history?connection=<connection>&variable=<variable>&start=-24h"\n\n`
+          + `# n8n: HTTP Request → Authentication: Generic Credential Type → Bearer Auth`;
+        $("#tokOut").classList.remove("hidden");
+        await loadTokens();
+        setTimeout(() => $("#tokValue").select(), 50);
+      });
+  };
 
   // ---------- Domäne ----------
   const LF = () => $("#ldapForm");

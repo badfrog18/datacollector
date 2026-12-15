@@ -1,4 +1,4 @@
-# Smart Home: Shelly, Tasmota, Home Assistant, IP-Symcon
+# Smart Home: Shelly, Tasmota, Home Assistant, IP-Symcon, Creality
 
 ## Shelly
 
@@ -111,6 +111,35 @@
 | Feld | Standard | Hinweis |
 |---|---|---|
 | Variablen-ID (Pflichtfeld) |  | Objekt-ID der Variable, z. B. 12345 |
+| Datentyp | `auto` | Auswahl: `auto`, `zahl`, `bool`, `text` |
+<!-- /AUTO -->
+
+## Creality-3D-Drucker
+
+* Für Drucker mit Creality OS: **K2 Pro**, K2 Plus, K2, K1, K1C, K1 Max, Hi, Ender-3 V3. Nur die **IP-Adresse** eintragen (Port 9999, ohne Anmeldung, ohne Root).
+* Gelesen werden Düsen-, Bett- und Kammertemperatur (Ist/Soll), Druckstatus (Code und Text `idle`/`printing`/`paused`/`completed`/`stopped`/`error`), Fortschritt, Restzeit, Druckdauer, Dateiname, Schicht, Lüfter und Fehlercode. **Variablen suchen** listet alles, was der Drucker liefert.
+* Die Verbindung bleibt offen; sendet der Drucker länger nichts, fragt der Collector den vollen Zustand ab und verbindet nach „Daten veraltet nach (s)“ (Standard 30) neu. Es werden nur Abfragen gesendet, der Drucker wird nicht gesteuert.
+* Die Schnittstelle ist nicht offiziell dokumentiert. Am echten K2 Pro (Display-Firmware 1.1.8.3) bestätigt, andere Modelle nur gegen eine Nachbildung geprüft (siehe `GERAETE.md`).
+
+<!-- AUTO:conn:creality -->
+**Creality 3D-Drucker (K1/K2)** – Creality-Drucker mit Creality OS (K2 Pro, K2 Plus, K2, K1, K1C, K1 Max, Hi, Ender-3 V3) über die lokale WebSocket-Schnittstelle (Port 9999, ohne Root). Temperaturen samt Soll, Druckstatus, Fortschritt, Restzeit, Datei, Lüfter, Fehler. Nur lesen.
+
+**Variablen suchen** wird unterstützt.
+
+*Einstellungen der Verbindung*
+
+| Feld | Standard | Hinweis |
+|---|---|---|
+| IP-Adresse (Pflichtfeld) |  | IP des Druckers (Einstellungen → Netzwerk am Display) |
+| Port | `9999` |  |
+| Timeout (s) | `5` | Verbindungsaufbau und Warten auf die ersten Daten |
+| Daten veraltet nach (s) | `30` | Kommt so lange nichts vom Drucker, gilt die Verbindung als gestört und wird neu aufgebaut. Mindestens 15. |
+
+*Einstellungen je Variable*
+
+| Feld | Standard | Hinweis |
+|---|---|---|
+| Wert (Pflichtfeld) | `nozzleTemp` | Schlüssel aus dem Datenstrom, z. B. nozzleTemp, targetNozzleTemp, bedTemp0, boxTemp, printProgress, printLeftTime, status, fileName, modelFanPct, err.errcode. „Suchen“ listet alle Werte, die der Drucker liefert. |
 | Datentyp | `auto` | Auswahl: `auto`, `zahl`, `bool`, `text` |
 <!-- /AUTO -->
 

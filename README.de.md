@@ -4,7 +4,7 @@
 
 Liest Werte aus Geräten und schreibt sie in eine oder mehrere Datenbanken. Läuft als Docker-Container (z. B. auf Unraid), als Windows-Programm oder direkt auf einem Raspberry Pi.
 
-* **Quellen (Verbindungen):** Siemens S7 (S7CommPlus), Siemens S7 (PUT/GET), Modbus TCP mit Gerätevorlagen (Wechselrichter SMA, Fronius, SolarEdge/SunSpec, Huawei, Kostal, Victron, Sungrow, SolaX, GoodWe, Growatt; Zähler Eastron; Wallboxen KEBA, Alfen, Phoenix/Wallbe, Webasto, Mennekes; Wärmepumpen Lambda, iDM, Stiebel Eltron, Nibe), Modbus RTU (RS485), MQTT, OPC UA, BACnet/IP, EtherNet/IP (Allen-Bradley, Omron), SNMP, Fronius (Solar API), KEBA-Wallbox (UDP), go-e Charger, evcc, HTTP/REST (JSON), Shelly, Tasmota, Home Assistant, IP-Symcon, KNX (KNXnet/IP), Stromzähler-Lesekopf (SML/D0, USB/TCP/WLAN), Wasserzähler (AI-on-the-Edge), SQL-Abfragen (MSSQL/MariaDB/PostgreSQL), berechnete Variablen (Formeln), Simulator
+* **Quellen (Verbindungen):** Siemens S7 (S7CommPlus), Siemens S7 (PUT/GET), Modbus TCP mit Gerätevorlagen (Wechselrichter SMA, Fronius, SolarEdge/SunSpec, Huawei, Kostal, Victron, Sungrow, SolaX, GoodWe, Growatt; Zähler Eastron; Wallboxen KEBA, Alfen, Phoenix/Wallbe, Webasto, Mennekes; Wärmepumpen Lambda, iDM, Stiebel Eltron, Nibe), Modbus RTU (RS485), MQTT, OPC UA, BACnet/IP, EtherNet/IP (Allen-Bradley, Omron), SNMP, Fronius (Solar API), KEBA-Wallbox (UDP), go-e Charger, evcc, HTTP/REST (JSON), Shelly, Tasmota, Home Assistant, IP-Symcon, Creality-3D-Drucker (K1/K2), KNX (KNXnet/IP), Stromzähler-Lesekopf (SML/D0, USB/TCP/WLAN), Wasserzähler (AI-on-the-Edge), SQL-Abfragen (MSSQL/MariaDB/PostgreSQL), berechnete Variablen (Formeln), Simulator
 * **Geräteliste:** alle unterstützten Geräte mit Schnittstelle und Teststand stehen in [GERAETE.md](GERAETE.md).
 * **Ziele (Datenbanken):** InfluxDB 2.x, Microsoft SQL Server, MariaDB/MySQL, PostgreSQL – pro Verbindung auswählbar
 * **Verlauf und Benutzer:** Diagramme direkt aus der Datenbank, voreingestellte Ansichten für Betrachter im Browser, Benutzerverwaltung mit Rollen (Admin/Bearbeiter/Betrachter) und Anmeldung mit Active-Directory-Konto
@@ -416,6 +416,11 @@ Universeller Adapter für alles, was Werte als JSON über HTTP liefert (Wechselr
 * URL mit Port, z. B. `http://192.168.178.40:3777`. Anmeldung über die JSON-RPC-API: Benutzer = **Lizenz-E-Mail**, Passwort = **Fernzugriff-Passwort** (Kern-Instanzen → Fernzugriff).
 * Variable = Objekt-ID (z. B. `12345`). Alle Variablen werden gesammelt in einer Anfrage gelesen.
 * **Variablen suchen** listet alle Variablen mit Ort im Objektbaum (max. 2000); mit „Suchen ab Objekt-ID“ nur unterhalb einer Kategorie.
+
+## Creality-3D-Drucker
+
+* Für Drucker mit Creality OS (**K2 Pro**, K2 Plus, K1, K1 Max, Hi …): nur die IP-Adresse eintragen (WebSocket Port 9999, ohne Anmeldung). Liest Temperaturen Ist/Soll, Druckstatus, Fortschritt, Restzeit, Dateiname, Schicht, Lüfter, Fehler; **Variablen suchen** listet alle Werte. Nur lesen, keine Steuerung.
+* Am echten K2 Pro bestätigt, andere Modelle ungetestet (siehe `GERAETE.md`).
 
 ## BACnet/IP
 

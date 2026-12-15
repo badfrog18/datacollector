@@ -97,7 +97,7 @@ Nicht als Vorlage: **Nibe F-Serie** (Registerliste je Modell über MODBUS 40, mi
 
 | Gerät | Verbindung | Schnittstelle | Teststand |
 |---|---|---|---|
-| Creality mit Creality OS: K2 Pro, K2 Plus, K2, K1, K1C, K1 Max, Hi, Ender-3 V3 | Creality 3D-Drucker (K1/K2): Temperaturen Ist/Soll (Düse, Bett, Kammer), Status, Fortschritt, Restzeit, Datei, Lüfter, Fehler. Nur lesen. | WebSocket TCP 9999, ohne Root, ohne Anmeldung | ✅ (K2 Pro); andere Modelle 🧪 (Nachbildung nach Community-Mitschnitten, Schnittstelle nicht offiziell dokumentiert) |
+| Creality mit Creality OS: K2 Pro, K2 Plus, K2, K1, K1C, K1 Max, Hi, Ender-3 V3 | Creality 3D-Drucker (K1/K2): Temperaturen Ist/Soll (Düse, Bett, Kammer), Status, Fortschritt, Restzeit, Datei, Lüfter, Fehler. Nur lesen. | WebSocket TCP 9999, ohne Root, ohne Anmeldung | ✅ (K2 Pro, Display-Firmware 1.1.8.3); andere Modelle 🧪 (Nachbildung nach Community-Mitschnitten, Schnittstelle nicht offiziell dokumentiert) |
 
 ## Datenbanken als Quelle
 

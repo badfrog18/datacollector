@@ -14,7 +14,7 @@ Jeder Typ hat eigene Einstellungen. Die Tabellen auf den Seiten werden direkt au
 | [SNMP](snmp.md) | SNMP v1/v2c/v3 | Router, Switches, NAS, USV |
 | [Energie](energy.md) | Fronius Solar API, KEBA (UDP), go-e, evcc | Wechselrichter, Wallboxen |
 | [Zähler-Leseköpfe](meter-readers.md) | SML/D0-Lesekopf, Tasmota-Lesekopf, AI-on-the-Edge | Strom-, Wasser-, Gaszähler |
-| [Smart Home](smarthome.md) | Shelly, Tasmota, Home Assistant, IP-Symcon | Steckdosen, Relais, Sensoren |
+| [Smart Home](smarthome.md) | Shelly, Tasmota, Home Assistant, IP-Symcon, Creality-3D-Drucker | Steckdosen, Relais, Sensoren, 3D-Drucker |
 | [HTTP/REST (JSON)](http-json.md) | HTTP/REST | alles mit JSON-Schnittstelle |
 | [Berechnet (Formel)](formula.md) | Formel | Eigenverbrauch, Summen, Differenzen aus anderen Werten |
 | [SQL als Quelle](sql-source.md) | MSSQL, MariaDB, PostgreSQL | Werte aus anderen Datenbanken |

@@ -14,7 +14,7 @@ Each type has its own settings. The tables on these pages are generated directly
 | [SNMP](snmp.md) | SNMP v1/v2c/v3 | routers, switches, NAS, UPS |
 | [Energy](energy.md) | Fronius Solar API, KEBA (UDP), go-e, evcc | inverters, wallboxes |
 | [Meter reading heads](meter-readers.md) | SML/D0 reading head, Tasmota reading head, AI-on-the-Edge | electricity, water, gas meters |
-| [Smart home](smarthome.md) | Shelly, Tasmota, Home Assistant, IP-Symcon | plugs, relays, sensors |
+| [Smart home](smarthome.md) | Shelly, Tasmota, Home Assistant, IP-Symcon, Creality 3D printers | plugs, relays, sensors, 3D printers |
 | [HTTP/REST (JSON)](http-json.md) | HTTP/REST | anything with a JSON interface |
 | [Calculated (formula)](formula.md) | Formula | self-consumption, sums, differences from other values |
 | [SQL as a source](sql-source.md) | MSSQL, MariaDB, PostgreSQL | values from other databases |

@@ -20,7 +20,7 @@ Datencollector is a lightweight, plugin-based data logger with a web UI. Add a c
 
 ## Highlights
 
-- **25+ connection types** – Siemens S7 (S7CommPlus and PUT/GET), Modbus TCP/RTU with device templates (inverters, meters, wallboxes, heat pumps), MQTT, OPC UA, BACnet/IP, EtherNet/IP (Allen-Bradley, Omron), KNX (incl. ETS project import), SNMP, Fronius, KEBA, go-e, evcc, Shelly, Tasmota, Home Assistant, IP-Symcon, HTTP/JSON, smart-meter IR heads (SML/D0), AI-on-the-Edge water meters, SQL queries, calculated variables (formulas) and a simulator.
+- **25+ connection types** – Siemens S7 (S7CommPlus and PUT/GET), Modbus TCP/RTU with device templates (inverters, meters, wallboxes, heat pumps), MQTT, OPC UA, BACnet/IP, EtherNet/IP (Allen-Bradley, Omron), KNX (incl. ETS project import), SNMP, Fronius, KEBA, go-e, evcc, Shelly, Tasmota, Home Assistant, IP-Symcon, Creality 3D printers (K1/K2), HTTP/JSON, smart-meter IR heads (SML/D0), AI-on-the-Edge water meters, SQL queries, calculated variables (formulas) and a simulator.
 - **Several databases at once** – InfluxDB 2.x, Microsoft SQL Server, MariaDB/MySQL, PostgreSQL. Choose per connection where to write; SQL tables and columns are created automatically (one table per measurement if you like).
 - **Never lose data** – per-database write threads with a disk buffer (up to 3 GB) while a database is down, *write on change only* with dead band and heartbeat.
 - **Browse instead of typing addresses** – *Search variables* reads the PLC symbol table, the Modbus template, the MQTT topics, the KNX group addresses …

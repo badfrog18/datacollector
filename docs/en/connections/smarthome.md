@@ -1,4 +1,4 @@
-# Smart home: Shelly, Tasmota, Home Assistant, IP-Symcon
+# Smart home: Shelly, Tasmota, Home Assistant, IP-Symcon, Creality
 
 ## Shelly
 
@@ -111,6 +111,35 @@
 | Field | Default | Notes |
 |---|---|---|
 | Variable ID (required) |  | Object ID of the variable, e.g. 12345 |
+| Data type | `auto` | Options: `auto`, `number`, `bool`, `text` |
+<!-- /AUTO -->
+
+## Creality 3D printers
+
+* For printers running Creality OS: **K2 Pro**, K2 Plus, K2, K1, K1C, K1 Max, Hi, Ender-3 V3. Just enter the **IP address** (port 9999, no login, no root).
+* Reads nozzle, bed and chamber temperature (actual/target), print status (code and text `idle`/`printing`/`paused`/`completed`/`stopped`/`error`), progress, remaining time, print time, file name, layer, fans and error code. **Search variables** lists everything the printer delivers.
+* The connection stays open; if the printer is silent for a while the collector requests the full state and reconnects after "Data stale after (s)" (default 30). Only queries are sent, the printer is not controlled.
+* The interface is not officially documented. Confirmed on a real K2 Pro (display firmware 1.1.8.3); other models only tested against a replica (see `GERAETE.md`).
+
+<!-- AUTO:conn:creality -->
+**Creality 3D printer (K1/K2)** – Creality printers with Creality OS (K2 Pro, K2 Plus, K2, K1, K1C, K1 Max, Hi, Ender-3 V3) via the local WebSocket interface (port 9999, no root). Temperatures with setpoints, print status, progress, remaining time, file, fans, errors. Read only.
+
+**Search variables** is supported.
+
+*Connection settings*
+
+| Field | Default | Notes |
+|---|---|---|
+| IP address (required) |  | IP of the printer (Settings → Network on the display) |
+| Port | `9999` |  |
+| Timeout (s) | `5` | Connection setup and waiting for the first data |
+| Data stale after (s) | `30` | If nothing arrives from the printer for this long, the connection is considered faulty and is re-established. At least 15. |
+
+*Settings per variable*
+
+| Field | Default | Notes |
+|---|---|---|
+| Value (required) | `nozzleTemp` | Key from the data stream, e.g. nozzleTemp, targetNozzleTemp, bedTemp0, boxTemp, printProgress, printLeftTime, status, fileName, modelFanPct, err.errcode. “Browse” lists all values the printer delivers. |
 | Data type | `auto` | Options: `auto`, `number`, `bool`, `text` |
 <!-- /AUTO -->
 

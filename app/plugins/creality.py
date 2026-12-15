@@ -17,7 +17,9 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import posixpath
+import re
 import threading
 import time
 
@@ -27,7 +29,13 @@ from .mqtt import convert, json_path
 log = logging.getLogger(__name__)
 
 SUBPROTOCOL = "wsslicer"          # wie die Weboberfläche des Druckers
-MAX_MSG = 4 * 1024 * 1024         # Dateilisten werden nicht abgefragt, Telegramme sind wenige KB groß
+MAX_MSG = 1024 * 1024             # Dateilisten werden nicht abgefragt, Telegramme sind wenige KB groß
+# Grenzen für den Gesamtzustand: der Drucker (oder wer an seiner Adresse antwortet) darf den Speicher nicht füllen
+MAX_KEYS = 500                    # ein K2 Pro liefert rund 150 Schlüssel
+MAX_KEY_LEN = 100
+MAX_TEXT = 2048                   # längere Texte werden gekürzt
+MAX_NESTED = 8 * 1024             # Strukturen (err, …) höchstens so groß (als JSON)
+_HOST_RE = re.compile(r"^\[?[A-Za-z0-9._:%-]+\]?$")
 PROBE_S = 10.0                    # nach so viel Stille den vollen Zustand anfragen
 REQ_FULL = {"method": "get", "params": {"ReqPrinterPara": 1}}
 DTYPES = ["auto", "zahl", "bool", "text"]
@@ -70,6 +78,25 @@ FIELDS: dict[str, tuple[str, str, str]] = {
 
 #: Werte, die beim Suchen nicht zusätzlich als „weitere Felder“ angeboten werden (Positionen, Texte ohne Messwert)
 _SKIP_EXTRA = {"curPosition", "autohome", "hostname", "model", "modelVersion", "err", "webrtcSupport"}
+
+
+def _finite(text: str):
+    """Kommazahl aus dem JSON; Überlauf (1e999) wird zu None statt inf."""
+    val = float(text)
+    return val if math.isfinite(val) else None
+
+
+def _clean(val):
+    """Wert für den Gesamtzustand begrenzen. Liefert (übernehmen, Wert)."""
+    if isinstance(val, str):
+        return True, val[:MAX_TEXT]
+    if isinstance(val, (dict, list)):
+        try:
+            if len(json.dumps(val, separators=(",", ":"))) > MAX_NESTED:
+                return False, None
+        except (TypeError, ValueError, RecursionError):
+            return False, None
+    return True, val
 
 
 def derive_status(state: dict) -> str | None:
@@ -142,6 +169,7 @@ class CrealityPlugin(ConnectionPlugin):
         self.error: str | None = None
         self._stop = threading.Event()
         self._first = threading.Event()
+        self._full_logged = False
 
     # ------------------------------------------------------------ Einstellungen
     @property
@@ -165,6 +193,8 @@ class CrealityPlugin(ConnectionPlugin):
         if "://" in host:
             host = host.split("://", 1)[1]
         host = host.split("/", 1)[0]
+        if not _HOST_RE.match(host):
+            raise ValueError("Ungültige IP-Adresse (nur Adresse oder Hostname, ohne Benutzer, Pfad oder Leerzeichen)")
         try:
             port = int(float(self.params.get("port") or 9999))
         except (TypeError, ValueError):
@@ -185,7 +215,8 @@ class CrealityPlugin(ConnectionPlugin):
         url = self._url()
         try:
             ws = ws_connect(url, open_timeout=self.timeout, close_timeout=2, max_size=MAX_MSG,
-                            subprotocols=[SUBPROTOCOL], ping_interval=None)
+                            subprotocols=[SUBPROTOCOL], ping_interval=None,
+                            proxy=None)   # Gerät im LAN: immer direkt, nie über HTTP(S)_PROXY der Umgebung
             # wie „with connect(...)“, aber über connect()/disconnect() verteilt (websockets ≥ 17 warnt sonst)
             self.ws = ws.__enter__()
         except Exception as e:
@@ -256,8 +287,9 @@ class CrealityPlugin(ConnectionPlugin):
         if raw == "ok":
             return
         try:
-            msg = json.loads(raw)
-        except (TypeError, ValueError):
+            # NaN/Infinity und Überlauf nicht als Messwert übernehmen
+            msg = json.loads(raw, parse_constant=lambda _c: None, parse_float=_finite)
+        except (TypeError, ValueError, RecursionError):   # RecursionError: böswillig tief verschachtelt
             return
         if not isinstance(msg, dict):
             return
@@ -268,8 +300,18 @@ class CrealityPlugin(ConnectionPlugin):
         msg = {k: v for k, v in msg.items() if not (k.startswith("ret") or k in ("objects", "probedMatrix"))}
         if not msg:
             return
+        dropped = 0
         with self.lock:
-            self.state.update(msg)
+            for key, val in msg.items():
+                ok, val = _clean(val)
+                if not ok or len(key) > MAX_KEY_LEN or (key not in self.state and len(self.state) >= MAX_KEYS):
+                    dropped += 1
+                    continue
+                self.state[key] = val
+        if dropped and not self._full_logged:
+            self._full_logged = True
+            log.warning("Creality %s: %d Feld(er) verworfen (zu groß oder mehr als %d Schlüssel) – "
+                        "antwortet dort wirklich ein Drucker?", self.params.get("host"), dropped, MAX_KEYS)
         self._first.set()
 
     def info(self) -> dict:

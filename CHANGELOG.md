@@ -8,6 +8,10 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 Keine inkompatiblen Änderungen (kein BREAKING). Update wie gewohnt.
 
+### Sicherheit
+- **Creality-Verbindung gehärtet** (mittel, Prüfung zu v0.27.0): Die Schnittstelle des Druckers ist unverschlüsselt und ohne Anmeldung. Ein Gerät, das an der Adresse des Druckers antwortet, konnte mit immer neuen Feldern den Arbeitsspeicher des Collectors füllen (im Versuch 230 MB in 4 s, ohne Obergrenze). Jetzt begrenzt: höchstens 500 Felder, Feldnamen bis 100 Zeichen, Texte auf 2048 Zeichen gekürzt, Strukturen bis 8 KB, Telegramme bis 1 MB (bisher 4 MB). Tief verschachtelte Telegramme beenden den Empfang nicht mehr, `NaN`/`Infinity` werden nicht als Messwert übernommen. Die Verbindung geht immer direkt zum Drucker, nie über einen Proxy aus `HTTP_PROXY`/`HTTPS_PROXY`; das Feld „IP-Adresse“ nimmt nur noch Adresse oder Hostname an.
+- Kein kritischer oder hoher Befund. `pip-audit` ohne Treffer.
+
 ### Dokumentation
 - Wiki DE/EN (Seite Smart Home) und README (EN/DE): neue Verbindung Creality-3D-Drucker; `GERAETE.md` mit Teststand K2 Pro.
 

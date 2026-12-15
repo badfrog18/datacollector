@@ -193,3 +193,43 @@ def test_url_and_endpoint():
     assert ep == {"host": "192.168.1.5", "port": 9999, "transport": "tcp"}
     with pytest.raises(ValueError):
         CrealityPlugin({"host": ""})._url()
+
+
+def test_hostile_printer_is_bounded(printer, monkeypatch):
+    """Ein Gerät, das Unsinn schickt, darf weder den Speicher füllen noch den Empfang beenden."""
+    from app.plugins import creality
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:1")     # Proxy der Umgebung wird nicht benutzt
+    monkeypatch.setenv("NO_PROXY", "")
+    p = _plugin(printer.port)
+    p.connect()
+    try:
+        for n in range(3):
+            printer.push({f"k{n}_{i}": "x" * 3000 for i in range(300)})
+        printer.push("[" * 50000 + "]" * 50000)                 # RecursionError im JSON-Parser
+        printer.push('{"nozzleTemp": NaN, "bedTemp0": Infinity, "boxTemp": 1e999}')
+        printer.push({"K" * 500: 1, "big": {"a": "y" * 20000}, "printFileName": "/a/" + "f" * 9000})
+        printer.push({"printProgress": 77})
+        assert _wait(lambda: p.read(_vars("printProgress")).get(0) == 77)
+        assert p.thread.is_alive()
+        assert len(p.state) <= creality.MAX_KEYS
+        assert all(len(k) <= creality.MAX_KEY_LEN for k in p.state)
+        assert all(len(v) <= creality.MAX_TEXT for v in p.state.values() if isinstance(v, str))
+        assert "big" not in p.state
+        out = p.read(_vars("nozzleTemp", "bedTemp0", "boxTemp", "targetNozzleTemp"))
+        assert 0 not in out and 1 not in out and 2 not in out   # NaN/inf -> kein Wert
+        assert out[3] == 220
+    finally:
+        p.disconnect()
+
+
+@pytest.mark.parametrize("host", ["user@10.0.0.1", "10.0.0.1?x=1", "10.0.0.1 x", "a#b"])
+def test_host_is_validated(host):
+    with pytest.raises(ValueError):
+        CrealityPlugin({"host": host})._url()
+
+
+@pytest.mark.parametrize("host,url", [("192.168.178.30", "ws://192.168.178.30:9999/"),
+                                      ("ws://k2pro.lan:9999/x", "ws://k2pro.lan:9999/"),
+                                      ("fe80::1", "ws://[fe80::1]:9999/"), ("10.0.0.1:8000", "ws://10.0.0.1:8000/")])
+def test_host_forms(host, url):
+    assert CrealityPlugin({"host": host})._url() == url

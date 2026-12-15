@@ -93,6 +93,12 @@ Nicht als Vorlage: **Nibe F-Serie** (Registerliste je Modell über MODBUS 40, mi
 | Alles mit MQTT (Zigbee2MQTT, ioBroker, Node-RED, ESPHome …) | MQTT | MQTT, optional TLS | ✅ |
 | Alles mit JSON-Schnittstelle | HTTP/REST (JSON) | HTTP(S), Basic/Digest/Token | 🧪 |
 
+## 3D-Drucker
+
+| Gerät | Verbindung | Schnittstelle | Teststand |
+|---|---|---|---|
+| Creality mit Creality OS: K2 Pro, K2 Plus, K2, K1, K1C, K1 Max, Hi, Ender-3 V3 | Creality 3D-Drucker (K1/K2): Temperaturen Ist/Soll (Düse, Bett, Kammer), Status, Fortschritt, Restzeit, Datei, Lüfter, Fehler. Nur lesen. | WebSocket TCP 9999, ohne Root, ohne Anmeldung | 🧪 (Nachbildung nach Community-Mitschnitten, nicht offiziell dokumentiert) |
+
 ## Datenbanken als Quelle
 
 | Datenbank | Verbindung | Teststand |

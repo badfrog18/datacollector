@@ -25,6 +25,7 @@ installieren sie unverändert aus PyPI.
 | apprise | Benachrichtigungen | BSD-2-Clause |
 | BACpypes3 | BACnet/IP | MIT |
 | pycomm3 | EtherNet/IP (CIP) | MIT |
+| websockets | Creality-3D-Drucker (WebSocket) | BSD-3-Clause |
 | smbprotocol, pyspnego, cryptography | Zusätzliches Sicherungsziel: SMB-Freigabe | MIT, MIT, Apache-2.0 **oder** BSD-3-Clause |
 | minio, urllib3, certifi, argon2-cffi, pycryptodome | Zusätzliches Sicherungsziel: S3-kompatibler Speicher | Apache-2.0, MIT, MPL-2.0, MIT, BSD/Public Domain |
 | fpdf2, fonttools, Pillow | Verbrauchsberichte als PDF | LGPL-3.0, MIT, MIT-CMU |

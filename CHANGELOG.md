@@ -4,6 +4,10 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+### Sicherheit
+- **Creality-Verbindung gehärtet** (mittel, Prüfung zu v0.27.0): Die Schnittstelle des Druckers ist unverschlüsselt und ohne Anmeldung. Ein Gerät, das an der Adresse des Druckers antwortet, konnte mit immer neuen Feldern den Arbeitsspeicher des Collectors füllen (im Versuch 230 MB in 4 s, ohne Obergrenze). Jetzt begrenzt: höchstens 500 Felder, Feldnamen bis 100 Zeichen, Texte auf 2048 Zeichen gekürzt, Strukturen bis 8 KB, Telegramme bis 1 MB (bisher 4 MB). Tief verschachtelte Telegramme beenden den Empfang nicht mehr, `NaN`/`Infinity` werden nicht als Messwert übernommen. Die Verbindung geht immer direkt zum Drucker, nie über einen Proxy aus `HTTP_PROXY`/`HTTPS_PROXY`; das Feld „IP-Adresse“ nimmt nur noch Adresse oder Hostname an.
+- Kein kritischer oder hoher Befund. `pip-audit` ohne Treffer.
+
 ### Neu
 - **Verbindung „Creality 3D-Drucker (K1/K2)“** (`creality`) für Drucker mit Creality OS, z. B. **K2 Pro**, K2 Plus, K1, K1 Max, Hi: liest über die lokale WebSocket-Schnittstelle (Port 9999, ohne Root und ohne Anmeldung) Düsen-, Bett- und Kammertemperatur samt Soll, Druckstatus (Code und Text `idle`/`printing`/`paused`/`completed`/`stopped`/`error`), Fortschritt, Restzeit, Druckdauer, Dateiname, Schicht, Lüfter, Fehlercode. „Suchen“ listet alle Werte, die der Drucker liefert. Hält eine Verbindung offen, antwortet auf den Herzschlag, fragt nach 10 s Stille den vollen Zustand ab und verbindet nach „Daten veraltet nach (s)“ (Standard 30) neu. Sendet nur Abfragen, steuert den Drucker nicht. Die Schnittstelle ist nicht offiziell dokumentiert; am echten **K2 Pro** (Display-Firmware 1.1.8.3) bestätigt, andere Modelle nur gegen eine Nachbildung geprüft.
 - `websockets` steht jetzt ausdrücklich in `requirements.txt` (kam bisher nur über `uvicorn[standard]`).

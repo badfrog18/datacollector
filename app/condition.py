@@ -37,7 +37,8 @@ def condition_of(conn: dict, var: dict) -> str:
 def validate(text) -> None:
     """Syntax prüfen (beim Speichern). Leer ist erlaubt. Wirft fx.FormulaError."""
     if str(text or "").strip():
-        fx.compile_formula(text)
+        if fx.time_keys(fx.compile_formula(text)):
+            raise fx.FormulaError("integral/delta/mean gehen nur in berechneten Variablen")
 
 
 def _coerce(val):

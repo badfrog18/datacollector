@@ -783,6 +783,7 @@ class VariableIn(BaseModel):
     write: dict[str, Any] = {}   # leer = wie Verbindung
     meter: MeterIn = MeterIn()
     unit: str = PField("", max_length=units.MAX_LEN, pattern=units.PATTERN)   # W, kWh, °C … (seit v0.24)
+    interval_s: float = PField(0, ge=0, le=store.MAX_INTERVAL_S)   # 0 = wie Verbindung (seit v0.28)
 
 
 def _var_data(v: VariableIn, update: bool = False) -> dict:
@@ -801,6 +802,8 @@ def _var_data(v: VariableIn, update: bool = False) -> dict:
         data.pop("write")  # ältere Oberflächen/Skripte: Schreibmodus nicht überschreiben
     if update and "meter" not in v.model_fields_set:
         data.pop("meter")
+    if update and "interval_s" not in v.model_fields_set:
+        data.pop("interval_s")  # ältere Oberflächen/Skripte: eigenes Intervall nicht zurücksetzen
     if "meter" in data and "unit" in data:
         data["meter"]["unit"] = data["unit"] if data["meter"].get("kind") else ""
     return data
@@ -1355,7 +1358,7 @@ def meter_reset(vid: int, request: Request):
 # ---------- Massenänderungen / CSV ----------
 class BulkUpdate(BaseModel):
     ids: list[int]
-    set: dict[str, Any] = {}      # enabled, scale, offset, measurement, tags, write, params (teilweise)
+    set: dict[str, Any] = {}      # enabled, scale, offset, measurement, tags, write, params (teilweise), interval_s
     delete: bool = False
 
 
@@ -1369,6 +1372,14 @@ def bulk_update_vars(cid: int, b: BulkUpdate, request: Request):
         unit_set = units.clean(b.set["unit"]) if "unit" in b.set and not b.delete else ""
     except ValueError as e:
         raise HTTPException(400, str(e))
+    iv_set = None
+    if "interval_s" in b.set and not b.delete and b.set["interval_s"] not in (None, ""):
+        try:
+            iv_set = float(b.set["interval_s"])
+        except (TypeError, ValueError):
+            raise HTTPException(400, "Abfrageintervall: Zahl erwartet")
+        if not 0 <= iv_set <= store.MAX_INTERVAL_S:
+            raise HTTPException(400, "Abfrageintervall: 0 (wie Verbindung) bis 604800 s")
     try:
         if not b.delete:
             _check_write(b.set.get("write"))
@@ -1396,6 +1407,8 @@ def bulk_update_vars(cid: int, b: BulkUpdate, request: Request):
                 data["meter"] = {**v["meter"], "unit": unit_set}
         if "tags" in s_:
             data["tags"] = {**(v.get("tags") or {}), **(s_["tags"] or {})} if s_.get("tags_merge") else (s_["tags"] or {})
+        if iv_set is not None:
+            data["interval_s"] = iv_set
         if "write" in s_:
             data["write"] = s_["write"] or {}
         if s_.get("write_patch"):  # einzelne Schreib-Einstellungen ändern, Rest behalten (None = entfernen)
@@ -1415,7 +1428,7 @@ def bulk_update_vars(cid: int, b: BulkUpdate, request: Request):
 
 
 CSV_BASE = ["name", "enabled", "scale", "offset", "measurement", "tags", "schreiben", "totzone", "spaetestens_s", "einheit",
-            "bedingung"]
+            "intervall_s", "bedingung"]
 
 
 @app.post("/api/connections/{cid}/ets-import")
@@ -1463,7 +1476,7 @@ def export_vars_csv(cid: int):
                     v["measurement"], ",".join(f"{k}={x}" for k, x in (v.get("tags") or {}).items()),
                     {"immer": "immer", "aenderung": "aenderung"}.get(wr.get("mode"), ""),
                     str(wr.get("deadband", "")).replace(".", ","), wr.get("heartbeat_s", ""), _unit_of(v),
-                    wr.get("condition", "")]
+                    str(v.get("interval_s") or "").replace(".", ","), wr.get("condition", "")]
                    + [v["params"].get(k, "") for k in keys])
     name = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in c["name"])
     return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
@@ -1543,6 +1556,11 @@ async def import_vars_csv(cid: int, request: Request):
                 old_m = (existing.get(name) or {}).get("meter") or {}
                 if old_m.get("kind"):
                     data["meter"] = {**old_m, "unit": data["unit"]}
+            if "intervall_s" in r:   # ältere CSV-Dateien ohne Spalte: Intervall nicht anfassen
+                iv = _num(r.get("intervall_s"), 0.0)
+                if not 0 <= iv <= store.MAX_INTERVAL_S:
+                    raise ValueError("intervall_s: 0 (wie Verbindung) bis 604800 s")
+                data["interval_s"] = iv
             if name in existing:
                 store.update_variable(existing[name]["id"], data)
                 updated += 1

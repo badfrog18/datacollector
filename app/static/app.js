@@ -284,7 +284,7 @@ function renderVars(c, box) {
   $(".vars tbody", box).innerHTML = c.variables.map(v => `<tr data-vid="${v.id}">
     <td><input type="checkbox" class="vsel"></td>
     <td><input type="checkbox" class="venable"${v.enabled ? " checked" : ""}></td>
-    <td><span translate="no">${esc(v.name)}</span>${v.scale !== 1 || v.offset !== 0 ? `<br><span class="help">×${v.scale} + ${v.offset}</span>` : ""}</td>
+    <td><span translate="no">${esc(v.name)}</span>${v.scale !== 1 || v.offset !== 0 ? `<br><span class="help">×${v.scale} + ${v.offset}</span>` : ""}${v.interval_s > 0 ? `<br><span class="help">alle ${v.interval_s} s</span>` : ""}</td>
     <td>${varDesc(v, p)}</td><td class="val">–</td><td class="ts muted">–</td>
     <td><button class="vedit">Bearbeiten</button> <button class="vdel danger">✕</button></td></tr>`).join("")
     || `<tr><td colspan="7" class="muted">Noch keine Variablen. „+ Variable“ oder „Variablen suchen“.</td></tr>`;
@@ -350,6 +350,7 @@ function bulkEditDialog(c, ids) {
     <label>Schreiben<select name="b_wmode">${unchanged}<option value="inherit">wie Verbindung</option><option value="immer">jede Abfrage</option><option value="aenderung">nur bei Änderung</option></select></label>
     <label>Totzone<input name="b_dead" type="number" step="any" min="0" placeholder="unverändert"></label>
     <label>Spätestens schreiben nach (s)<input name="b_beat" type="number" step="1" min="0" placeholder="unverändert"></label>
+    <label>Abfrageintervall (s)<input name="b_int" type="number" step="0.1" min="0" max="604800" placeholder="unverändert (0 = wie Verbindung)"></label>
     <label>Aufzeichnen nur wenn<input name="b_cond" maxlength="1000" placeholder="unverändert (- = wie Verbindung)"></label>
     ${paramFields.map(f => f.type === "select"
       ? `<label>${esc(f.label)}<select name="p_${f.key}">${unchanged}${f.options.map(o => `<option>${esc(o)}</option>`).join("")}</select></label>`
@@ -361,6 +362,7 @@ function bulkEditDialog(c, ids) {
       if (E.b_meas.value !== "") set.measurement = E.b_meas.value === "-" ? "" : E.b_meas.value;
       if (E.b_unit.value.trim() !== "") set.unit = E.b_unit.value.trim() === "-" ? "" : E.b_unit.value.trim();
       if (E.b_tags.value.trim()) { set.tags = strToTags(E.b_tags.value); set.tags_merge = true; }
+      if (E.b_int.value !== "") set.interval_s = Number(E.b_int.value);
       paramFields.forEach(f => { const x = E["p_" + f.key].value; if (x !== "") params[f.key] = f.type === "number" ? Number(x) : x; });
       if (Object.keys(params).length) set.params = params;
       const wm = E.b_wmode.value, dead = E.b_dead.value, beat = E.b_beat.value, cnd = E.b_cond.value.trim();
@@ -432,13 +434,15 @@ function editVar(c, v) {
       <span class="help">Erscheint in der Liste, im Verlauf, bei Alarmen und (je nach Datenbank) in den gespeicherten Daten. Faktor so wählen, dass der Wert in dieser Einheit ankommt.</span></label>
     <label>Measurement / Tabelle (optional)<input name="_measurement" value="${esc(v.measurement)}" placeholder="wie Verbindung"><span class="help">Eigene Tabelle nur für diese Variable (SQL: „Eigene Tabelle je Measurement“)</span></label>
     <label>Zusätzliche Tags<input name="_tags" value="${esc(tagsToStr(v.tags))}"></label>
+    <label>Abfrageintervall (s)<input name="_interval" type="number" step="0.1" min="0" max="604800" value="${v.interval_s > 0 ? v.interval_s : ""}" placeholder="wie Verbindung (${c.interval_s} s)">
+      <span class="help">Eigenes Intervall nur für diese Variable, z. B. 1 s für Leistung, 3600 s für Zählerstände. Leer = wie Verbindung</span></label>
     ${writeFields(v.write || {}, true)}
     ${meterFields(v.meter, v.id)}`,
     async form => {
       const body = {name: form.elements._name.value, enabled: v.enabled, measurement: form.elements._measurement.value,
         tags: strToTags(form.elements._tags.value), scale: Number(form.elements._scale.value || 1),
         offset: Number(form.elements._offset.value || 0), params: readFields(form, p.variable_fields), write: readWrite(form),
-        meter: readMeter(form), unit: form.elements._unit.value.trim()};
+        meter: readMeter(form), unit: form.elements._unit.value.trim(), interval_s: Number(form.elements._interval.value || 0)};
       if (v.id) await api(`/api/variables/${v.id}`, {method: "PUT", body});
       else await api(`/api/connections/${c.id}/variables`, {method: "POST", body});
       await loadAll();
@@ -535,7 +539,7 @@ function showFound(c, box, items, msg) {
 }
 
 const foundToVar = i => ({name: i.name.replace(/[^\p{L}\p{N}_.\[\]-]/gu, "_"), enabled: true, measurement: "", tags: {},
-  scale: i.scale ?? 1, offset: i.offset ?? 0, params: i.params, unit: i.unit || "", ...(i.meter ? {meter: i.meter} : {}), ...(i.write ? {write: i.write} : {})});
+  scale: i.scale ?? 1, offset: i.offset ?? 0, params: i.params, unit: i.unit || "", ...(i.meter ? {meter: i.meter} : {}), ...(i.write ? {write: i.write} : {}), ...(i.interval_s ? {interval_s: i.interval_s} : {})});
 
 // ---------- Eigene Gerätevorlagen ----------
 const tplFamily = t => (t === "modbus_tcp" || t === "modbus_rtu") ? "modbus" : t;

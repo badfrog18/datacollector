@@ -12,6 +12,11 @@ Syntax
                   and(a, b, …) or(a, b, …) not(x) – logisch, Ergebnis 1 oder 0; and/or werten nur so weit
                                                  aus, wie nötig (wie if)
                   default(x, ersatz)           – ersatz, wenn x fehlt, veraltet ist oder /0 ergibt
+  Zeitfunktionen  integral(x)          – Summe von x · Stunden (Trapez), z. B. W -> Wh; läuft immer weiter
+                  delta(x[, fenster])  – Änderung seit dem letzten Zyklus bzw. über die letzten fenster Sekunden
+                  mean(x, fenster)     – zeitgewichteter Mittelwert über die letzten fenster Sekunden
+                  fenster ist eine feste Zahl in Sekunden (1 s bis 31 Tage). Der Zustand (Summe, Verlauf)
+                  steht in TimeContext.states und wird vom Aufrufer gespeichert (Neustart).
 
 Die Formel wird einmal in einen Baum übersetzt (compile_formula) und je Zyklus mit einer
 Nachschlage-Funktion ausgewertet (evaluate). Es gibt keine Namen, Attribute oder Aufrufe außer den
@@ -19,6 +24,7 @@ oben genannten – damit lässt sich über eine Formel kein Python-Code ausführ
 """
 from __future__ import annotations
 
+import hashlib
 import math
 import re
 
@@ -48,8 +54,13 @@ _TOKEN = re.compile(r"""
 # Funktion -> (min. Argumente, max. Argumente oder None)
 FUNCS = {"min": (1, None), "max": (1, None), "avg": (1, None), "abs": (1, 1), "round": (1, 2),
          "sqrt": (1, 1), "floor": (1, 1), "ceil": (1, 1), "if": (3, 3), "default": (2, 2),
-         "and": (1, None), "or": (1, None), "not": (1, 1)}
+         "and": (1, None), "or": (1, None), "not": (1, 1),
+         "integral": (1, 1), "delta": (1, 2), "mean": (2, 2)}
 MAX_STR = 200       # Zeichen je Text in Anführungszeichen
+TIME_FUNCS = ("integral", "delta", "mean")
+MIN_WINDOW_S = 1.0
+MAX_WINDOW_S = 31 * 86400.0
+BUCKETS = 240       # Auflösung des Verlaufs je Zeitfenster (begrenzt Speicher und gespeicherten Zustand)
 
 
 def _tokenize(text: str) -> list[tuple[str, str]]:
@@ -180,6 +191,12 @@ class _Parser:
                 lo, hi = FUNCS[f]
                 if len(args) < lo or (hi is not None and len(args) > hi):
                     raise FormulaError(f"Falsche Anzahl Argumente für {f}()")
+                if f in TIME_FUNCS and len(args) > 1:
+                    w = args[1]
+                    if w[0] != "num":
+                        raise FormulaError(f"Zeitfenster von {f}() muss eine feste Zahl in Sekunden sein")
+                    if not MIN_WINDOW_S <= w[1] <= MAX_WINDOW_S:
+                        raise FormulaError(f"Zeitfenster von {f}() muss zwischen 1 und {int(MAX_WINDOW_S)} s liegen")
                 return self.node("call", f, tuple(args))
             return self.node("ref", v)
         if kind == "op" and v == "(":
@@ -227,15 +244,16 @@ def _finite(x: float) -> float:
     return x
 
 
-def _num(x) -> float:
+def _no_text(x) -> float:
     if isinstance(x, str):
         raise ValueError(f"Mit Text kann nicht gerechnet werden: {x[:40]!r}")
     return x
 
 
-def evaluate(tree, lookup) -> float:
+def evaluate(tree, lookup, ctx: "TimeContext | None" = None) -> float:
     """Wertet den Baum aus. lookup(name) -> float (oder Text, wenn der Aufrufer Texte zulässt) bzw.
     wirft MissingValue. Texte sind nur in == und != erlaubt, sonst ValueError.
+    ctx hält den Zustand der Zeitfunktionen; ohne ctx sind sie nicht erlaubt.
     Division durch 0 -> ZeroDivisionError, Überlauf -> OverflowError/ValueError."""
     t = tree[0]
     if t == "num" or t == "str":
@@ -243,9 +261,9 @@ def evaluate(tree, lookup) -> float:
     if t == "ref":
         return lookup(tree[1])
     if t == "neg":
-        return -_num(evaluate(tree[1], lookup))
+        return -_no_text(evaluate(tree[1], lookup, ctx))
     if t == "bin":
-        op, a, b = tree[1], _num(evaluate(tree[2], lookup)), _num(evaluate(tree[3], lookup))
+        op, a, b = tree[1], _no_text(evaluate(tree[2], lookup, ctx)), _no_text(evaluate(tree[3], lookup, ctx))
         if op == "+":
             r = a + b
         elif op == "-":
@@ -264,7 +282,7 @@ def evaluate(tree, lookup) -> float:
             r = math.pow(a, b)   # float: keine riesigen Ganzzahlen, Überlauf -> OverflowError
         return _finite(r)
     if t == "cmp":
-        op, a, b = tree[1], evaluate(tree[2], lookup), evaluate(tree[3], lookup)
+        op, a, b = tree[1], evaluate(tree[2], lookup, ctx), evaluate(tree[3], lookup, ctx)
         if isinstance(a, str) or isinstance(b, str):
             if op not in ("==", "!="):
                 raise ValueError(f"Texte nur mit == oder != vergleichen, nicht mit {op}")
@@ -275,17 +293,32 @@ def evaluate(tree, lookup) -> float:
                        "==": a == b, "!=": a != b}[op] else 0.0
     f, args = tree[1], tree[2]
     if f == "if":
-        return evaluate(args[1] if _num(evaluate(args[0], lookup)) != 0 else args[2], lookup)
+        return evaluate(args[1] if _no_text(evaluate(args[0], lookup, ctx)) != 0 else args[2], lookup, ctx)
     if f == "and":
-        return 1.0 if all(_num(evaluate(a, lookup)) != 0 for a in args) else 0.0
+        return 1.0 if all(_no_text(evaluate(a, lookup, ctx)) != 0 for a in args) else 0.0
     if f == "or":
-        return 1.0 if any(_num(evaluate(a, lookup)) != 0 for a in args) else 0.0
+        return 1.0 if any(_no_text(evaluate(a, lookup, ctx)) != 0 for a in args) else 0.0
     if f == "default":
         try:
-            return evaluate(args[0], lookup)
+            return evaluate(args[0], lookup, ctx)
         except (MissingValue, ArithmeticError, ValueError):
-            return evaluate(args[1], lookup)
-    vals = [_num(evaluate(a, lookup)) for a in args]
+            return evaluate(args[1], lookup, ctx)
+    if f in TIME_FUNCS:
+        if ctx is None:
+            raise FormulaError(f"{f}() geht nur in berechneten Variablen")
+        try:
+            x, err = _no_text(evaluate(args[0], lookup, ctx)), None
+        except FormulaError:
+            raise
+        except (MissingValue, ArithmeticError, ValueError) as e:
+            x, err = None, e
+        key = time_key(tree)
+        if f == "integral":
+            return ctx.integral(key, x, err)
+        if f == "mean":
+            return ctx.mean(key, x, err, args[1][1])
+        return ctx.delta(key, x, err, args[1][1] if len(args) > 1 else None)
+    vals = [_no_text(evaluate(a, lookup, ctx)) for a in args]
     if f == "not":
         return 1.0 if vals[0] == 0 else 0.0
     if f == "min":
@@ -308,3 +341,165 @@ def evaluate(tree, lookup) -> float:
     if f == "ceil":
         return float(math.ceil(vals[0]))
     raise FormulaError(f"Unbekannte Funktion: {f}")  # pragma: no cover
+
+
+# ---------------------------------------------------------------- Zeitfunktionen
+
+def time_key(node) -> str:
+    """Stabiler Schlüssel je Zeitfunktion: hängt nur von Funktion und Argumenten ab. Wird der Rest der
+    Formel geändert, bleibt z. B. die Summe von integral() erhalten; ändert sich das Argument, beginnt sie neu."""
+    return f"{node[1]}:{hashlib.sha1(repr(node).encode()).hexdigest()[:16]}"
+
+
+def time_keys(tree) -> set[str]:
+    """Schlüssel aller Zeitfunktionen einer Formel (auch in nicht gewählten if-Zweigen)."""
+    out: set[str] = set()
+
+    def walk(n):
+        if n[0] in ("bin", "cmp"):
+            walk(n[2])
+            walk(n[3])
+        elif n[0] == "neg":
+            walk(n[1])
+        elif n[0] == "call":
+            if n[1] in TIME_FUNCS:
+                out.add(time_key(n))
+            for a in n[2]:
+                walk(a)
+    walk(tree)
+    return out
+
+
+def _num(x):
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+
+
+def clean_states(states, keys=None) -> dict:
+    """Geladene Zustände prüfen; nur Schlüssel aus keys behalten (Formel geändert -> Altes verwerfen)."""
+    if not isinstance(states, dict):
+        return {}
+    return {k: _clean_state(v) for k, v in states.items() if isinstance(k, str) and (keys is None or k in keys)}
+
+
+def _clean_state(st) -> dict:
+    """Gespeicherten Zustand prüfen (Datei/DB könnte beschädigt sein) -> sonst leer beginnen."""
+    if not isinstance(st, dict):
+        return {}
+    out = {k: float(st[k]) for k in ("x", "t", "sum", "d") if _num(st.get(k))}
+    for k in ("b", "p"):
+        lst = st.get(k)
+        if isinstance(lst, list):
+            out[k] = [list(map(float, e)) for e in lst[-(BUCKETS + 2):]
+                      if isinstance(e, list) and len(e) == (3 if k == "b" else 2) and all(_num(v) for v in e)]
+    return out
+
+
+class TimeContext:
+    """Zustand der Zeitfunktionen einer Formel-Variable.
+
+    states: {schlüssel: zustand}, JSON-fähig, vom Aufrufer zu laden/speichern.
+    gap:    längere Lücken zwischen zwei Werten (Gerät offline, Neustart) werden nicht überbrückt:
+            integral() zählt sie nicht mit, mean() lässt sie aus, delta(x, fenster) liefert keinen Wert.
+    """
+
+    def __init__(self, states: dict | None = None, now: float | None = None, gap: float = 300.0):
+        import time
+        self.states = states if states is not None else {}
+        self.now = time.time() if now is None else float(now)
+        self.gap = float(gap) if gap and gap > 0 else float("inf")
+        self.changed = False
+
+    def _get(self, key) -> dict:
+        st = self.states.get(key)
+        if not isinstance(st, dict):
+            st = self.states[key] = {}
+        return st
+
+    def integral(self, key, x, err=None) -> float:
+        """Laufende Summe x · Δt in Stunden. Fehlt x, bleibt die Summe stehen (Zähler ohne Zuwachs)."""
+        st = self._get(key)
+        if x is None:
+            if "sum" in st:
+                return st["sum"]
+            raise err or MissingValue("Kein Wert")
+        now = self.now
+        total = st.get("sum", 0.0)
+        if "t" in st and "x" in st:
+            dt = now - st["t"]
+            if dt <= 0 and dt > -1:      # gleicher Zyklus: nichts hinzufügen
+                return total
+            if 0 < dt <= self.gap:
+                total = _finite(total + (st["x"] + x) / 2 * dt / 3600)
+        st.update(sum=total, x=x, t=now)
+        self.changed = True
+        return total
+
+    def delta(self, key, x, err=None, window=None) -> float:
+        """Ohne fenster: Änderung seit dem vorigen Wert. Mit fenster: x jetzt − x vor fenster Sekunden."""
+        if x is None:
+            raise err or MissingValue("Kein Wert")
+        st = self._get(key)
+        now = self.now
+        if window is None:
+            prev, pt = st.get("x"), st.get("t")
+            if pt is not None and abs(now - pt) < 1e-9:   # gleicher Zyklus
+                if "d" in st:
+                    return st["d"]
+                raise MissingValue("delta(): noch kein Vorwert")
+            st.pop("d", None)
+            st.update(x=x, t=now)
+            self.changed = True
+            if prev is None or pt is None or not 0 < now - pt <= self.gap:
+                raise MissingValue("delta(): noch kein Vorwert")
+            st["d"] = _finite(x - prev)
+            return st["d"]
+        pts = st.setdefault("p", [])
+        step = window / BUCKETS
+        if pts and now < pts[-1][0]:     # Uhr zurückgestellt
+            pts.clear()
+        if not pts or now - pts[-1][0] >= step:
+            pts.append([now, x])
+            self.changed = True
+        target = now - window
+        # nur den jüngsten Punkt vor dem Fenster behalten
+        while len(pts) > 1 and pts[1][0] <= target:
+            pts.pop(0)
+        ref = pts[0]
+        if ref[0] > target + step + 1:
+            raise MissingValue("delta(): Zeitfenster noch nicht gefüllt")
+        if target - ref[0] > max(self.gap, step + 1):
+            raise MissingValue("delta(): Lücke am Anfang des Zeitfensters")
+        return _finite(x - ref[1])
+
+    def mean(self, key, x, err=None, window=60.0) -> float:
+        """Zeitgewichteter Mittelwert (Trapez) über die letzten fenster Sekunden, Lücken ausgelassen."""
+        st = self._get(key)
+        now = self.now
+        bw = window / BUCKETS
+        b = st.setdefault("b", [])
+        if b and now < b[-1][0]:
+            b.clear()
+            st.pop("t", None)
+        if x is not None:
+            if "t" in st and "x" in st:
+                dt = now - st["t"]
+                if 0 < dt <= self.gap:
+                    t0 = math.floor(now / bw) * bw
+                    if b and b[-1][0] == t0:
+                        b[-1][1] += (st["x"] + x) / 2 * dt
+                        b[-1][2] += dt
+                    else:
+                        b.append([t0, (st["x"] + x) / 2 * dt, dt])
+            if st.get("t") != now:
+                st.update(x=x, t=now)
+                self.changed = True
+        lo = now - window
+        while b and b[0][0] + bw <= lo:
+            b.pop(0)
+        s = sum(e[1] for e in b)
+        w = sum(e[2] for e in b)
+        if w > 0:
+            return _finite(s / w)
+        if x is not None:
+            return x            # erster Wert: Mittel über einen Punkt
+        raise err or MissingValue("Kein Wert im Zeitfenster")

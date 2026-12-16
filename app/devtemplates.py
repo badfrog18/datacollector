@@ -8,7 +8,8 @@ und beim Anwenden an die Adressierung der Ziel-Verbindung angepasst.
 Dateiformat (JSON, UTF-8):
     {"format": "datacollector-template", "version": 1, "name": "...", "type": "modbus_tcp",
      "description": "...", "variables": [{"name": "...", "label": "...", "params": {...}, "scale": 1,
-     "offset": 0, "unit": "W", "meter": {...}, "write": {...}}]}
+     "offset": 0, "unit": "W", "meter": {...}, "write": {...},
+     "interval_s": 60}]}   (interval_s optional, 0/fehlt = wie Verbindung)
 
 Import ist rein datengetrieben (json.loads, keine Code-Ausführung) und prüft jeden Wert gegen das
 Variablen-Schema des Plugins. Passwort-Felder und unbekannte Parameter werden verworfen.
@@ -232,6 +233,10 @@ def validate(obj) -> tuple[dict, list[str]]:
         w = _write(v.get("write"), where)
         if w:
             item["write"] = w
+        if v.get("interval_s") not in (None, "", 0):
+            iv = _num(v.get("interval_s"), f"{where}: Abfrageintervall", 0, store.MAX_INTERVAL_S)
+            if iv:
+                item["interval_s"] = store.var_interval(iv)
         out.append(item)
     tpl["variables"] = out
     notes = [f"Nicht übernommen (unbekannt oder Zugangsdaten): {', '.join(sorted(dropped))}"] if dropped else []
@@ -348,6 +353,8 @@ def from_connection(conn: dict, variables: list[dict], name: str, description: s
             item["meter"] = v["meter"]
         if v.get("write"):
             item["write"] = v["write"]
+        if v.get("interval_s"):
+            item["interval_s"] = v["interval_s"]
         vs.append(item)
     tpl, _ = validate({"format": FORMAT, "version": VERSION, "type": ctype, "name": name,
                        "description": description, "variables": vs})
@@ -405,5 +412,7 @@ def items_for(t: dict, conn: dict) -> list[dict]:
             it["meter"] = v["meter"]
         if v.get("write"):
             it["write"] = v["write"]
+        if v.get("interval_s"):
+            it["interval_s"] = v["interval_s"]
         items.append(it)
     return items

@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS variables (
     params TEXT NOT NULL DEFAULT '{}',
     meter TEXT NOT NULL DEFAULT '{}',
     unit TEXT NOT NULL DEFAULT '',
+    interval_s REAL NOT NULL DEFAULT 0,
     UNIQUE(connection_id, name)
 );
 CREATE TABLE IF NOT EXISTS users (
@@ -130,6 +131,8 @@ def db():
             if "unit" not in vcols:  # Einheit je Variable, seit v0.24 (bisher nur beim Zähler)
                 _db.execute("ALTER TABLE variables ADD COLUMN unit TEXT NOT NULL DEFAULT ''")
                 _migrate_meter_units(_db)
+            if "interval_s" not in vcols:  # Abfrageintervall je Variable, seit v0.28 (0 = wie Verbindung)
+                _db.execute("ALTER TABLE variables ADD COLUMN interval_s REAL NOT NULL DEFAULT 0")
             if "period" not in [r["name"] for r in _db.execute("PRAGMA table_info(views)")]:  # Verbrauchsansicht, seit v0.22
                 _db.execute("ALTER TABLE views ADD COLUMN period TEXT NOT NULL DEFAULT ''")
             if "lang" not in [r["name"] for r in _db.execute("PRAGMA table_info(users)")]:  # Sprache, seit v0.21
@@ -214,7 +217,7 @@ def set_setting(key, value):
 # ---------- connections ----------
 CONN_COLS = ("name", "type", "enabled", "interval_s", "measurement", "tags", "params", "targets", "write")
 TARGET_COLS = ("name", "type", "enabled", "params")
-VAR_COLS = ("name", "enabled", "measurement", "tags", "scale", "offset", "params", "write", "meter", "unit")
+VAR_COLS = ("name", "enabled", "measurement", "tags", "scale", "offset", "params", "write", "meter", "unit", "interval_s")
 
 
 def _prep(data, cols):
@@ -228,8 +231,24 @@ def _prep(data, cols):
                 v = json.dumps(v or {})
             elif k == "enabled":
                 v = 1 if v else 0
+            elif k == "interval_s" and cols is VAR_COLS:
+                v = var_interval(v)
             out[k] = v
     return out
+
+
+MAX_INTERVAL_S = 7 * 86400
+
+
+def var_interval(x) -> float:
+    """Abfrageintervall einer Variable: 0 = wie Verbindung, sonst 0,1 s bis 7 Tage. Ungültig -> 0."""
+    try:
+        x = float(x or 0)
+    except (TypeError, ValueError):
+        return 0.0
+    if not x > 0 or x != x:   # 0, negativ, NaN
+        return 0.0
+    return min(max(x, 0.1), MAX_INTERVAL_S)
 
 
 def list_connections():

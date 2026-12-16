@@ -44,6 +44,13 @@ def test_text_zu_lang():
         fx.compile_formula('"' + "x" * 201 + '"')
 
 
+def test_validate_ohne_zeitfunktionen():
+    condition.validate('status == "printing"')
+    condition.validate("")
+    with pytest.raises(fx.FormulaError):
+        condition.validate("integral(P) > 1")
+
+
 def test_condition_of_variable_ersetzt_verbindung():
     conn = {"write": {"condition": 'status == "printing"'}}
     assert condition.condition_of(conn, {}) == 'status == "printing"'
@@ -114,6 +121,7 @@ def test_worker_schreibt_nur_bei_erfuellter_bedingung(monkeypatch):
     def cycle(status, temp):
         sent.clear()
         w.plugin.vals = {"status": status, "temp": temp}
+        w.due.clear()   # jeder Aufruf ist ein fälliger Zyklus
         w._cycle()
         return {k for r in sent for k in r["fields"]}
     assert cycle("idle", 25.0) == {"status"}                 # status hat eigene Bedingung „1“ = immer

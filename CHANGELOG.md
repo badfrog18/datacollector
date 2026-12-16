@@ -4,6 +4,12 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+### Neu
+- **Formeln mit Zeitbezug** in berechneten Variablen (`formula`): `integral(x)` summiert x · Stunden (Trapez), z. B. `integral([Fronius/PAC]) / 1000` = kWh aus der Leistung ohne Zählerregister. `delta(x)` liefert die Änderung seit dem letzten Zyklus, `delta(x, 3600)` die Änderung über die letzten 3600 s (z. B. Verbrauch der letzten Stunde aus einem Zählerstand), `mean(x, 900)` den zeitgewichteten Mittelwert der letzten 900 s. Das Zeitfenster ist eine feste Zahl in Sekunden (1 s bis 31 Tage).
+- Der Zustand (Summe, Verlauf) wird je Variable in der Konfigurations-DB gesichert (alle 60 s und beim Stoppen) und überlebt Neustarts und das Wiederherstellen einer Sicherung. Ändert man nur den Rest der Formel, läuft die Summe weiter; ändert sich das Argument von `integral()`, beginnt sie bei 0.
+- Lücken: Neues Feld „Max. Lücke für integral/delta/mean (s)“ (Standard 300) an der Formel-Verbindung. Längere Pausen zwischen zwei Werten (Gerät offline, Wechselrichter nachts aus, Neustart) werden nicht überbrückt. Fehlt der Eingangswert, bleibt die Summe von `integral()` stehen, `mean()` rechnet mit den vorhandenen Werten im Fenster, `delta()` liefert keinen Wert.
+- Hinweis: Zeitfunktionen sammeln nur Werte, wenn sie ausgewertet werden. In `if()` deshalb besser `integral(if(bedingung, x, 0))` statt `if(bedingung, integral(x), …)`. Für Tages-/Monatsverbrauch die Variable als Zähler markieren.
+
 ## [0.27.0] – 2026-12-15
 
 Keine inkompatiblen Änderungen (kein BREAKING). Update wie gewohnt.

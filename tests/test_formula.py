@@ -160,3 +160,143 @@ def test_validierung():
     with pytest.raises(ValueError):
         FormulaPlugin.validate_variable({"formula": "a +"})
     assert math.isfinite(calc("PV"))
+
+
+# ---------- Zeitfunktionen ----------
+def tcalc(text, values, ctx):
+    def lookup(n):
+        if n not in values:
+            raise fx.MissingValue(n)
+        return values[n]
+    return fx.evaluate(fx.compile_formula(text), lookup, ctx)
+
+
+def run(text, samples, gap=300, states=None):
+    """samples: [(t, wert | None)] -> Ergebnisse (Exception statt Wert, wenn keiner)."""
+    states = {} if states is None else states
+    out = []
+    for t, v in samples:
+        ctx = fx.TimeContext(states, t, gap)
+        try:
+            out.append(tcalc(text, {} if v is None else {"P": v}, ctx))
+        except (fx.MissingValue, ArithmeticError, ValueError) as e:
+            out.append(e)
+    return out, states
+
+
+@pytest.mark.parametrize("text", [
+    "mean(P)", "mean(P, X)", "mean(P, 0)", "mean(P, 1e9)", "delta(P, -5)", "integral(P, 3)", "integral()",
+])
+def test_zeit_syntax(text):
+    with pytest.raises(fx.FormulaError):
+        fx.compile_formula(text)
+
+
+def test_zeit_ohne_kontext():
+    with pytest.raises(fx.FormulaError):
+        calc("integral(PV)")
+
+
+def test_integral_w_zu_kwh():
+    # 1000 W eine Stunde lang alle 10 s -> 1 kWh
+    res, st = run("integral(P) / 1000", [(i * 10, 1000.0) for i in range(361)])
+    assert res[0] == 0 and res[-1] == pytest.approx(1.0)
+    # Trapez: Rampe 0 -> 3600 W in einer Stunde = 1,8 kWh
+    res, _ = run("integral(P)", [(i * 60, i * 60.0) for i in range(61)])
+    assert res[-1] == pytest.approx(1800)
+
+
+def test_integral_luecke_und_fehlender_wert():
+    s = [(0, 1000.0), (3600, 1000.0)]                 # 1 h Lücke > 300 s: nicht überbrückt
+    res, st = run("integral(P)", s)
+    assert res[-1] == 0
+    # fehlender Wert: Summe bleibt stehen, kurze Lücke (120 s) wird überbrückt
+    res, st = run("integral(P)", [(0, 3600.0), (60, None), (120, 3600.0)])
+    assert res == [0, 0, pytest.approx(120)]
+    # ganz ohne Wert und ohne Summe: kein Ergebnis
+    res, _ = run("integral(P)", [(0, None)])
+    assert isinstance(res[0], fx.MissingValue)
+    # gap 0 = unbegrenzt
+    res, _ = run("integral(P)", s, gap=0)
+    assert res[-1] == pytest.approx(1000)
+
+
+def test_integral_neustart_und_formelaenderung():
+    import json
+    _, st = run("integral(P)", [(0, 3600.0), (100, 3600.0)])
+    saved = json.loads(json.dumps(st))               # wie in der DB
+    tree = fx.compile_formula("integral(P) / 1000")    # Rest der Formel geändert: Summe bleibt
+    states = fx.clean_states(saved, fx.time_keys(tree))
+    res, _ = run("integral(P) / 1000", [(160, 3600.0)], states=states)
+    assert res[0] == pytest.approx(0.16)
+    tree = fx.compile_formula("integral(P * 2)")       # Argument geändert: beginnt neu
+    assert fx.clean_states(saved, fx.time_keys(tree)) == {}
+    # beschädigter Zustand -> leer statt Absturz
+    bad = {k: {"sum": "x", "t": None, "b": [[1, "a", 2]]} for k in saved}
+    assert fx.clean_states(bad) == {k: {"b": []} for k in saved}
+    assert fx.clean_states("kaputt") == {}
+
+
+def test_delta():
+    res, _ = run("delta(P)", [(0, 10.0), (10, 12.5), (20, 12.0), (1000, 20.0), (1010, 21.0)])
+    assert isinstance(res[0], fx.MissingValue)
+    assert res[1:3] == [2.5, -0.5]
+    assert isinstance(res[3], fx.MissingValue)      # Lücke > 300 s
+    assert res[4] == 1
+    # Zählerstand: Verbrauch der letzten Stunde, Werte alle 60 s
+    samples = [(i * 60, 100 + i * 0.05) for i in range(121)]
+    res, st = run("delta(P, 3600)", samples)
+    assert all(isinstance(r, fx.MissingValue) for r in res[:59])
+    assert res[60] == pytest.approx(3.0) and res[-1] == pytest.approx(3.0)
+    assert len(next(iter(st.values()))["p"]) <= fx.BUCKETS + 2
+    # Lücke am Fensteranfang
+    res, _ = run("delta(P, 600)", [(0, 1.0), (60, 2.0), (2000, 3.0), (2060, 4.0)])
+    assert isinstance(res[2], fx.MissingValue) and isinstance(res[3], fx.MissingValue)
+
+
+def test_mean():
+    # 0 W für 5 min, dann 1000 W für 5 min -> Mittel über 10 min ~ 500 W (Trapez am Sprung)
+    samples = [(i * 10, 0.0 if i * 10 < 300 else 1000.0) for i in range(61)]
+    res, st = run("mean(P, 600)", samples)
+    assert res[0] == 0
+    assert res[-1] == pytest.approx(500, abs=10)
+    # nach weiteren 10 min mit 1000 W nur noch 1000
+    res, _ = run("mean(P, 600)", [(600 + i * 10, 1000.0) for i in range(1, 61)], states=st)
+    assert res[-1] == pytest.approx(1000)
+    # fehlende Werte: Mittel aus dem, was im Fenster liegt; ganz leer -> kein Wert
+    res, _ = run("mean(P, 60)", [(0, 10.0), (10, 10.0), (20, None), (5000, None)])
+    assert res[2] == 10 and isinstance(res[3], fx.MissingValue)
+    # Speicher begrenzt
+    _, st = run("mean(P, 60)", [(i * 0.1, 1.0) for i in range(3000)])
+    assert len(next(iter(st.values()))["b"]) <= fx.BUCKETS + 1
+
+
+def test_zeit_uhr_zurueck():
+    res, _ = run("integral(P)", [(1000, 3600.0), (500, 3600.0), (560, 3600.0)])
+    assert res == [0, 0, pytest.approx(60)]
+    res, _ = run("mean(P, 60)", [(1000, 5.0), (500, 7.0), (510, 7.0)])
+    assert res[-1] == 7
+
+
+def test_plugin_integral_ueberlebt_neustart(env):
+    from app import store
+    from app.plugins.formula import FormulaPlugin
+    p, t, manager, (c1, c2, pv, ein) = env
+    vid = store.create_variable(c2, {"name": "E" + t, "params": {}})
+    var = {"id": vid, "formula": f"integral(PAC{t}) / 1000"}
+    assert p.read([var])[vid] == 0
+    # 10 s später, gleiche Leistung 5000 W
+    st = p._tstate[vid]
+    for s in st.values():
+        s["t"] -= 10
+    assert p.read([var])[vid] == pytest.approx(5000 * 10 / 3600 / 1000, rel=1e-3)
+    p.disconnect()                                    # speichert
+    assert store.get_setting(f"formula_state:{vid}")
+    p2 = FormulaPlugin({"max_age_s": 120})
+    p2.connect()
+    r = p2.read([var])[vid]
+    assert r >= 5000 * 10 / 3600 / 1000
+    # Eingang veraltet: Summe bleibt stehen
+    manager.workers[c1].values[pv]["ts"] = time.time() - 500
+    assert p2.read([var])[vid] == pytest.approx(r, rel=1e-3)
+    p2.disconnect()

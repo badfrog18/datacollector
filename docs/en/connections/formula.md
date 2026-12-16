@@ -38,10 +38,11 @@ If an input value is missing, older than **Max. age of input values (s)** (defau
 | Field | Default | Notes |
 |---|---|---|
 | Max. age of input values (s) | `120` | Older values count as missing (e.g. device offline). 0 = unlimited |
+| Max. gap for integral/delta/mean (s) | `300` | Longer pauses between two values (outage, restart) are not bridged. 0 = unlimited |
 
 *Settings per variable*
 
 | Field | Default | Notes |
 |---|---|---|
-| Formula (required) |  | e.g. max(0, [Fronius/PAC] - [Meter/FeedIn]). Variables as name or [Connection/Variable]; + - * / % ^ ( ), comparisons, min max avg abs round sqrt floor ceil, if(c, x, y), default(x, fallback) for missing values or division by 0 |
+| Formula (required) |  | e.g. max(0, [Fronius/PAC] - [Meter/FeedIn]). Variables as name or [Connection/Variable]; + - * / % ^ ( ), comparisons, min max avg abs round sqrt floor ceil, if(c, x, y), default(x, fallback) for missing values or division by 0. Time-based: integral(x) = x · hours (W -> Wh), delta(x) or delta(x, seconds), mean(x, seconds) |
 <!-- /AUTO -->

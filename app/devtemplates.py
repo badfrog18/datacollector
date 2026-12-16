@@ -23,7 +23,7 @@ import secrets
 import threading
 import time
 
-from . import store, units
+from . import condition, store, units
 from .plugins import REGISTRY
 
 FORMAT = "datacollector-template"
@@ -170,6 +170,14 @@ def _write(raw, where: str) -> dict:
         out["deadband"] = _num(raw["deadband"], f"{where}: deadband", 0)
     if raw.get("heartbeat_s") is not None:
         out["heartbeat_s"] = _num(raw["heartbeat_s"], f"{where}: heartbeat_s", 0, 10 ** 7)
+    if raw.get("condition") not in (None, ""):
+        if not isinstance(raw["condition"], str):
+            raise TemplateError(f"{where}: condition muss Text sein")
+        try:
+            condition.validate(raw["condition"])
+        except ValueError as e:
+            raise TemplateError(f"{where}: Bedingung: {e}") from None
+        out["condition"] = raw["condition"].strip()
     return out
 
 

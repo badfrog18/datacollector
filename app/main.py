@@ -27,6 +27,7 @@ from .collector import browse_connection, manager, test_connection
 from .plugins import REGISTRY, load_plugins
 from .targets import TARGET_TYPES, targets
 from . import notify
+from . import condition as condition_mod
 from . import alarms as alarms_mod
 from . import anomaly as anomaly_mod
 from . import collector as collector_mod
@@ -844,6 +845,10 @@ def _merge_secrets(new_params, old_params):
 def _validate(c: ConnectionIn):
     if c.type not in REGISTRY:
         raise HTTPException(400, f"Unbekannter Verbindungstyp {c.type}")
+    try:
+        _check_write(c.write)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
     for f in REGISTRY[c.type].connection_fields:
         if f.required and not str(c.params.get(f.key, "")).strip():
             raise HTTPException(400, f"Feld '{f.label}' fehlt")
@@ -861,11 +866,25 @@ def _sql_guard(request: Request, conn_type: str):
         raise HTTPException(403, "SQL-Abfragen als Quelle darf nur ein Admin anlegen oder ändern")
 
 
-def _check_var(conn_type: str, params: dict):
-    """Plugin-eigene Prüfung der Variablen-Parameter (z. B. Formel-Syntax)."""
+def _check_var(conn_type: str, params: dict, write: dict | None = None):
+    """Plugin-eigene Prüfung der Variablen-Parameter (z. B. Formel-Syntax), dazu die Aufzeichnungs-Bedingung."""
     cls = REGISTRY.get(conn_type)
     if cls:
         cls.validate_variable(params or {})
+    _check_write(write)
+
+
+def _check_write(write: dict | None):
+    """Schreibmodus prüfen: Bedingung (bedingtes Aufzeichnen) muss Text mit gültiger Formel-Syntax sein."""
+    cond = (write or {}).get("condition")
+    if cond in (None, ""):
+        return
+    if not isinstance(cond, str):
+        raise ValueError("Bedingung muss Text sein")
+    try:
+        condition_mod.validate(cond)
+    except ValueError as e:
+        raise ValueError(f"Bedingung: {e}") from None
 
 
 def _conn_or_404(cid):
@@ -1063,6 +1082,11 @@ def bulk_update_conns(b: ConnBulk, request: Request):
     ids = [i for i in b.ids if i in known]
     for cid in ids:
         _sql_guard(request, known[cid]["type"])
+    if b.action == "update":
+        try:
+            _check_write((b.set or {}).get("write_patch"))
+        except ValueError as e:
+            raise HTTPException(400, str(e))
     for cid in ids:
         c = known[cid]
         if b.action == "delete":
@@ -1273,7 +1297,7 @@ def create_var(cid: int, v: VariableIn, request: Request):
     ctype = _conn_or_404(cid)["type"]
     _sql_guard(request, ctype)
     try:
-        _check_var(ctype, v.params)
+        _check_var(ctype, v.params, v.write)
         vid = store.create_variable(cid, _var_data(v))
     except Exception as e:
         raise HTTPException(400, str(e))
@@ -1288,7 +1312,7 @@ def create_vars_bulk(cid: int, items: list[VariableIn], request: Request):
     created, skipped = 0, []
     for v in items:
         try:
-            _check_var(ctype, v.params)
+            _check_var(ctype, v.params, v.write)
             store.create_variable(cid, _var_data(v))
             created += 1
         except Exception:
@@ -1305,7 +1329,7 @@ def update_var(vid: int, v: VariableIn, request: Request):
     ctype = _conn_or_404(old["connection_id"])["type"]
     _sql_guard(request, ctype)
     try:
-        _check_var(ctype, v.params)
+        _check_var(ctype, v.params, v.write)
         data = _var_data(v, update=True)
         if "unit" in data and "meter" not in data and (old.get("meter") or {}).get("kind"):
             data["meter"] = {**old["meter"], "unit": data["unit"]}   # Zähler-Einheit mitziehen
@@ -1356,6 +1380,12 @@ def bulk_update_vars(cid: int, b: BulkUpdate, request: Request):
             raise HTTPException(400, "Abfrageintervall: Zahl erwartet")
         if not 0 <= iv_set <= store.MAX_INTERVAL_S:
             raise HTTPException(400, "Abfrageintervall: 0 (wie Verbindung) bis 604800 s")
+    try:
+        if not b.delete:
+            _check_write(b.set.get("write"))
+            _check_write(b.set.get("write_patch"))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
     if not b.delete and b.set.get("params"):  # erst alle prüfen, damit nicht nur ein Teil geändert wird
         for vid in ids:
             try:
@@ -1398,7 +1428,7 @@ def bulk_update_vars(cid: int, b: BulkUpdate, request: Request):
 
 
 CSV_BASE = ["name", "enabled", "scale", "offset", "measurement", "tags", "schreiben", "totzone", "spaetestens_s", "einheit",
-            "intervall_s"]
+            "intervall_s", "bedingung"]
 
 
 @app.post("/api/connections/{cid}/ets-import")
@@ -1446,7 +1476,7 @@ def export_vars_csv(cid: int):
                     v["measurement"], ",".join(f"{k}={x}" for k, x in (v.get("tags") or {}).items()),
                     {"immer": "immer", "aenderung": "aenderung"}.get(wr.get("mode"), ""),
                     str(wr.get("deadband", "")).replace(".", ","), wr.get("heartbeat_s", ""), _unit_of(v),
-                    str(v.get("interval_s") or "").replace(".", ",")]
+                    str(v.get("interval_s") or "").replace(".", ","), wr.get("condition", "")]
                    + [v["params"].get(k, "") for k in keys])
     name = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in c["name"])
     return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
@@ -1507,6 +1537,12 @@ async def import_vars_csv(cid: int, request: Request):
                 wr["deadband"] = _num(r.get("totzone"))
             if _num(r.get("spaetestens_s")) is not None:
                 wr["heartbeat_s"] = _num(r.get("spaetestens_s"))
+            if "bedingung" in r:   # ältere CSV-Dateien ohne Spalte: Bedingung nicht anfassen
+                if (r.get("bedingung") or "").strip():
+                    wr["condition"] = r["bedingung"].strip()
+            elif ((existing.get(name) or {}).get("write") or {}).get("condition"):
+                wr["condition"] = existing[name]["write"]["condition"]
+            _check_write(wr)
             missing = [f.label for f in fields.values() if f.required and f.key not in params]
             if missing:
                 raise ValueError("fehlt: " + ", ".join(missing))

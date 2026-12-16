@@ -85,13 +85,18 @@ function writeFields(w, isVar) {
     <label>Totzone<input name="_wdead" type="number" step="any" min="0" value="${w.deadband ?? ""}" placeholder="${isVar ? "wie Verbindung" : "0 = jede Änderung"}">
       <span class="help">Geschrieben wird erst, wenn sich der Wert um mehr als diesen Betrag ändert (z. B. 0,5 °C)</span></label>
     <label>Spätestens schreiben nach (s)<input name="_wbeat" type="number" step="1" min="0" value="${w.heartbeat_s ?? ""}" placeholder="${isVar ? "wie Verbindung" : "600"}">
-      <span class="help">Pflicht-Schreiben, damit im Verlauf keine Lücken entstehen. 0 = nie</span></label>`;
+      <span class="help">Pflicht-Schreiben, damit im Verlauf keine Lücken entstehen. 0 = nie</span></label>
+    <label class="full">Aufzeichnen nur wenn<input name="_wcond" maxlength="1000" value="${esc(w.condition || "")}" placeholder="${isVar ? "wie Verbindung" : "leer = immer"}">
+      <span class="help">${isVar ? "Ersetzt die Bedingung der Verbindung. 1 = immer aufzeichnen."
+        : "Bedingung in Formel-Syntax, z. B. status == \"printing\" oder [PV/PAC] > 50, mehrere mit and(…) / or(…). Live-Werte, Alarme und Zähler laufen weiter, nur das Schreiben in die Datenbank entfällt. Fehlt ein Wert, wird nicht aufgezeichnet."}</span></label>`;
 }
 function readWrite(form) {
   const w = {}, m = form.elements._wmode.value, d = form.elements._wdead.value, b = form.elements._wbeat.value;
   if (m) w.mode = m;
   if (d !== "") w.deadband = Number(d);
   if (b !== "") w.heartbeat_s = Number(b);
+  const cnd = form.elements._wcond.value.trim();
+  if (cnd) w.condition = cnd;
   return w;
 }
 
@@ -156,6 +161,7 @@ $("#cbEdit").onclick = () => {
     <label>Schreiben<select name="b_wmode"><option value="">– unverändert –</option><option value="immer">jede Abfrage</option><option value="aenderung">nur bei Änderung</option></select></label>
     <label>Totzone<input name="b_dead" type="number" step="any" min="0" placeholder="unverändert"></label>
     <label>Spätestens schreiben nach (s)<input name="b_beat" type="number" step="1" min="0" placeholder="unverändert"></label>
+    <label>Aufzeichnen nur wenn<input name="b_cond" maxlength="1000" placeholder="unverändert (- = immer)"></label>
     <div class="full"><label class="inline"><input type="checkbox" name="b_settargets"> Schreiben nach ändern:</label>
       <div class="row">${TARGETS.map(t => `<label class="inline"><input type="checkbox" name="b_target" value="${t.id}"> ${esc(t.name)}</label>`).join("") || `<span class="muted">Keine Datenbanken angelegt.</span>`}</div>
       <span class="help">Nichts angehakt = in alle aktiven Datenbanken.</span></div>`,
@@ -169,6 +175,8 @@ $("#cbEdit").onclick = () => {
       if (E.b_wmode.value) wp.mode = E.b_wmode.value;
       if (E.b_dead.value !== "") wp.deadband = Number(E.b_dead.value);
       if (E.b_beat.value !== "") wp.heartbeat_s = Number(E.b_beat.value);
+      const cnd = E.b_cond.value.trim();
+      if (cnd) wp.condition = cnd === "-" ? null : cnd;
       if (Object.keys(wp).length) set.write_patch = wp;
       await connBulk({action: "update", set});
     });
@@ -343,6 +351,7 @@ function bulkEditDialog(c, ids) {
     <label>Totzone<input name="b_dead" type="number" step="any" min="0" placeholder="unverändert"></label>
     <label>Spätestens schreiben nach (s)<input name="b_beat" type="number" step="1" min="0" placeholder="unverändert"></label>
     <label>Abfrageintervall (s)<input name="b_int" type="number" step="0.1" min="0" max="604800" placeholder="unverändert (0 = wie Verbindung)"></label>
+    <label>Aufzeichnen nur wenn<input name="b_cond" maxlength="1000" placeholder="unverändert (- = wie Verbindung)"></label>
     ${paramFields.map(f => f.type === "select"
       ? `<label>${esc(f.label)}<select name="p_${f.key}">${unchanged}${f.options.map(o => `<option>${esc(o)}</option>`).join("")}</select></label>`
       : `<label>${esc(f.label)}<input name="p_${f.key}" type="${f.type === "number" ? "number" : "text"}" placeholder="unverändert"></label>`).join("")}`,
@@ -356,12 +365,13 @@ function bulkEditDialog(c, ids) {
       if (E.b_int.value !== "") set.interval_s = Number(E.b_int.value);
       paramFields.forEach(f => { const x = E["p_" + f.key].value; if (x !== "") params[f.key] = f.type === "number" ? Number(x) : x; });
       if (Object.keys(params).length) set.params = params;
-      const wm = E.b_wmode.value, dead = E.b_dead.value, beat = E.b_beat.value;
-      if (wm || dead !== "" || beat !== "") {
+      const wm = E.b_wmode.value, dead = E.b_dead.value, beat = E.b_beat.value, cnd = E.b_cond.value.trim();
+      if (wm || dead !== "" || beat !== "" || cnd) {
         set.write_patch = {};
         if (wm) set.write_patch.mode = wm === "inherit" ? null : wm;
         if (dead !== "") set.write_patch.deadband = Number(dead);
         if (beat !== "") set.write_patch.heartbeat_s = Number(beat);
+        if (cnd) set.write_patch.condition = cnd === "-" ? null : cnd;
       }
       await api(`/api/connections/${c.id}/variables/bulk-update`, {method: "POST", body: {ids, set}});
       await loadAll();
@@ -643,6 +653,7 @@ function fmtVal(x, vr) {
   // Zähler: Rohwert und letzte Bereinigung (z. B. Überlauf, Zählertausch, verworfener Wert)
   if (x.raw != null && x.raw !== v) out += `<br><span class="help">${esc(`Zähler zeigt ${x.raw}`)}</span>`;
   if (x.event) out += `<br><span class="help">${esc(x.event)}</span>`;
+  if (x.skipped) out += `<br><span class="help" title="${esc(x.skipped)}">${esc(`nicht aufgezeichnet: ${x.skipped}`)}</span>`;
   return out;
 }
 

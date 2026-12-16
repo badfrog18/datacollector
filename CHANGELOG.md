@@ -4,6 +4,14 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+### Neu
+- **Abfrageintervall je Variable** (optional): Im Variablen-Dialog „Abfrageintervall (s)“, leer = wie Verbindung. So lassen sich an einer Verbindung z. B. Leistung jede Sekunde und Zählerstände nur stündlich lesen. Für eine Gruppe von Variablen über „gemeinsam bearbeiten“ (0 = zurück auf das Verbindungsintervall). Die Plugins bekommen je Zyklus nur die fälligen Variablen; Variablen mit gleicher Fälligkeit werden gemeinsam in einer Abfrage gelesen. Nach einer Verzögerung (langsames Gerät, Neuverbindung) wird nicht nachgeholt, sondern im Raster weitergezählt. Fällt die Verbindung aus, werden die betroffenen Variablen nach dem Neuverbinden sofort wieder gelesen, nicht erst nach ihrem Intervall. Bereich 0,1 s bis 7 Tage.
+- Das Intervall steht auch im CSV-Export/-Import (Spalte `intervall_s`; ältere CSV-Dateien ohne Spalte lassen es unverändert), im Konfigurations-Export und in eigenen Gerätevorlagen (`interval_s`). Die Variablenliste zeigt ein eigenes Intervall unter dem Namen an.
+- REST: `interval_s` an Variablen (`POST/PUT /api/connections/{id}/variables`, `/api/variables/{id}`, `variables/bulk-update`). Wird es beim Ändern weggelassen, bleibt der gespeicherte Wert.
+
+### Geändert
+- Neue Spalte `variables.interval_s` (Standard 0 = wie Verbindung), legt der Collector beim Start selbst an. Kein BREAKING: Bestehende Variablen verhalten sich genau wie bisher.
+
 ## [0.27.0] – 2026-12-15
 
 Keine inkompatiblen Änderungen (kein BREAKING). Update wie gewohnt.

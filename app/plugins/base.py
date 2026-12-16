@@ -49,7 +49,8 @@ class ConnectionPlugin(ABC):
 
     @abstractmethod
     def read(self, variables: list[dict]) -> dict[int, Any]:
-        """Liest alle Variablen. Rückgabe: {variable_id: wert}.
+        """Liest die übergebenen Variablen. Rückgabe: {variable_id: wert}.
+        Pro Zyklus kommen nur die fälligen Variablen (Abfrageintervall je Variable), also nicht immer alle.
         Einzelne fehlerhafte Variablen dürfen als Exception-Objekt zurückkommen."""
 
     def browse(self) -> list[dict]:

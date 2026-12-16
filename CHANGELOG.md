@@ -4,6 +4,10 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+### Neu
+- **Bedingtes Aufzeichnen:** Neues Feld „Aufzeichnen nur wenn“ an Verbindung und Variable (auch in „Gemeinsam bearbeiten“, CSV-Spalte `bedingung` und Gerätevorlagen als `write.condition`). Die Bedingung nutzt die Formel-Syntax, z. B. `status == "printing"` für den Creality-Drucker oder `[Fronius/PAC] > 50`. Ist sie nicht erfüllt oder fehlt ein Wert, wird nicht in die Datenbank geschrieben; Live-Werte, Alarme, Zähler und Anomalie-Erkennung laufen weiter, die Variablenliste zeigt „nicht aufgezeichnet: …“. Die Bedingung der Variable ersetzt die der Verbindung (`1` = immer). Nach einer Pause wird der erste Wert sofort geschrieben, auch bei „nur bei Änderung“. Leer = immer aufzeichnen wie bisher (kein BREAKING).
+- **Formeln:** Texte in Anführungszeichen für Vergleiche (`==`, `!=`) und die Funktionen `and(…)`, `or(…)`, `not(x)`.
+
 ## [0.27.0] – 2026-12-15
 
 Keine inkompatiblen Änderungen (kein BREAKING). Update wie gewohnt.

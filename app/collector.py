@@ -7,7 +7,7 @@ import threading
 import time
 from datetime import datetime, timezone
 
-from . import diag, meter, store, units
+from . import condition, diag, meter, store, units
 from .targets import targets
 from .plugins import REGISTRY
 
@@ -61,6 +61,7 @@ class Worker:
                       "read_ms": None, "info": {}}
         self.values: dict[int, dict] = {}
         self.last_written: dict[int, tuple] = {}  # vid -> (wert, zeitpunkt) für "nur bei Änderung"
+        self.cond = condition.Evaluator()  # bedingtes Aufzeichnen
         self.hist = new_hist()  # Diagnose: Fehlerverlauf, Lesedauern, Neuverbindungen (vom Manager über Neustarts gehalten)
         self.plugin = None
 
@@ -156,6 +157,7 @@ class Worker:
         errors, conn_errs = 0, []
         conn_meas = self.conn.get("measurement") or self.conn["name"]
         conn_tags = {"connection": self.conn["name"], **(self.conn.get("tags") or {})}
+        pending = []   # (variable, wert, rohwert) gültig gelesen, Schreiben noch offen
         for v in variables:
             if v["id"] not in results:
                 continue  # Plugin hat (noch) keinen neuen Wert, z. B. MQTT
@@ -188,6 +190,21 @@ class Worker:
                     hook(v["id"], val, now)
                 except Exception as e:   # Überwachung darf das Lesen nie stören
                     log.debug("Wert-Hook: %s", e)
+            pending.append((v, val, raw))
+        cond_cache: dict[str, tuple[bool, str | None]] = {}
+        for v, val, raw in pending:
+            # Bedingung erst nach dem Lesen aller Variablen prüfen, damit sie sich auf Werte desselben
+            # Zyklus stützt (z. B. Druckstatus derselben Verbindung)
+            cond = condition.condition_of(self.conn, v)
+            if cond:
+                if cond not in cond_cache:
+                    cond_cache[cond] = self.cond.check(cond, self.cid, variables, self.values, manager.workers, now)
+                ok, why = cond_cache[cond]
+                if not ok:
+                    self.values[v["id"]]["skipped"] = why
+                    # nach der Pause den ersten Wert sofort schreiben, auch bei „nur bei Änderung“
+                    self.last_written.pop(v["id"], None)
+                    continue
             if not self._should_write(v, val, now):
                 continue
             if isinstance(raw, (dict, list, tuple)):

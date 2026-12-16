@@ -41,7 +41,7 @@ def test_rechnen(text, exp):
 
 @pytest.mark.parametrize("text", [
     "", "1 +", "(1", "1)", "foo(1)", "__import__('os')", "a; b", "abs()", "abs(1, 2)",
-    "if(1, 2)", "[]", "1 2", "PV = 3", "'text'", "x" * 1001, "(" * 50 + "1" + ")" * 50, "-" * 60 + "1",
+    "if(1, 2)", "[]", "1 2", "PV = 3", "'text", "x" * 1001, "(" * 50 + "1" + ")" * 50, "-" * 60 + "1",
 ])
 def test_syntaxfehler(text):
     with pytest.raises(fx.FormulaError):

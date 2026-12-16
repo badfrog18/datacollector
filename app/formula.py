@@ -5,9 +5,12 @@ Syntax
   Variablen       PV_Leistung   oder  [Fronius/PAC]   oder  [Leistung L1]
                   [Verbindung/Variable] ist eindeutig; [Variable] bzw. ein bloßer Name reicht,
                   solange es den Variablennamen nur in einer Verbindung gibt.
+  Texte           "printing" oder 'printing' – nur für Vergleiche (== != auch mit Textvariablen)
   Operatoren      + - * / % ^ (Potenz), Klammern, Vergleiche < <= > >= == != (Ergebnis 1 oder 0)
   Funktionen      min(a, b, …) max(…) avg(…) abs(x) round(x[, stellen]) sqrt(x) floor(x) ceil(x)
                   if(bedingung, dann, sonst)   – wertet nur den gewählten Zweig aus
+                  and(a, b, …) or(a, b, …) not(x) – logisch, Ergebnis 1 oder 0; and/or werten nur so weit
+                                                 aus, wie nötig (wie if)
                   default(x, ersatz)           – ersatz, wenn x fehlt, veraltet ist oder /0 ergibt
 
 Die Formel wird einmal in einen Baum übersetzt (compile_formula) und je Zyklus mit einer
@@ -35,6 +38,8 @@ class MissingValue(ValueError):
 _TOKEN = re.compile(r"""
     \s*(?:
       (?P<num>(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)
+    | "(?P<str>[^"]*)"
+    | '(?P<str2>[^']*)'
     | \[(?P<ref>[^\[\]]+)\]
     | (?P<name>[A-Za-z_À-ɏ][A-Za-z0-9_.À-ɏ]*)
     | (?P<op><=|>=|==|!=|[-+*/%^(),<>])
@@ -42,7 +47,9 @@ _TOKEN = re.compile(r"""
 
 # Funktion -> (min. Argumente, max. Argumente oder None)
 FUNCS = {"min": (1, None), "max": (1, None), "avg": (1, None), "abs": (1, 1), "round": (1, 2),
-         "sqrt": (1, 1), "floor": (1, 1), "ceil": (1, 1), "if": (3, 3), "default": (2, 2)}
+         "sqrt": (1, 1), "floor": (1, 1), "ceil": (1, 1), "if": (3, 3), "default": (2, 2),
+         "and": (1, None), "or": (1, None), "not": (1, 1)}
+MAX_STR = 200       # Zeichen je Text in Anführungszeichen
 
 
 def _tokenize(text: str) -> list[tuple[str, str]]:
@@ -53,6 +60,10 @@ def _tokenize(text: str) -> list[tuple[str, str]]:
             raise FormulaError(f"Unerwartetes Zeichen an Stelle {pos + 1}: {text[pos:pos + 10]!r}")
         kind = m.lastgroup
         val = m.group(kind)
+        if kind == "str2":
+            kind = "str"
+        if kind == "str" and len(val) > MAX_STR:
+            raise FormulaError(f"Text zu lang (max. {MAX_STR} Zeichen)")
         if kind == "ref":
             val = val.strip()
             if not val:
@@ -149,6 +160,8 @@ class _Parser:
             return self.node("num", float(v))
         if kind == "ref":
             return self.node("ref", v)
+        if kind == "str":
+            return self.node("str", v)
         if kind == "name":
             if self.peek("("):
                 f = v.lower()
@@ -214,18 +227,25 @@ def _finite(x: float) -> float:
     return x
 
 
+def _num(x) -> float:
+    if isinstance(x, str):
+        raise ValueError(f"Mit Text kann nicht gerechnet werden: {x[:40]!r}")
+    return x
+
+
 def evaluate(tree, lookup) -> float:
-    """Wertet den Baum aus. lookup(name) -> float oder wirft MissingValue.
+    """Wertet den Baum aus. lookup(name) -> float (oder Text, wenn der Aufrufer Texte zulässt) bzw.
+    wirft MissingValue. Texte sind nur in == und != erlaubt, sonst ValueError.
     Division durch 0 -> ZeroDivisionError, Überlauf -> OverflowError/ValueError."""
     t = tree[0]
-    if t == "num":
+    if t == "num" or t == "str":
         return tree[1]
     if t == "ref":
         return lookup(tree[1])
     if t == "neg":
-        return -evaluate(tree[1], lookup)
+        return -_num(evaluate(tree[1], lookup))
     if t == "bin":
-        op, a, b = tree[1], evaluate(tree[2], lookup), evaluate(tree[3], lookup)
+        op, a, b = tree[1], _num(evaluate(tree[2], lookup)), _num(evaluate(tree[3], lookup))
         if op == "+":
             r = a + b
         elif op == "-":
@@ -245,17 +265,29 @@ def evaluate(tree, lookup) -> float:
         return _finite(r)
     if t == "cmp":
         op, a, b = tree[1], evaluate(tree[2], lookup), evaluate(tree[3], lookup)
+        if isinstance(a, str) or isinstance(b, str):
+            if op not in ("==", "!="):
+                raise ValueError(f"Texte nur mit == oder != vergleichen, nicht mit {op}")
+            # Text gegen Text exakt, Text gegen Zahl ist immer ungleich
+            eq = isinstance(a, str) and isinstance(b, str) and a == b
+            return 1.0 if eq == (op == "==") else 0.0
         return 1.0 if {"<": a < b, "<=": a <= b, ">": a > b, ">=": a >= b,
                        "==": a == b, "!=": a != b}[op] else 0.0
     f, args = tree[1], tree[2]
     if f == "if":
-        return evaluate(args[1] if evaluate(args[0], lookup) != 0 else args[2], lookup)
+        return evaluate(args[1] if _num(evaluate(args[0], lookup)) != 0 else args[2], lookup)
+    if f == "and":
+        return 1.0 if all(_num(evaluate(a, lookup)) != 0 for a in args) else 0.0
+    if f == "or":
+        return 1.0 if any(_num(evaluate(a, lookup)) != 0 for a in args) else 0.0
     if f == "default":
         try:
             return evaluate(args[0], lookup)
         except (MissingValue, ArithmeticError, ValueError):
             return evaluate(args[1], lookup)
-    vals = [evaluate(a, lookup) for a in args]
+    vals = [_num(evaluate(a, lookup)) for a in args]
+    if f == "not":
+        return 1.0 if vals[0] == 0 else 0.0
     if f == "min":
         return min(vals)
     if f == "max":

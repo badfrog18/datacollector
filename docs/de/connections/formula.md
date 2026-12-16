@@ -38,10 +38,11 @@ Fehlt ein Eingangswert, ist er älter als **Max. Alter der Eingangswerte (s)** (
 | Feld | Standard | Hinweis |
 |---|---|---|
 | Max. Alter der Eingangswerte (s) | `120` | Ältere Werte gelten als fehlend (z. B. Gerät offline). 0 = unbegrenzt |
+| Max. Lücke für integral/delta/mean (s) | `300` | Längere Pausen zwischen zwei Werten (Ausfall, Neustart) werden nicht überbrückt. 0 = unbegrenzt |
 
 *Einstellungen je Variable*
 
 | Feld | Standard | Hinweis |
 |---|---|---|
-| Formel (Pflichtfeld) |  | z. B. max(0, [Fronius/PAC] - [Zähler/Einspeisung]). Variablen als Name oder [Verbindung/Variable]; + - * / % ^ ( ), Vergleiche, min max avg abs round sqrt floor ceil, if(b, x, y), default(x, ersatz) für fehlende Werte oder Division durch 0 |
+| Formel (Pflichtfeld) |  | z. B. max(0, [Fronius/PAC] - [Zähler/Einspeisung]). Variablen als Name oder [Verbindung/Variable]; + - * / % ^ ( ), Vergleiche, min max avg abs round sqrt floor ceil, if(b, x, y), default(x, ersatz) für fehlende Werte oder Division durch 0. Zeitbezug: integral(x) = x · Stunden (W -> Wh), delta(x) bzw. delta(x, sekunden), mean(x, sekunden) |
 <!-- /AUTO -->

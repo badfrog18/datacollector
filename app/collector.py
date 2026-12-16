@@ -348,9 +348,18 @@ class Manager:
 
     def stop_all(self):
         with self.lock:
+            stopped = list(self.workers.values())
             for cid in list(self.workers):
                 self._stop_locked(cid)
         meter.flush()
+        # Worker-Threads werden nicht abgewartet: Zustände (z. B. Formel-integral) hier sofort sichern
+        for w in stopped:
+            flush = getattr(w.plugin, "flush", None)
+            if flush:
+                try:
+                    flush()
+                except Exception as e:
+                    log.warning("[%s] Zustand nicht gesichert: %s", w.conn.get("name"), e)
 
     def status(self):
         out = {}

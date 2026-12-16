@@ -263,9 +263,10 @@ def restore(name: str, before=None, after=None) -> dict:
                 with store._lock:
                     live = store.db()
                     live.commit()
-                    # Laufzeitdaten statt Konfiguration: Änderungsprotokoll und Zählerstände bleiben aktuell
+                    # Laufzeitdaten statt Konfiguration: Änderungsprotokoll, Zählerstände und Formel-Summen bleiben aktuell
                     audit = live.execute("SELECT ts,username,action,detail FROM audit ORDER BY id").fetchall()
-                    meters = live.execute("SELECT key,value FROM settings WHERE key LIKE 'meter_state:%'").fetchall()
+                    meters = live.execute("SELECT key,value FROM settings WHERE key LIKE 'meter_state:%' "
+                                          "OR key LIKE 'formula_state:%'").fetchall()
                     # widerrufene API-Tokens dürfen durch eine ältere Sicherung nicht wieder gültig werden
                     tok_live = {r[0] for r in live.execute("SELECT token_hash FROM api_tokens")}
                     src.backup(live)                  # ersetzt den gesamten Inhalt der laufenden Datenbank
@@ -274,7 +275,7 @@ def restore(name: str, before=None, after=None) -> dict:
                     live.execute("DELETE FROM settings WHERE key='backup_meta'")
                     live.execute("DELETE FROM audit")
                     live.executemany("INSERT INTO audit(ts,username,action,detail) VALUES(?,?,?,?)", [tuple(r) for r in audit])
-                    live.execute("DELETE FROM settings WHERE key LIKE 'meter_state:%'")
+                    live.execute("DELETE FROM settings WHERE key LIKE 'meter_state:%' OR key LIKE 'formula_state:%'")
                     live.executemany("INSERT INTO settings(key,value) VALUES(?,?)", [tuple(r) for r in meters])
                     for (h,) in live.execute("SELECT token_hash FROM api_tokens").fetchall():
                         if h not in tok_live:

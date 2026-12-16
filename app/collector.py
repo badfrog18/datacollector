@@ -61,6 +61,7 @@ class Worker:
                       "read_ms": None, "info": {}}
         self.values: dict[int, dict] = {}
         self.last_written: dict[int, tuple] = {}  # vid -> (wert, zeitpunkt) für "nur bei Änderung"
+        self.due: dict[int, float] = {}  # vid -> nächste fällige Abfrage (monotonic), Intervall je Variable
         self.hist = new_hist()  # Diagnose: Fehlerverlauf, Lesedauern, Neuverbindungen (vom Manager über Neustarts gehalten)
         self.plugin = None
 
@@ -114,7 +115,7 @@ class Worker:
                     continue
             t0 = time.monotonic()
             try:
-                self._cycle()
+                did_read = self._cycle()
             except Exception as e:
                 self.state.update(state="fehler", error=diag.redact(f"Lesen: {e}"))
                 note_error(self.hist, self.state["error"])
@@ -126,10 +127,10 @@ class Worker:
                 read_backoff = min(read_backoff * 2, 60)
                 continue
             read_backoff = 2
-            elapsed = time.monotonic() - t0
-            self.state["read_ms"] = round(elapsed * 1000, 1)
-            self.hist["read_ms"].append(self.state["read_ms"])
-            self._stop.wait(max(0.0, interval - elapsed))
+            if did_read is not False:
+                self.state["read_ms"] = round((time.monotonic() - t0) * 1000, 1)
+                self.hist["read_ms"].append(self.state["read_ms"])
+            self._stop.wait(next_wait(self.due, interval))
         self._disconnect()
         self.hist["connected_since"] = None
         self.state["state"] = "gestoppt"
@@ -144,12 +145,19 @@ class Worker:
         return True
 
     def _cycle(self):
-        variables = store.list_variables(self.cid, only_enabled=True)
-        if not variables:
+        """Fällige Variablen lesen und schreiben. False = in diesem Durchlauf war nichts fällig."""
+        all_vars = store.list_variables(self.cid, only_enabled=True)
+        if not all_vars:
+            self.due.clear()
             self.state.update(state="verbunden", error="Keine aktiven Variablen")
             return
+        mono = time.monotonic()
+        variables = due_variables(self.due, all_vars, mono)
+        if not variables:
+            return False
         flat_vars = [{**v["params"], "id": v["id"], "name": v["name"]} for v in variables]
         results = self.plugin.read(flat_vars)
+        schedule(self.due, variables, self.conn, mono)   # erst nach erfolgreichem Lesen, sonst nach Neuverbindung sofort wieder
         ts = time.time_ns() // 1_000_000
         now = time.time()
         records = []
@@ -214,12 +222,50 @@ class Worker:
         if conn_errs and len(conn_errs) == len(variables):
             # alle Variablen mit Verbindungsfehler -> Verbindung neu aufbauen. Falsche Adressen einzelner
             # Variablen (OID/Register/Topic) sind dagegen nur eine Warnung, die Verbindung läuft weiter.
+            for v in variables:
+                self.due.pop(v["id"], None)   # nach dem Neuverbinden gleich wieder lesen, nicht erst nach ihrem Intervall
             raise RuntimeError(f"Alle {len(conn_errs)} Variablen fehlerhaft: {conn_errs[0]}")
-        bad = sum(1 for v in variables if (self.values.get(v["id"]) or {}).get("error"))
-        self.state.update(state="verbunden", error=f"{bad} von {len(variables)} Variable(n) mit Fehler" if bad else None)
+        bad = sum(1 for v in all_vars if (self.values.get(v["id"]) or {}).get("error"))
+        self.state.update(state="verbunden", error=f"{bad} von {len(all_vars)} Variable(n) mit Fehler" if bad else None)
         if bad:
-            first = next(x["error"] for x in (self.values.get(v["id"]) or {} for v in variables) if x.get("error"))
+            first = next(x["error"] for x in (self.values.get(v["id"]) or {} for v in all_vars) if x.get("error"))
             note_error(self.hist, diag.redact(f"{self.state['error']}, z. B.: {first}"), level="warn")
+
+
+# Variablen, die bis zu so viel später fällig wären, werden gleich mitgelesen (eine Abfrage statt zwei knapp hintereinander)
+DUE_TOLERANCE_S = 0.05
+
+
+def var_interval(conn: dict, var: dict) -> float:
+    """Abfrageintervall einer Variable in s: eigenes (> 0) oder das der Verbindung."""
+    own = store.var_interval(var.get("interval_s"))
+    return own if own > 0 else max(0.1, float(conn.get("interval_s") or 5))
+
+
+def due_variables(due: dict, variables: list[dict], mono: float) -> list[dict]:
+    """Fällige Variablen. Neue (noch nicht geplante) sind sofort fällig; gelöschte fliegen aus dem Plan."""
+    ids = {v["id"] for v in variables}
+    for vid in [k for k in due if k not in ids]:
+        del due[vid]
+    return [v for v in variables if due.get(v["id"], 0.0) <= mono + DUE_TOLERANCE_S]
+
+
+def schedule(due: dict, variables: list[dict], conn: dict, mono: float):
+    """Nächste Abfrage im festen Raster planen; nach einer Verzögerung (langsames Gerät, Neuverbindung)
+    nicht nachholen, sondern ab jetzt weiterzählen."""
+    for v in variables:
+        iv = var_interval(conn, v)
+        prev = due.get(v["id"])
+        nxt = prev + iv if prev else mono + iv
+        due[v["id"]] = nxt if nxt > mono else mono + iv
+
+
+def next_wait(due: dict, interval: float) -> float:
+    """Wartezeit bis zur nächsten fälligen Variable, höchstens ein Verbindungsintervall
+    (dann wird die Variablenliste neu gelesen)."""
+    if not due:
+        return interval
+    return max(0.0, min(interval, min(due.values()) - time.monotonic()))
 
 
 def new_hist() -> dict:

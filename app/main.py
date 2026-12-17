@@ -151,6 +151,7 @@ ADMIN_ONLY = [("*", r"/api/users.*"), ("*", r"/api/auth/.*"), ("GET", r"/api/aud
               ("POST", r"/api/reports"), ("DELETE", r"/api/reports/[^/]+"), ("POST", r"/api/reports/[^/]+/send")]
 # Aufrufe, die nur lesen, obwohl sie POST sind (nicht ins Änderungsprotokoll)
 READ_POSTS = [r"/api/history", r"/api/history/consumption", r"/api/views/\d+/history", r"/api/connections/\d+/test", r"/api/connections/\d+/browse",
+              r"/api/connections/\d+/check-addresses",
               r"/api/targets/test", r"/api/notify/test", r"/api/auth/ldap/test", r"/api/login", r"/api/logout",
               r"/api/connections/\d+/ets-import", r"/api/connections/\d+/diagnose", r"/api/connections/diagnose",
               r"/api/backups/remote/test", r"/api/targets/\d+/retention/preview", r"/api/reports/render",
@@ -1290,6 +1291,25 @@ def device_template_items(cid: int, tid: str):
         return {"ok": True, "items": devtemplates.items_for(_tpl_or_404(tid), c)}
     except devtemplates.TemplateError as e:
         raise HTTPException(400, str(e))
+
+
+class AddrCheck(BaseModel):
+    params: list[dict[str, Any]] = PField([], max_length=200)
+
+
+@app.post("/api/connections/{cid}/check-addresses")
+async def check_addresses(cid: int, b: AddrCheck, request: Request):
+    """Adressen vor dem Speichern gegen das Gerät prüfen (bisher S7CommPlus). checked=false: Typ kann nicht prüfen
+    oder Gerät nicht erreichbar – die Oberfläche speichert dann ohne Rückfrage."""
+    c = _conn_or_404(cid)
+    _sql_guard(request, c["type"])
+    if not b.params:
+        return {"checked": False, "errors": {}}
+    try:
+        r = await run_in_threadpool(check_variables, c, b.params)
+    except Exception as e:  # noqa: BLE001
+        return {"checked": False, "errors": {}, "error": diag.redact(f"{type(e).__name__}: {e}")[:300]}
+    return {"checked": r is not None, "errors": {str(i): m for i, m in (r or {}).items()}}
 
 
 @app.post("/api/connections/{cid}/variables")

@@ -15,6 +15,8 @@ def test_fix_mojibake():
     assert s7c.fix_mojibake(GOOD) == GOOD                   # schon richtig: unverändert
     assert s7c.fix_mojibake("PV_Daten") == "PV_Daten"
     assert s7c.fix_mojibake("Kühler\u00e4") == "Kühler\u00e4"  # echtes Latin-1, kein gültiges UTF-8
+    for name in ("Zähler_Öl_Größe_€", "äöüß€ÄÖÜ"):
+        assert s7c.fix_mojibake(name.encode("utf-8").decode("latin-1")) == name
 
 
 def test_fix_symbolic_only_block_name():

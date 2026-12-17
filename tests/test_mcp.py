@@ -287,3 +287,23 @@ def test_dashboards(env):
     assert err is None and d["id"] == did and d["tiles"] == 2
     d, _ = call(c, tok["er"], "list_dashboards")
     assert [x["name"] for x in d["items"]] == ["Heizung neu"] and len(d["items"][0]["tiles"]) == 2
+
+
+def test_ui_check_addresses_endpoint(env, monkeypatch):
+    c, main, tok, cid = env
+    monkeypatch.setattr(main, "check_variables", lambda conn, pl: {1: "Unbekannte Adresse 'x'"})
+    h = {"Authorization": f"Bearer {tok['ew']}"}
+    r = c.post(f"/api/connections/{cid}/check-addresses", headers=h, json={"params": [{"a": 1}, {"a": 2}]})
+    assert r.status_code == 200 and r.json() == {"checked": True, "errors": {"1": "Unbekannte Adresse 'x'"}}
+
+    def offline(conn, pl):
+        raise ConnectionError("Timeout zu 10.0.0.5, password=streng-geheim")
+    monkeypatch.setattr(main, "check_variables", offline)
+    r = c.post(f"/api/connections/{cid}/check-addresses", headers=h, json={"params": [{"a": 1}]})
+    assert r.json()["checked"] is False and "streng-geheim" not in r.text
+    # Lese-Token darf das nicht (baut eine Verbindung zum Gerät auf)
+    r = c.post(f"/api/connections/{cid}/check-addresses", headers={"Authorization": f"Bearer {tok['er']}"},
+               json={"params": [{"a": 1}]})
+    assert r.status_code == 403
+    rows = store.db().execute("SELECT action FROM audit").fetchall()
+    assert not any("check-addresses" in r[0] for r in rows)

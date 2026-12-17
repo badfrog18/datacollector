@@ -443,6 +443,12 @@ function editVar(c, v) {
         tags: strToTags(form.elements._tags.value), scale: Number(form.elements._scale.value || 1),
         offset: Number(form.elements._offset.value || 0), params: readFields(form, p.variable_fields), write: readWrite(form),
         meter: readMeter(form), unit: form.elements._unit.value.trim(), interval_s: Number(form.elements._interval.value || 0)};
+      const addr = body.params.address;
+      if (p.supports_browse && addr && (!v.id || addr !== v.params.address)) {   // z. B. S7: Adresse in der SPS bekannt?
+        const chk = await api(`/api/connections/${c.id}/check-addresses`, {method: "POST", body: {params: [body.params]}}).catch(() => null);
+        const msg = chk && chk.errors && chk.errors["0"];
+        if (msg && !confirm(`${msg}\n\n${DCI18N.t("Trotzdem speichern?")}`)) throw new Error(DCI18N.t("Nicht gespeichert."));
+      }
       if (v.id) await api(`/api/variables/${v.id}`, {method: "PUT", body});
       else await api(`/api/connections/${c.id}/variables`, {method: "POST", body});
       await loadAll();

@@ -89,6 +89,11 @@ def test_evaluator_eigene_und_fremde_werte(monkeypatch):
     assert not ok and "Kein Wert" in why
     ok, why = chk("PAC > 1000", t=now + 100)                     # 3 × 10 s + 30 s überschritten
     assert not ok and "veraltet" in why
+    # eigenes Abfrageintervall der Quelle (300 s) zählt: 3 × 300 s + 30 s
+    store.update_variable(vp, {"interval_s": 300})
+    ev2 = condition.Evaluator()
+    assert ev2.check("PAC > 1000", k2, own_vars, own_vals, workers, now + 600)[0]
+    assert not ev2.check("PAC > 1000", k2, own_vars, own_vals, workers, now + 1000)[0]
     ok, why = chk("Gibtsnicht > 0")
     assert not ok and "Unbekannte Variable" in why
     ok, why = chk("status ==")

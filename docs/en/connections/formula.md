@@ -17,8 +17,13 @@ Create a connection of type **Calculated (formula)**, then enter a formula per v
 ## Syntax
 
 * Numbers `12`, `3.5`, `1e3`; operators `+ - * / % ^` (power), parentheses.
-* Comparisons `< <= > >= == !=` return 1 or 0.
+* Comparisons `< <= > >= == !=` return 1 or 0. Text in quotes (`"printing"` or `'printing'`) is only for comparisons (`==`, `!=`, also with text variables), e.g. `if(status == "printing", 1, 0)`.
 * Functions: `min(…)`, `max(…)`, `avg(…)`, `abs(x)`, `round(x[, digits])`, `sqrt(x)`, `floor(x)`, `ceil(x)`, `if(condition, then, else)` (evaluates only the chosen branch), `default(x, fallback)`.
+* Logic: `and(a, b, …)`, `or(a, b, …)`, `not(x)` return 1 or 0; `and`/`or` evaluate only as far as needed (like `if`). Example: `and(status == "printing", [Printer/Nozzle] > 200)`.
+* Time-based: `integral(x)` sums x · hours (trapezoid), e.g. `integral([Fronius/PAC]) / 1000` = kWh from power. `delta(x)` is the change since the last cycle, `delta(x, 3600)` over the last 3600 s. `mean(x, 900)` is the time-weighted average of the last 900 s. The window is a fixed number of seconds (1 s to 31 days). At most 8 time functions per formula.
+* The state of `integral`/`delta`/`mean` is saved per variable (every 60 s and on stop) and survives restarts and restore. If you change only the rest of the formula the sum continues; if the argument of `integral()` changes it starts at 0.
+* Pauses longer than **Max. gap for integral/delta/mean (s)** (default 300) are not bridged. If the input is missing the sum stands still, `mean()` uses the values available, `delta()` returns no value.
+* Time functions only collect values when they are evaluated: prefer `integral(if(condition, x, 0))` over `if(condition, integral(x), …)`. For daily/monthly consumption mark the variable as a meter.
 * Variables as a plain name (`PV_Power`) or in square brackets: `[Variable]` or `[Connection/Variable]`. The form with the connection is required when the variable name exists in several connections, and for names with spaces.
 * Input values are the displayed values, i.e. after factor/offset and meter clean-up.
 * Formulas of the same connection may build on each other; order does not matter, circular references are detected.

@@ -264,6 +264,8 @@ def test_update_variables(env, monkeypatch):
     assert reasons[2] == ("Zähler", "nothing to change")
     v = next(x for x in store.list_variables(cid) if x["name"] == "Leistung")
     assert v["enabled"] is False and v["unit"] == "kW" and v["params"] == {"json_path": "p2"}
+    d, err = call(c, tok["ew"], "update_variables", connection="SPS", changes=[{"variable": "Leistung", "scale": "nan"}])
+    assert d is None and err
     d, _ = call(c, tok["ew"], "update_variables", connection="SPS", changes=[{"variable": str(v["id"]), "name": "P"}])
     assert d["changed"][0]["changed"] == ["name"]
     assert {x["name"] for x in store.list_variables(cid)} == {"P", "Zähler"}

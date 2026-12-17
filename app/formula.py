@@ -60,6 +60,7 @@ MAX_STR = 200       # Zeichen je Text in Anführungszeichen
 TIME_FUNCS = ("integral", "delta", "mean")
 MIN_WINDOW_S = 1.0
 MAX_WINDOW_S = 31 * 86400.0
+MAX_TIME_FUNCS = 8  # integral/delta/mean je Formel (Zustand wird gespeichert und gesichert)
 BUCKETS = 240       # Auflösung des Verlaufs je Zeitfenster (begrenzt Speicher und gespeicherten Zustand)
 
 
@@ -215,7 +216,10 @@ def compile_formula(text) -> tuple:
         raise FormulaError("Formel ist leer")
     if len(text) > MAX_LEN:
         raise FormulaError(f"Formel zu lang (max. {MAX_LEN} Zeichen)")
-    return _Parser(text).parse()
+    tree = _Parser(text).parse()
+    if len(time_keys(tree)) > MAX_TIME_FUNCS:
+        raise FormulaError(f"Höchstens {MAX_TIME_FUNCS} Zeitfunktionen (integral/delta/mean) je Formel")
+    return tree
 
 
 def references(tree) -> list[str]:

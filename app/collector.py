@@ -444,18 +444,32 @@ def read_once(plugin, variables: list[dict]) -> dict:
     return {**values, **missing}
 
 
+_check_locks: dict = {}
+_check_locks_guard = threading.Lock()
+
+
 def check_variables(conn: dict, params_list: list[dict]) -> dict[int, str] | None:
-    """Adressen neuer Variablen mit einer eigenen, kurzen Verbindung prüfen (None = Typ kann nicht prüfen)."""
+    """Adressen neuer Variablen mit einer eigenen, kurzen Verbindung prüfen (None = Typ kann nicht prüfen).
+
+    Je Verbindung nur eine Prüfung gleichzeitig (jede öffnet eine eigene Sitzung zum Gerät, z. B. S7 mit
+    begrenzten Verbindungsressourcen); läuft schon eine, kommt ConnectionError."""
     from .plugins.base import ConnectionPlugin
     cls = REGISTRY[conn["type"]]
     if cls.check_variables is ConnectionPlugin.check_variables:
         return None
-    plugin = cls(conn["params"])
-    plugin.connect()
+    with _check_locks_guard:
+        lock = _check_locks.setdefault(conn.get("id"), threading.Lock())
+    if not lock.acquire(blocking=False):
+        raise ConnectionError("Adressprüfung für diese Verbindung läuft bereits")
     try:
-        return plugin.check_variables(params_list)
+        plugin = cls(conn["params"])
+        plugin.connect()
+        try:
+            return plugin.check_variables(params_list)
+        finally:
+            plugin.disconnect()
     finally:
-        plugin.disconnect()
+        lock.release()
 
 
 def browse_connection(conn: dict) -> list[dict]:

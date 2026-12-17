@@ -8,6 +8,24 @@ By default every value read is written. In the connection you can choose **Write
 * **Write at the latest after (s):** forced write even without a change (default 600 s) so charts have no gaps. `0` = never.
 * Each variable can override this (e.g. meter readings always, temperatures only on change). The interface still shows every value read.
 
+## Poll interval per variable
+
+Field **Poll interval (s)** in the variable dialog, empty = same as the connection. This lets one connection read e.g. power every second and meter readings only hourly. Range 0.1 s to 7 days.
+
+* For several variables use **Edit together …** (`0` = back to the connection interval).
+* Plugins only receive the variables that are due in each cycle; variables due at the same time are read in one request.
+* After a delay (slow device, reconnect) nothing is caught up; counting continues on the grid. After a connection failure the variables are read immediately after reconnecting.
+* The variable list shows a custom interval under the name. It is also in the CSV (column `intervall_s`; if the column is missing the value stays unchanged), in the configuration export and in own device templates (`interval_s`). REST: `interval_s` on the variable endpoints; if omitted on update the stored value is kept.
+
+## Record only if
+
+Field **Record only if** on connection and variable (also in *Edit together*). The condition uses the [formula syntax](connections/formula.md), e.g. `status == "printing"` (Creality printer) or `[Fronius/PAC] > 50`.
+
+* If it is not met or a value is missing, nothing is written to the database. Live values, alarms, meters and anomaly detection keep running; the variable list shows "not recorded: …".
+* The variable's condition replaces the connection's (`1` = always). Empty = always record.
+* After a pause the first value is written immediately, also with "only on change".
+* CSV column `bedingung` (if the column is missing the value stays unchanged), device templates `write.condition`.
+
 ## Factor and offset
 
 What is stored is `raw value × factor + offset`. Example: meter in Wh, wanted kWh → factor `0.001`. For structs/JSON the factor applies to every numeric field.
@@ -33,8 +51,8 @@ If a database fails, the collector buffers for exactly that database and writes 
 ## Bulk changes and CSV
 
 * **Several connections:** *Select multiple* → tick connections → **Start**, **Stop**, **Delete** or **Edit …** (interval, measurement, tags, write mode, target databases). Only filled-in fields are changed.
-* **Several variables:** tick them on the left → **Enable**, **Disable**, **Delete** or **Edit together …** (factor, offset, measurement, tags, write mode, data type …).
-* **Export / import CSV:** variable list as CSV (`;`, opens in Excel). Existing names are updated, new ones created. Columns: `name`, `enabled`, `scale`, `offset`, `measurement`, `tags`, `schreiben`, `totzone`, `spaetestens_s`, `einheit` and the parameters of the connection type. This also lets you copy variables between connections.
+* **Several variables:** tick them on the left → **Enable**, **Disable**, **Delete** or **Edit together …** (factor, offset, measurement, tags, write mode, poll interval, record condition, data type …).
+* **Export / import CSV:** variable list as CSV (`;`, opens in Excel). Existing names are updated, new ones created. Columns: `name`, `enabled`, `scale`, `offset`, `measurement`, `tags`, `schreiben`, `totzone`, `spaetestens_s`, `einheit`, `intervall_s`, `bedingung` and the parameters of the connection type. This also lets you copy variables between connections.
 
 ## Backup
 

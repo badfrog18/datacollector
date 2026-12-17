@@ -4,7 +4,19 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.28.0] – 2026-12-17
+
+Keine inkompatiblen Änderungen (kein BREAKING). Update wie gewohnt. Gespeicherte S7CommPlus-Adressen mit falsch dekodierten Umlauten werden beim ersten Start automatisch korrigiert.
+
+### Behoben
+- **S7CommPlus: nach einem Download in die SPS wurden still falsche Werte gelesen** (hoch). Der Collector merkt sich die Symboltabelle; nach einer geänderten Bausteinschnittstelle zeigte eine symbolische Adresse auf eine verschobene Variable (z. B. 40,0 statt 28,29), ohne Fehler. Jetzt prüft die Verbindung alle *Programmänderung prüfen alle (s)* (neues Feld, Standard 30, 0 = aus), ob sich die Bausteine geändert haben, lädt die Symboltabelle dann neu und meldet das im Log. Neue Variablen nach einem Download werden ohne Neustart gefunden.
+- **S7CommPlus: Umlaute in Bausteinnamen** (hoch). „Mischer Fußbodenheizung1_DB“ erschien beim Durchsuchen als „Mischer FuÃ\x9fbodenheizung1_DB“ (Fehler in `s7commplus` 0.9.0: UTF-8 als Latin-1 gelesen), Adressen mit echtem „ß“ fanden das Symbol nicht. Die Namen werden jetzt repariert; bereits gespeicherte Adressen in der falschen Schreibweise werden beim Start einmalig korrigiert und beim Lesen weiterhin verstanden. **Hinweis:** Variablen*namen*, die so übernommen wurden (z. B. `Mischer_FuÃ_bodenheizung1_DB.VL_Soll`), bleiben unverändert, weil der Verlauf in der Datenbank unter diesem Feldnamen liegt; bei Bedarf umbenennen (neuer Verlauf unter dem neuen Namen).
+- **S7CommPlus: Rohbytes statt Wert** (mittel). Liefert die Bibliothek für eine Variable nur Rohdaten (Datentyp ohne Umwandlung oder falsche Länge), wird das als Fehler „Datentyp … nicht lesbar“ angezeigt statt als Text `b'\x00…'` in die Datenbank geschrieben. Unbekannte Adressen nennen die passende Groß-/Kleinschreibung („gemeint ist vermutlich …“).
+- **Unbekannte Adressen werden nicht mehr ungeprüft angelegt** (mittel). MCP `add_variables` prüft Adressen vorher am Gerät (bisher S7CommPlus) und überspringt unbekannte mit Grund; ist das Gerät nicht erreichbar, wird angelegt und gewarnt (`check_addresses=false` schaltet ab). In der Oberfläche fragt der Variablen-Dialog bei einer unbekannten Adresse „Trotzdem speichern?“. Neuer Endpunkt `POST /api/connections/{id}/check-addresses`.
+- Bedingungen und Formeln mit Eingängen, die ein eigenes, längeres Abfrageintervall haben, galten fälschlich schnell als „veraltet“; jetzt zählt das Intervall der Variable.
+
 ### Neu
+- **MCP:** `update_variables` (ein-/ausschalten, umbenennen, Einheit, Faktor, Offset, Intervall, Adresse; kein Löschen), `list_dashboards` und `save_dashboard` (gleiche Prüfung wie in der Oberfläche).
 - **Formeln mit Zeitbezug** in berechneten Variablen (`formula`): `integral(x)` summiert x · Stunden (Trapez), z. B. `integral([Fronius/PAC]) / 1000` = kWh aus der Leistung ohne Zählerregister. `delta(x)` liefert die Änderung seit dem letzten Zyklus, `delta(x, 3600)` die Änderung über die letzten 3600 s (z. B. Verbrauch der letzten Stunde aus einem Zählerstand), `mean(x, 900)` den zeitgewichteten Mittelwert der letzten 900 s. Das Zeitfenster ist eine feste Zahl in Sekunden (1 s bis 31 Tage).
 - Der Zustand (Summe, Verlauf) wird je Variable in der Konfigurations-DB gesichert (alle 60 s und beim Stoppen) und überlebt Neustarts und das Wiederherstellen einer Sicherung. Ändert man nur den Rest der Formel, läuft die Summe weiter; ändert sich das Argument von `integral()`, beginnt sie bei 0.
 - Lücken: Neues Feld „Max. Lücke für integral/delta/mean (s)“ (Standard 300) an der Formel-Verbindung. Längere Pausen zwischen zwei Werten (Gerät offline, Wechselrichter nachts aus, Neustart) werden nicht überbrückt. Fehlt der Eingangswert, bleibt die Summe von `integral()` stehen, `mean()` rechnet mit den vorhandenen Werten im Fenster, `delta()` liefert keinen Wert.
@@ -17,6 +29,14 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ### Geändert
 - Neue Spalte `variables.interval_s` (Standard 0 = wie Verbindung), legt der Collector beim Start selbst an. Kein BREAKING: Bestehende Variablen verhalten sich genau wie bisher.
+- Formeln: höchstens 8 Zeitfunktionen (`integral`/`delta`/`mean`) je Formel. Faktor und Offset müssen endliche Zahlen sein (±1e15).
+- Gelöschte Variablen und Verbindungen nehmen ihren gesicherten Zähler- und Formelzustand mit.
+
+### Sicherheit
+- Prüfung zu v0.28.0: kein kritischer oder hoher Befund, `pip-audit` ohne Treffer. Behoben (niedrig): Adressprüfung je Verbindung nur einmal gleichzeitig (schont die Verbindungsressourcen der SPS), Länge der Adressen begrenzt, Fehlermeldungen von „Durchsuchen“ maskieren Zugangsdaten, MCP lehnt `NaN`/`Infinity` bei Faktor/Offset ab und protokolliert auch teilweise ausgeführte Änderungen, Begrenzung der Zeitfunktionen je Formel (Größe des gesicherten Zustands), robuste Migration bei beschädigten Variablen-Parametern.
+
+### Dokumentation
+- Wiki DE/EN: Abfrageintervall je Variable und „Aufzeichnen nur wenn“ (Schreiben und Puffer), Formel-Syntax mit Text, Logik und Zeitfunktionen, S7: Download in die SPS und neue Fehlermeldungen, MCP: neue Werkzeuge. README (EN/DE) ergänzt.
 
 ## [0.27.0] – 2026-12-15
 

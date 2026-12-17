@@ -50,7 +50,7 @@ logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
 log = logging.getLogger("datacollector")
 diag.install_log_handler()
 STATIC = os.path.join(os.path.dirname(__file__), "static")
-VERSION = "0.27.0"
+VERSION = "0.28.0"
 
 
 @asynccontextmanager
@@ -778,8 +778,8 @@ class VariableIn(BaseModel):
     enabled: bool = True
     measurement: str = ""
     tags: dict[str, str] = {}
-    scale: float = 1
-    offset: float = 0
+    scale: float = PField(1, allow_inf_nan=False, ge=-1e15, le=1e15)
+    offset: float = PField(0, allow_inf_nan=False, ge=-1e15, le=1e15)
     params: dict[str, Any] = {}
     write: dict[str, Any] = {}   # leer = wie Verbindung
     meter: MeterIn = MeterIn()
@@ -1196,7 +1196,7 @@ async def browse_conn(cid: int):
     try:
         return {"ok": True, "items": await run_in_threadpool(browse_connection, c)}
     except Exception as e:
-        return {"ok": False, "error": f"{type(e).__name__}: {e}"}
+        return {"ok": False, "error": diag.redact(f"{type(e).__name__}: {e}")[:500]}
 
 
 # ---------- Eigene Gerätevorlagen ----------
@@ -1305,11 +1305,13 @@ async def check_addresses(cid: int, b: AddrCheck, request: Request):
     _sql_guard(request, c["type"])
     if not b.params:
         return {"checked": False, "errors": {}}
+    if any(len(str(p.get("address") or "")) > 500 for p in b.params):
+        raise HTTPException(400, "Adresse zu lang (max. 500 Zeichen)")
     try:
         r = await run_in_threadpool(check_variables, c, b.params)
     except Exception as e:  # noqa: BLE001
         return {"checked": False, "errors": {}, "error": diag.redact(f"{type(e).__name__}: {e}")[:300]}
-    return {"checked": r is not None, "errors": {str(i): m for i, m in (r or {}).items()}}
+    return {"checked": r is not None, "errors": {str(i): diag.redact(str(m))[:300] for i, m in (r or {}).items()}}
 
 
 @app.post("/api/connections/{cid}/variables")

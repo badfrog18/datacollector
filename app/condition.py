@@ -61,6 +61,7 @@ class Evaluator:
         self._trees: dict[str, tuple] = {}
         self._index = None
         self._index_ts = 0.0
+        self._var_iv: dict[int, float] = {}
 
     def _tree(self, text):
         t = self._trees.get(text)
@@ -75,11 +76,17 @@ class Evaluator:
             from . import store
             by_name: dict[str, list[tuple[int, int]]] = {}
             by_full: dict[str, tuple[int, int]] = {}
+            own_iv: dict[int, float] = {}
             for c in store.list_connections():
                 for v in store.list_variables(c["id"]):
                     by_name.setdefault(v["name"], []).append((c["id"], v["id"]))
                     by_full[f"{c['name']}/{v['name']}"] = (c["id"], v["id"])
-            self._index, self._index_ts = (by_name, by_full), now
+                    try:
+                        if float(v.get("interval_s") or 0) > 0:
+                            own_iv[v["id"]] = float(v["interval_s"])
+                    except (TypeError, ValueError):
+                        pass
+            self._index, self._index_ts, self._var_iv = (by_name, by_full), now, own_iv
         return self._index
 
     def check(self, text: str, cid: int, own_vars: list[dict], own_values: dict, workers: dict,
@@ -115,6 +122,7 @@ class Evaluator:
                     iv = float((w.conn.get("interval_s") if w else 0) or 5)
                 except (TypeError, ValueError):
                     iv = 5.0
+                iv = max(iv, self._var_iv.get(vid, 0.0))   # eigenes Abfrageintervall der Variable (seit v0.28)
                 max_age = STALE_FACTOR * iv + 30
             if not e or e.get("value") is None:
                 raise fx.MissingValue(f"Kein Wert für '{name}'")

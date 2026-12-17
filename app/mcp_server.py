@@ -491,8 +491,8 @@ class NewVariable(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     params: dict[str, Any] = Field(default_factory=dict, description="Address parameters (see list_connection_types)")
     unit: str = Field("", max_length=12)
-    scale: float = 1
-    offset: float = 0
+    scale: float = Field(1, allow_inf_nan=False, ge=-1e15, le=1e15)
+    offset: float = Field(0, allow_inf_nan=False, ge=-1e15, le=1e15)
     enabled: bool = True
     meter: str = Field("", pattern=r"^(|strom_bezug|strom_einspeisung|wasser|gas|waerme|sonstige)$",
                        description="Meter kind for meter readings (enables consumption), empty = none")
@@ -559,8 +559,8 @@ class VariableChange(BaseModel):
                                                                                "stays under the old name)")
     enabled: Optional[bool] = Field(None, description="false = stop reading/recording this variable")
     unit: Optional[str] = Field(None, max_length=12)
-    scale: Optional[float] = None
-    offset: Optional[float] = None
+    scale: Optional[float] = Field(None, allow_inf_nan=False, ge=-1e15, le=1e15)
+    offset: Optional[float] = Field(None, allow_inf_nan=False, ge=-1e15, le=1e15)
     interval_s: Optional[float] = Field(None, ge=0, le=604800, description="Own read interval, 0 = like connection")
     params: Optional[dict[str, Any]] = Field(None, description="Address parameters to change (others stay)")
 
@@ -619,16 +619,22 @@ async def update_variables(connection: Annotated[str, Field(description="Connect
         r, warnings = await run_in_threadpool(_check_addresses, c, [p for _, p in addr])
         bad = {addr[j][0]: msg for j, msg in r.items()}
     changed = []
-    for i, (ch, v, data) in enumerate(plan):
-        if i in bad:
-            skipped.append({"variable": ch.variable, "reason": diag.redact(bad[i])[:300]})
-            continue
-        store.update_variable(v["id"], data)
-        changed.append({"variable": v["name"], "changed": sorted(data)})
-    if changed:
-        _ctx["manager"].restart_if_running(c["id"])
-        _audit(u, "Variablen geändert", f"{c['name']}: {len(changed)} "
-                                       f"({', '.join(x['variable'] for x in changed)[:300]})")
+    try:
+        for i, (ch, v, data) in enumerate(plan):
+            if i in bad:
+                skipped.append({"variable": ch.variable, "reason": diag.redact(bad[i])[:300]})
+                continue
+            try:
+                store.update_variable(v["id"], data)
+            except Exception as e:  # noqa: BLE001
+                skipped.append({"variable": ch.variable, "reason": diag.redact(str(e))[:200]})
+                continue
+            changed.append({"variable": v["name"], "changed": sorted(data)})
+    finally:
+        if changed:   # auch wenn mittendrin etwas schiefgeht: Protokoll und Neustart für das Geänderte
+            _ctx["manager"].restart_if_running(c["id"])
+            _audit(u, "Variablen geändert", f"{c['name']}: {len(changed)} "
+                                           f"({', '.join(x['variable'] for x in changed)[:300]})")
     return {"changed": changed, "skipped": skipped, **({"warnings": warnings} if warnings else {})}
 
 

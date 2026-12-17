@@ -300,3 +300,10 @@ def test_plugin_integral_ueberlebt_neustart(env):
     manager.workers[c1].values[pv]["ts"] = time.time() - 500
     assert p2.read([var])[vid] == pytest.approx(r, rel=1e-3)
     p2.disconnect()
+
+
+def test_hoechstens_8_zeitfunktionen():
+    from app import formula as fx
+    fx.compile_formula(" + ".join(f"mean(x, {i + 1})" for i in range(8)))
+    with pytest.raises(fx.FormulaError, match="Zeitfunktionen"):
+        fx.compile_formula(" + ".join(f"mean(x, {i + 1})" for i in range(9)))

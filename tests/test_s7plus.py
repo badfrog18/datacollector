@@ -138,8 +138,23 @@ def test_store_migrates_mojibake_addresses(tmp_path, monkeypatch):
                                      "measurement": "", "tags": {}, "params": {"host": "x"}})
     v1 = store.create_variable(cid, {"name": "a", "params": {"address": MOJI + ".VL_Soll"}})
     v2 = store.create_variable(other, {"name": "b", "params": {"address": MOJI}})
+    v3 = store.create_variable(cid, {"name": "c", "params": {"address": MOJI + ".x"}})
+    store.db().execute("UPDATE variables SET params='[1]' WHERE id=?", (v3,))   # beschädigt: Start darf nicht scheitern
+    store.db().execute("DELETE FROM settings WHERE key='migrated_s7_umlaut'")   # = DB aus v0.27
+    store.db().commit()
     store.reopen()
     assert store.get_variable(v1)["params"]["address"] == GOOD + ".VL_Soll"
     assert store.get_variable(v2)["params"]["address"] == MOJI       # nur S7CommPlus
+    assert store.get_setting("migrated_s7_umlaut") == 1
+    # einmalig: später gespeicherte Altadressen bleiben (das Plugin normalisiert sie beim Lesen)
+    store.update_variable(v1, {"params": {"address": MOJI + ".VL_Soll"}})
+    store.reopen()
+    assert store.get_variable(v1)["params"]["address"] == MOJI + ".VL_Soll"
+    # Löschen nimmt den gesicherten Zustand mit
+    store.set_setting(f"formula_state:{v1}", {"x": 1})
+    store.set_setting(f"meter_state:{v2}", {"x": 1})
+    store.delete_variable(v1)
+    store.delete_connection(other)
+    assert store.get_setting(f"formula_state:{v1}") is None and store.get_setting(f"meter_state:{v2}") is None
     store._db.close()
     store._db = None

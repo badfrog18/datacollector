@@ -23,7 +23,7 @@ from starlette.routing import Route
 from pydantic import BaseModel, Field as PField
 
 from . import adcheck, auth, diag, secretutil, store, updates
-from .collector import browse_connection, manager, test_connection
+from .collector import browse_connection, check_variables, manager, test_connection
 from .plugins import REGISTRY, load_plugins
 from .targets import TARGET_TYPES, targets
 from . import notify
@@ -1948,16 +1948,21 @@ def dashboards_list(request: Request):
     return out
 
 
-@app.post("/api/dashboards")
-def dashboards_save(d: DashboardIn):
+def _dash_save(data: dict) -> dict:
+    """Dashboard prüfen und speichern (Oberfläche und MCP). ValueError bei Fehlern."""
     known = set(dash_mod.var_index())
-    old = {x["id"]: x for x in dash_mod.load()}.get(d.id)
+    old = {x["id"]: x for x in dash_mod.load()}.get(data.get("id"))
     # Kacheln, deren Variable inzwischen gelöscht/umbenannt wurde, dürfen beim Umsortieren bleiben
     keep = {(t["c"], t["f"]) for t in (old or {}).get("tiles", [])}
+    clean = dash_mod.clean(data, _history_target_ids() | ({old["target"]} if old and old.get("target") else set()),
+                           known | keep)
+    return dash_mod.upsert(clean)
+
+
+@app.post("/api/dashboards")
+def dashboards_save(d: DashboardIn):
     try:
-        clean = dash_mod.clean(d.model_dump(), _history_target_ids() | ({old["target"]} if old and old.get("target") else set()),
-                               known | keep)
-        return dash_mod.upsert(clean)
+        return _dash_save(d.model_dump())
     except ValueError as e:
         raise HTTPException(400, str(e))
 
@@ -2571,7 +2576,8 @@ try:   # MCP-Server (/mcp); fehlt das Paket, läuft der Rest trotzdem
     mcp_server.bind(version=VERSION, manager=manager, targets_diag=targets.diagnostics, alarm_snapshot=monitor.alarm_snapshot,
                     registry=REGISTRY, mask=_mask, clean=_clean, ConnectionIn=ConnectionIn, VariableIn=VariableIn,
                     create_conn=create_conn, update_conn=update_conn, sql_guard=_sql_guard, check_var=_check_var,
-                    var_data=_var_data, browse=browse_connection)
+                    var_data=_var_data, browse=browse_connection, check_variables=check_variables,
+                    save_dashboard=_dash_save, history_targets=_history_target_ids)
     _mcp_app = mcp_server.app
 except Exception as _e:  # noqa: BLE001
     log.error("MCP-Server nicht verfügbar: %s", _e)

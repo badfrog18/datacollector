@@ -444,6 +444,20 @@ def read_once(plugin, variables: list[dict]) -> dict:
     return {**values, **missing}
 
 
+def check_variables(conn: dict, params_list: list[dict]) -> dict[int, str] | None:
+    """Adressen neuer Variablen mit einer eigenen, kurzen Verbindung prüfen (None = Typ kann nicht prüfen)."""
+    from .plugins.base import ConnectionPlugin
+    cls = REGISTRY[conn["type"]]
+    if cls.check_variables is ConnectionPlugin.check_variables:
+        return None
+    plugin = cls(conn["params"])
+    plugin.connect()
+    try:
+        return plugin.check_variables(params_list)
+    finally:
+        plugin.disconnect()
+
+
 def browse_connection(conn: dict) -> list[dict]:
     cls = REGISTRY[conn["type"]]
     plugin = cls(conn["params"])

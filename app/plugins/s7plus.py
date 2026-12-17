@@ -6,8 +6,10 @@ PG/HMI-Kommunikation Pflicht, daher steht TLS standardmäßig auf "auto".
 """
 from __future__ import annotations
 
+import dataclasses
 import logging
 import threading
+import time
 
 from .base import ConnectionPlugin, Field, safe_path
 from . import _s7common as s7c
@@ -32,6 +34,9 @@ class S7PlusPlugin(ConnectionPlugin):
               help="Nur wenn in der CPU ein Schutzlevel mit Passwort aktiv ist."),
         Field("username", "Benutzername (Benutzerverwaltung)", help="Nur bei G2 mit lokaler Benutzerverwaltung."),
         Field("timeout", "Timeout (s)", "number", 5),
+        Field("program_check_s", "Programmänderung prüfen alle (s)", "number", 30,
+              help="Erkennt einen Download in die SPS und lädt die Symboltabelle neu, damit symbolische Adressen "
+                   "nicht auf eine verschobene Variable zeigen. 0 = aus (nicht empfohlen)."),
     ]
     variable_fields = [
         Field("address", "Adresse", required=True,
@@ -44,12 +49,15 @@ class S7PlusPlugin(ConnectionPlugin):
     def __init__(self, params):
         super().__init__(params)
         self.client = None
+        self._last_check = 0.0
+        self._raw_warned: set[str] = set()
 
     def connect(self):
-        from s7commplus import Client
         p = self.params
         tls = {"auto": "auto", "an": True, "aus": False}.get(str(p.get("tls", "auto")), "auto")
-        c = Client()
+        c = _client_class()()
+        # Unbekannter Name (z. B. neue Variable nach einem Download): einmal auf Programmänderung prüfen
+        c.auto_refresh_tags = True
         kwargs = dict(port=int(p.get("port") or 102), use_tls=tls,
                       timeout=float(p.get("timeout") or 5))
         if p.get("tls_ca"):
@@ -64,6 +72,7 @@ class S7PlusPlugin(ConnectionPlugin):
         if p.get("password") and p.get("username"):
             c.authenticate(p["password"], username=p["username"])
         self.client = c
+        self._last_check = time.monotonic()
 
     @staticmethod
     def _trust_on_first_use(c, p):
@@ -108,29 +117,94 @@ class S7PlusPlugin(ConnectionPlugin):
                "Q": Ids.NATIVE_THE_Q_AREA_RID}[area]
         return self.client.read_area(rid, start, size)
 
+    def _check_program(self):
+        """Nach einem Download in die SPS die Symboltabelle neu laden (sonst falsche Werte ohne Fehler).
+
+        Gelesen wird mit SymbolCRC 0, die SPS prüft also nicht, ob die gemerkte Adresse noch dieselbe
+        Variable meint. Kostet je Prüfung 1 + Anzahl DBs kleine Anfragen."""
+        try:
+            every = float(self.params.get("program_check_s", 30) or 0)
+        except (TypeError, ValueError):
+            every = 30.0
+        now = time.monotonic()
+        if every <= 0 or now - self._last_check < max(every, 5.0):
+            return
+        self._last_check = now
+        try:
+            if self.client.refresh_caches_if_program_changed():
+                log.warning("S7CommPlus %s: SPS-Programm wurde geändert (Download), Symboltabelle neu geladen",
+                            self.params.get("host"))
+        except Exception as e:
+            if not self.client.connected:
+                raise
+            log.warning("S7CommPlus %s: Prüfung auf Programmänderung fehlgeschlagen: %s", self.params.get("host"), e)
+
+    def _value(self, address, val):
+        """Rohbytes (Datentyp ohne Umwandlung oder falsche Länge) nicht als Text in die DB schreiben."""
+        if not isinstance(val, (bytes, bytearray)):
+            return val
+        try:
+            dtype = self.client.resolve_tag(address).softdatatype
+            dtype = getattr(dtype, "name", dtype)
+        except Exception:
+            dtype = "?"
+        msg = (f"Datentyp {dtype} nicht lesbar ({len(val)} Byte Rohdaten). Andere Variable wählen oder "
+               f"Verbindung neu starten, falls die SPS gerade geladen wurde")
+        if address not in self._raw_warned:
+            self._raw_warned.add(address)
+            log.warning("S7CommPlus %s: %s: %s", self.params.get("host"), address, msg)
+        return ValueError(msg)
+
     def read(self, variables):
         symbolic = [v for v in variables if not s7c.is_absolute(v["address"])]
         absolute = [v for v in variables if s7c.is_absolute(v["address"])]
         results = {}
         if symbolic:
-            names = [v["address"].strip() for v in symbolic]
+            self._check_program()
+            names = [s7c.fix_symbolic(v["address"]) for v in symbolic]
             try:
                 values = self.client.read_values(names)
-                for v, val in zip(symbolic, values):
-                    results[v["id"]] = val
+                for v, name, val in zip(symbolic, names, values):
+                    results[v["id"]] = self._value(name, val)
             except Exception as batch_err:
                 # Fallback: einzeln lesen, damit ein Tippfehler nicht alles blockiert
                 if not self.client.connected:
                     raise
-                for v in symbolic:
+                for v, name in zip(symbolic, names):
                     try:
-                        results[v["id"]] = self.client.read_value(v["address"].strip())
+                        results[v["id"]] = self._value(name, self.client.read_value(name))
+                    except KeyError:
+                        results[v["id"]] = KeyError(_unknown(name, self._catalog_names()))
                     except Exception as e:
                         results[v["id"]] = e
                 log.debug("Batch-Lesen fehlgeschlagen: %s", batch_err)
         if absolute:
             results.update(s7c.read_grouped(absolute, self._read_abs))
         return results
+
+    def _catalog_names(self) -> list[str]:
+        try:
+            return [t.name for t in (self.client._symbol_catalog or [])]
+        except Exception:
+            return []
+
+    def check_variables(self, params_list):
+        """Symbolische Adressen gegen die Symboltabelle der SPS prüfen (beim Anlegen, z. B. über MCP)."""
+        names = set()
+        try:
+            names = {t.name for t in self.client.refresh_tag_catalog()}
+        except Exception as e:
+            raise ConnectionError(f"Symboltabelle nicht lesbar: {e}") from e
+        out = {}
+        for i, p in enumerate(params_list):
+            addr = str((p or {}).get("address") or "").strip()
+            if not addr or s7c.is_absolute(addr):
+                continue
+            a = s7c.fix_symbolic(addr)
+            if a in names or any(n.startswith(a + ".") or n.startswith(a + "[") for n in names):
+                continue
+            out[i] = _unknown(a, names)
+        return out
 
     def browse(self):
         out = []
@@ -153,3 +227,40 @@ class S7PlusPlugin(ConnectionPlugin):
         except Exception:
             pass
         return d
+
+
+def _unknown(name: str, names) -> str:
+    """Meldung für eine unbekannte Adresse, mit Hinweis auf Groß-/Kleinschreibung."""
+    low = name.casefold()
+    near = next((n for n in names if n.casefold() == low), None)
+    msg = f"Unbekannte Adresse '{name}' (nicht in der Symboltabelle der SPS)"
+    if near:
+        msg += f" – gemeint ist vermutlich '{near}' (Groß-/Kleinschreibung beachten)"
+    elif any(0x80 <= ord(ch) <= 0x9F for ch in name) or "Ã" in name:
+        msg += " – Adresse enthält falsch dekodierte Umlaute, bitte neu über „Durchsuchen“ übernehmen"
+    return msg
+
+
+_CLIENT_CLS = None
+
+
+def _client_class():
+    """s7commplus-Client mit reparierten Bausteinnamen (Umlaute, siehe _s7common.fix_mojibake).
+
+    Die Bibliothek dekodiert Bausteinnamen ohne Null-Byte als Latin-1, die S7-1200 schickt UTF-8. Der Fix sitzt
+    an list_datablocks(), damit Durchsuchen, Symboltabelle und Erkennung der Programmänderung dieselben (richtigen)
+    Namen sehen."""
+    global _CLIENT_CLS
+    if _CLIENT_CLS is None:
+        from s7commplus import Client
+
+        class _Client(Client):
+            def list_datablocks(self):
+                out = []
+                for b in super().list_datablocks():
+                    fixed = s7c.fix_mojibake(b.name)
+                    out.append(dataclasses.replace(b, name=fixed) if fixed != b.name else b)
+                return out
+
+        _CLIENT_CLS = _Client
+    return _CLIENT_CLS

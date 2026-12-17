@@ -17,8 +17,13 @@ Verbindung vom Typ **Berechnet (Formel)** anlegen, dann je Variable eine Formel 
 ## Syntax
 
 * Zahlen `12`, `3.5`, `1e3`; Operatoren `+ - * / % ^` (Potenz), Klammern.
-* Vergleiche `< <= > >= == !=` ergeben 1 oder 0.
+* Vergleiche `< <= > >= == !=` ergeben 1 oder 0. Texte in Anführungszeichen (`"printing"` oder `'printing'`) gibt es nur für Vergleiche (`==`, `!=`, auch mit Text-Variablen), z. B. `if(status == "printing", 1, 0)`.
 * Funktionen: `min(…)`, `max(…)`, `avg(…)`, `abs(x)`, `round(x[, stellen])`, `sqrt(x)`, `floor(x)`, `ceil(x)`, `if(bedingung, dann, sonst)` (wertet nur den gewählten Zweig aus), `default(x, ersatz)`.
+* Logik: `and(a, b, …)`, `or(a, b, …)`, `not(x)` ergeben 1 oder 0; `and`/`or` werten nur so weit aus, wie nötig (wie `if`). Beispiel: `and(status == "printing", [Drucker/Düse] > 200)`.
+* Zeitbezug: `integral(x)` summiert x · Stunden (Trapez), z. B. `integral([Fronius/PAC]) / 1000` = kWh aus der Leistung. `delta(x)` ist die Änderung seit dem letzten Zyklus, `delta(x, 3600)` über die letzten 3600 s. `mean(x, 900)` ist der zeitgewichtete Mittelwert der letzten 900 s. Das Zeitfenster ist eine feste Zahl in Sekunden (1 s bis 31 Tage). Höchstens 8 Zeitfunktionen je Formel.
+* Der Zustand von `integral`/`delta`/`mean` wird je Variable gesichert (alle 60 s und beim Stoppen) und übersteht Neustarts und Wiederherstellen. Ändert man nur den Rest der Formel, läuft die Summe weiter; ändert sich das Argument von `integral()`, beginnt sie bei 0.
+* Pausen länger als **Max. Lücke für integral/delta/mean (s)** (Standard 300) werden nicht überbrückt. Fehlt der Eingangswert, bleibt die Summe stehen, `mean()` rechnet mit den vorhandenen Werten, `delta()` liefert keinen Wert.
+* Zeitfunktionen sammeln nur Werte, wenn sie ausgewertet werden: besser `integral(if(bedingung, x, 0))` als `if(bedingung, integral(x), …)`. Für Tages-/Monatsverbrauch die Variable als Zähler markieren.
 * Variablen als bloßer Name (`PV_Leistung`) oder in eckigen Klammern: `[Variable]` bzw. `[Verbindung/Variable]`. Die Form mit Verbindung ist nötig, wenn der Variablenname in mehreren Verbindungen vorkommt, und bei Namen mit Leerzeichen.
 * Eingangswerte sind die angezeigten Werte, also nach Faktor/Offset und Zähler-Bereinigung.
 * Formeln derselben Verbindung dürfen aufeinander aufbauen; die Reihenfolge ist egal, Zirkelbezüge werden erkannt.

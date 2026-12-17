@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sqlite3
 import threading
@@ -11,6 +12,7 @@ from . import units
 
 DB_PATH = os.environ.get("COLLECTOR_DB", "/data/collector.db")
 _lock = threading.RLock()
+log = logging.getLogger(__name__)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -152,6 +154,7 @@ def db():
                             (float(os.environ.get("SESSION_HOURS", "12")) * 3600,))
             _db.commit()
             _migrate_influx(_db)
+            _migrate_s7_addresses(_db)
         return _db
 
 
@@ -174,6 +177,35 @@ def _migrate_meter_units(c):
             continue
         if u:
             c.execute("UPDATE variables SET unit=? WHERE id=?", (u, r["id"]))
+
+
+def _migrate_s7_addresses(c):
+    """S7CommPlus bis v0.27: Bausteinnamen mit Umlauten kamen falsch dekodiert aus „Durchsuchen“
+    („FuÃ\x9fboden“). Gespeicherte Adressen auf die richtige Schreibweise bringen (seit v0.28)."""
+    from .plugins._s7common import fix_symbolic
+    if c.execute("SELECT 1 FROM settings WHERE key='migrated_s7_umlaut'").fetchone():
+        return
+    rows = c.execute("SELECT v.id, v.params FROM variables v JOIN connections k ON k.id = v.connection_id "
+                     "WHERE k.type = 's7plus'").fetchall()
+    n = 0
+    for r in rows:
+        try:
+            p = json.loads(r["params"] or "{}")
+        except ValueError:
+            continue
+        if not isinstance(p, dict):
+            continue
+        a = p.get("address")
+        if isinstance(a, str) and not a.isascii():
+            fixed = fix_symbolic(a)
+            if fixed != a.strip():
+                p["address"] = fixed
+                c.execute("UPDATE variables SET params=? WHERE id=?", (json.dumps(p), r["id"]))
+                n += 1
+    c.execute("INSERT OR REPLACE INTO settings(key, value) VALUES('migrated_s7_umlaut', ?)", (json.dumps(n),))
+    c.commit()
+    if n:
+        log.info("S7CommPlus: %d Adressen mit Umlauten korrigiert", n)
 
 
 def _migrate_influx(c):
@@ -280,9 +312,18 @@ def update_connection(cid, data):
         db().commit()
 
 
+def _drop_var_states(vids):
+    """Gesicherten Zustand gelöschter Variablen (Zähler, Formel-Zeitfunktionen) mit entfernen."""
+    keys = [f"{p}:{int(v)}" for v in vids for p in ("meter_state", "formula_state")]
+    if keys:
+        db().execute(f"DELETE FROM settings WHERE key IN ({','.join('?' * len(keys))})", keys)
+
+
 def delete_connection(cid):
     with _lock:
+        vids = [r[0] for r in db().execute("SELECT id FROM variables WHERE connection_id=?", (cid,))]
         db().execute("DELETE FROM connections WHERE id=?", (cid,))
+        _drop_var_states(vids)
         db().commit()
 
 
@@ -355,6 +396,7 @@ def update_variable(vid, data):
 def delete_variable(vid):
     with _lock:
         db().execute("DELETE FROM variables WHERE id=?", (vid,))
+        _drop_var_states([vid])
         db().commit()
 
 

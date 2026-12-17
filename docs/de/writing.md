@@ -8,6 +8,24 @@ Standardmäßig wird jeder gelesene Wert geschrieben. In der Verbindung kann **S
 * **Spätestens schreiben nach (s):** Pflicht-Schreiben, auch ohne Änderung (Standard 600 s), damit Diagramme keine Lücken haben. `0` = nie.
 * Jede Variable kann das überschreiben (z. B. Zählerstände immer, Temperaturen nur bei Änderung). Die Oberfläche zeigt weiterhin jeden gelesenen Wert.
 
+## Abfrageintervall je Variable
+
+Feld **Abfrageintervall (s)** im Variablen-Dialog, leer = wie Verbindung. So wird an einer Verbindung z. B. die Leistung jede Sekunde, der Zählerstand nur stündlich gelesen. Bereich 0,1 s bis 7 Tage.
+
+* Für mehrere Variablen über **Gemeinsam bearbeiten …** (`0` = zurück auf das Verbindungsintervall).
+* Die Plugins bekommen je Zyklus nur die fälligen Variablen; Variablen mit gleicher Fälligkeit werden gemeinsam in einer Abfrage gelesen.
+* Nach einer Verzögerung (langsames Gerät, Neuverbindung) wird nicht nachgeholt, sondern im Raster weitergezählt. Nach einem Verbindungsausfall werden die Variablen nach dem Neuverbinden sofort gelesen.
+* Die Variablenliste zeigt ein eigenes Intervall unter dem Namen. Es steht auch im CSV (Spalte `intervall_s`; fehlt die Spalte, bleibt der Wert unverändert), im Konfigurations-Export und in eigenen Gerätevorlagen (`interval_s`). REST: `interval_s` an den Variablen-Endpunkten; wird es beim Ändern weggelassen, bleibt der gespeicherte Wert.
+
+## Aufzeichnen nur wenn
+
+Feld **Aufzeichnen nur wenn** an Verbindung und Variable (auch in *Gemeinsam bearbeiten*). Die Bedingung nutzt die [Formel-Syntax](connections/formula.md), z. B. `status == "printing"` (Creality-Drucker) oder `[Fronius/PAC] > 50`.
+
+* Ist sie nicht erfüllt oder fehlt ein Wert, wird nicht in die Datenbank geschrieben. Live-Werte, Alarme, Zähler und Anomalie-Erkennung laufen weiter; die Variablenliste zeigt „nicht aufgezeichnet: …“.
+* Die Bedingung der Variable ersetzt die der Verbindung (`1` = immer). Leer = immer aufzeichnen.
+* Nach einer Pause wird der erste Wert sofort geschrieben, auch bei „nur bei Änderung“.
+* CSV-Spalte `bedingung` (fehlt die Spalte, bleibt der Wert unverändert), Gerätevorlagen `write.condition`.
+
 ## Faktor und Offset
 
 Gespeichert wird `Rohwert × Faktor + Offset`. Beispiel: Zähler in Wh, gewünscht kWh → Faktor `0.001`. Bei Structs/JSON gilt der Faktor für jedes Zahlenfeld.
@@ -33,8 +51,8 @@ Fällt eine Datenbank aus, puffert der Collector für genau diese Datenbank und 
 ## Massenänderungen und CSV
 
 * **Mehrere Verbindungen:** *Mehrere auswählen* → Verbindungen anhaken → **Starten**, **Stoppen**, **Löschen** oder **Bearbeiten …** (Intervall, Measurement, Tags, Schreibmodus, Ziel-Datenbanken). Nur ausgefüllte Felder werden geändert.
-* **Mehrere Variablen:** links anhaken → **Aktivieren**, **Deaktivieren**, **Löschen** oder **Gemeinsam bearbeiten …** (Faktor, Offset, Measurement, Tags, Schreibmodus, Datentyp …).
-* **CSV exportieren / importieren:** Variablenliste als CSV (`;`, öffnet in Excel). Vorhandene Namen werden aktualisiert, neue angelegt. Spalten: `name`, `enabled`, `scale`, `offset`, `measurement`, `tags`, `schreiben`, `totzone`, `spaetestens_s`, `einheit` und die Parameter des Verbindungstyps. So lassen sich Variablen auch zwischen Verbindungen kopieren.
+* **Mehrere Variablen:** links anhaken → **Aktivieren**, **Deaktivieren**, **Löschen** oder **Gemeinsam bearbeiten …** (Faktor, Offset, Measurement, Tags, Schreibmodus, Abfrageintervall, Aufzeichnen-Bedingung, Datentyp …).
+* **CSV exportieren / importieren:** Variablenliste als CSV (`;`, öffnet in Excel). Vorhandene Namen werden aktualisiert, neue angelegt. Spalten: `name`, `enabled`, `scale`, `offset`, `measurement`, `tags`, `schreiben`, `totzone`, `spaetestens_s`, `einheit`, `intervall_s`, `bedingung` und die Parameter des Verbindungstyps. So lassen sich Variablen auch zwischen Verbindungen kopieren.
 
 ## Sicherung
 

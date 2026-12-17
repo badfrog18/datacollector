@@ -219,3 +219,93 @@ def test_get_connection_masks_header_values(tmp_path, monkeypatch):
     finally:
         store._db.close()
         store._db = None
+
+
+def test_add_variables_checks_addresses(env, monkeypatch):
+    from app import mcp_server
+    c, main, tok, cid = env
+    seen = []
+
+    def fake_check(conn, params_list):
+        seen.append(conn["name"])
+        return {i: "Unbekannte Adresse" for i, p in enumerate(params_list) if p.get("json_path") == "falsch"}
+    monkeypatch.setitem(mcp_server._ctx, "check_variables", fake_check)
+    d, err = call(c, tok["ew"], "add_variables", connection="SPS", variables=[
+        {"name": "Gut", "params": {"json_path": "g"}}, {"name": "Schlecht", "params": {"json_path": "falsch"}}])
+    assert err is None and d["created"] == ["Gut"]
+    assert d["skipped"] == [{"name": "Schlecht", "reason": "Unbekannte Adresse"}] and seen == ["SPS"]
+    # Ohne Prüfung wird angelegt
+    d, _ = call(c, tok["ew"], "add_variables", connection="SPS", check_addresses=False,
+                variables=[{"name": "Schlecht", "params": {"json_path": "falsch"}}])
+    assert d["created"] == ["Schlecht"]
+
+    # Gerät nicht erreichbar: anlegen, aber warnen
+    def offline(conn, params_list):
+        raise ConnectionError("timeout")
+    monkeypatch.setitem(mcp_server._ctx, "check_variables", offline)
+    d, _ = call(c, tok["ew"], "add_variables", connection="SPS", variables=[{"name": "Neu", "params": {"json_path": "n"}}])
+    assert d["created"] == ["Neu"] and "not reachable" in d["warnings"][0]
+
+
+def test_update_variables(env, monkeypatch):
+    from app import mcp_server
+    c, main, tok, cid = env
+    monkeypatch.setitem(mcp_server._ctx, "check_variables", lambda conn, pl: {})
+    assert "update_variables" not in tool_names(c, tok["er"])
+    d, err = call(c, tok["ew"], "update_variables", connection="SPS", changes=[
+        {"variable": "Leistung", "enabled": False, "unit": "kW", "params": {"json_path": "p2"}},
+        {"variable": "Zähler", "name": "Leistung"},
+        {"variable": "Gibtsnicht", "enabled": False},
+        {"variable": "Zähler"}])
+    assert err is None
+    assert d["changed"] == [{"variable": "Leistung", "changed": ["enabled", "params", "unit"]}]
+    reasons = [(s["variable"], s["reason"]) for s in d["skipped"]]
+    assert "already exists" in reasons[0][1] and reasons[1] == ("Gibtsnicht", "not found")
+    assert reasons[2] == ("Zähler", "nothing to change")
+    v = next(x for x in store.list_variables(cid) if x["name"] == "Leistung")
+    assert v["enabled"] is False and v["unit"] == "kW" and v["params"] == {"json_path": "p2"}
+    d, err = call(c, tok["ew"], "update_variables", connection="SPS", changes=[{"variable": "Leistung", "scale": "nan"}])
+    assert d is None and err
+    d, _ = call(c, tok["ew"], "update_variables", connection="SPS", changes=[{"variable": str(v["id"]), "name": "P"}])
+    assert d["changed"][0]["changed"] == ["name"]
+    assert {x["name"] for x in store.list_variables(cid)} == {"P", "Zähler"}
+    rows = store.db().execute("SELECT action FROM audit").fetchall()
+    assert any(r[0] == "MCP: Variablen geändert" for r in rows)
+
+
+def test_dashboards(env):
+    c, main, tok, cid = env
+    assert "save_dashboard" not in tool_names(c, tok["er"]) and "list_dashboards" in tool_names(c, tok["er"])
+    d, err = call(c, tok["ew"], "save_dashboard", name="Heizung", tiles=[
+        {"c": "SPS", "f": "Leistung", "kind": "gauge", "min": 0, "max": 10}])
+    assert err is None and d["tiles"] == 1
+    did = d["id"]
+    d, err = call(c, tok["ew"], "save_dashboard", name="X", tiles=[{"c": "SPS", "f": "Gibtsnicht"}])
+    assert d is None and "nicht gefunden" in err
+    d, err = call(c, tok["ew"], "save_dashboard", name="Y", id="deadbeef", tiles=[])
+    assert d is None and "not found" in err
+    d, err = call(c, tok["ew"], "save_dashboard", id=did, name="Heizung neu", shared=False, tiles=[
+        {"c": "SPS", "f": "Leistung"}, {"c": "SPS", "f": "Zähler", "kind": "value", "dec": 1}])
+    assert err is None and d["id"] == did and d["tiles"] == 2
+    d, _ = call(c, tok["er"], "list_dashboards")
+    assert [x["name"] for x in d["items"]] == ["Heizung neu"] and len(d["items"][0]["tiles"]) == 2
+
+
+def test_ui_check_addresses_endpoint(env, monkeypatch):
+    c, main, tok, cid = env
+    monkeypatch.setattr(main, "check_variables", lambda conn, pl: {1: "Unbekannte Adresse 'x'"})
+    h = {"Authorization": f"Bearer {tok['ew']}"}
+    r = c.post(f"/api/connections/{cid}/check-addresses", headers=h, json={"params": [{"a": 1}, {"a": 2}]})
+    assert r.status_code == 200 and r.json() == {"checked": True, "errors": {"1": "Unbekannte Adresse 'x'"}}
+
+    def offline(conn, pl):
+        raise ConnectionError("Timeout zu 10.0.0.5, password=streng-geheim")
+    monkeypatch.setattr(main, "check_variables", offline)
+    r = c.post(f"/api/connections/{cid}/check-addresses", headers=h, json={"params": [{"a": 1}]})
+    assert r.json()["checked"] is False and "streng-geheim" not in r.text
+    # Lese-Token darf das nicht (baut eine Verbindung zum Gerät auf)
+    r = c.post(f"/api/connections/{cid}/check-addresses", headers={"Authorization": f"Bearer {tok['er']}"},
+               json={"params": [{"a": 1}]})
+    assert r.status_code == 403
+    rows = store.db().execute("SELECT action FROM audit").fetchall()
+    assert not any("check-addresses" in r[0] for r in rows)

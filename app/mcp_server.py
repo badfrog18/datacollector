@@ -3,7 +3,7 @@
 Transport: Streamable HTTP, zustandslos mit JSON-Antworten (keine Sitzungen, kein SSE-Strom).
 Anmeldung und Rechte macht die Middleware in main wie bei /api/v1 (API-Token, Basic, Sitzung);
 Betrachter haben keinen Zugriff. Lese-Werkzeuge für Admins und Bearbeiter. Konfig-Werkzeuge
-(Verbindung anlegen/ändern/testen, durchsuchen, Variablen anlegen) nur mit Schreib-Token bzw.
+(Verbindung anlegen/ändern/testen, durchsuchen, Variablen anlegen/ändern, Dashboard speichern) nur mit Schreib-Token bzw.
 ohne Token mit Anmeldung – mit Lese-Token sind sie unsichtbar. Es gibt bewusst kein Löschen und kein
 Schreiben von Werten auf Geräte. Zugangsdaten kommen nie in Antworten (maskiert wie in der Oberfläche).
 
@@ -49,9 +49,10 @@ get_current_values, get_history (time series, with min/max/mean) or get_consumpt
 meter readings). get_alarms and get_diagnostics explain problems. Names are case-sensitive; connection and variable
 names are often German (e.g. Leistung = power, Zähler = meter, Wärmepumpe = heat pump).
 Times: ISO 8601 (without zone = local time of the collector), 'now' or relative like -24h, -7d.
-Configuration tools (create_connection, update_connection, test_connection, browse_connection, add_variables) are only
-available with a write token. Call list_connection_types first to learn the parameters of a connection type.
-There is no tool to delete anything or to write values to devices."""
+Configuration tools (create_connection, update_connection, test_connection, browse_connection, add_variables,
+update_variables, save_dashboard) are only available with a write token. Call list_connection_types first to learn the
+parameters of a connection type. Take addresses from browse_connection instead of typing them.
+There is no tool to delete anything or to write values to devices: disable unwanted variables with update_variables."""
 
 
 class MCP(MCPServer):
@@ -381,6 +382,17 @@ def list_connection_types(type: Annotated[str, Field(description="Type id for fu
             "variable_params": [f.to_dict() for f in cls.variable_fields]}
 
 
+@_tool(title="List dashboards")
+def list_dashboards() -> Any:
+    """Dashboards with their tiles. A tile shows variable f of connection c (names) as kind value | gauge | spark
+    (sparkline over range_s seconds); w/h = width 1-4 / height 1-3, min/max = gauge range, lo/hi = warning limits,
+    dec = decimals (-1 = auto). 'target' is the database id for sparklines."""
+    from . import dashboard as dash_mod
+    u = _user()
+    return {"items": dash_mod.visible(dash_mod.load(), u["role"]), "max_tiles": dash_mod.MAX_TILES,
+            "ranges_s": list(dash_mod.RANGES), "kinds": list(dash_mod.KINDS)}
+
+
 # ---------------------------------------------------------------- Konfig-Werkzeuge (Schreib-Token)
 def _req(u: dict):
     """Minimales Request-Objekt für die Prüfungen in main (z. B. SQL-Quellen nur Admin)."""
@@ -479,23 +491,38 @@ class NewVariable(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     params: dict[str, Any] = Field(default_factory=dict, description="Address parameters (see list_connection_types)")
     unit: str = Field("", max_length=12)
-    scale: float = 1
-    offset: float = 0
+    scale: float = Field(1, allow_inf_nan=False, ge=-1e15, le=1e15)
+    offset: float = Field(0, allow_inf_nan=False, ge=-1e15, le=1e15)
     enabled: bool = True
     meter: str = Field("", pattern=r"^(|strom_bezug|strom_einspeisung|wasser|gas|waerme|sonstige)$",
                        description="Meter kind for meter readings (enables consumption), empty = none")
 
 
+def _check_addresses(c: dict, params_list: list[dict]) -> tuple[dict[int, str], list[str]]:
+    """Adressen gegen das Gerät prüfen. Rückgabe ({Index: Fehler}, Warnungen). Kann der Typ nicht prüfen oder ist
+    das Gerät nicht erreichbar, wird nichts abgelehnt, nur gewarnt."""
+    if not params_list or not _ctx.get("check_variables"):
+        return {}, []
+    try:
+        r = _ctx["check_variables"](c, params_list)
+    except Exception as e:  # noqa: BLE001
+        return {}, [f"Addresses not checked, device not reachable: {diag.redact(str(e))[:200]}"]
+    return r or {}, []   # None: dieser Typ kann nicht prüfen
+
+
 @_tool(write=True, title="Add variables")
-def add_variables(connection: Annotated[str, Field(description="Connection name or id")],
-                  variables: Annotated[list[NewVariable], Field(min_length=1, max_length=200)]) -> Any:
-    """Add variables to a connection (max. 200 per call). Existing names are skipped. A running connection restarts."""
+async def add_variables(connection: Annotated[str, Field(description="Connection name or id")],
+                        variables: Annotated[list[NewVariable], Field(min_length=1, max_length=200)],
+                        check_addresses: Annotated[bool, Field(description="Check addresses against the device first "
+                                                               "and skip unknown ones (default true)")] = True) -> Any:
+    """Add variables to a connection (max. 200 per call). Existing names are skipped. With check_addresses, addresses
+    the device does not know (e.g. symbolic PLC tags) are skipped with the reason. A running connection restarts."""
     u = _user()
     c = api_v1._conn(connection)
     req = _req(u)
     _ctx["sql_guard"](req, c["type"])
     existing = {v["name"] for v in store.list_variables(c["id"])}
-    created, skipped = [], []
+    created, skipped, ok = [], [], []
     for nv in variables:
         if nv.name in existing:
             skipped.append({"name": nv.name, "reason": "exists"})
@@ -504,15 +531,146 @@ def add_variables(connection: Annotated[str, Field(description="Connection name 
             vi = _ctx["VariableIn"](name=nv.name, enabled=nv.enabled, scale=nv.scale, offset=nv.offset,
                                     params=nv.params, unit=nv.unit, meter={"kind": nv.meter, "unit": nv.unit})
             _ctx["check_var"](c["type"], vi.params)
+            ok.append((nv, vi))
+            existing.add(nv.name)
+        except Exception as e:  # noqa: BLE001
+            skipped.append({"name": nv.name, "reason": diag.redact(str(e))[:200]})
+    bad, warnings = ({}, [])
+    if check_addresses and ok:
+        bad, warnings = await run_in_threadpool(_check_addresses, c, [vi.params for _, vi in ok])
+    for i, (nv, vi) in enumerate(ok):
+        if i in bad:
+            skipped.append({"name": nv.name, "reason": diag.redact(bad[i])[:300]})
+            continue
+        try:
             store.create_variable(c["id"], _ctx["var_data"](vi))
             created.append(nv.name)
-            existing.add(nv.name)
         except Exception as e:  # noqa: BLE001
             skipped.append({"name": nv.name, "reason": diag.redact(str(e))[:200]})
     if created:
         _ctx["manager"].restart_if_running(c["id"])
         _audit(u, "Variablen angelegt", f"{c['name']}: {len(created)} ({', '.join(created)[:300]})")
-    return {"created": created, "skipped": skipped}
+    return {"created": created, "skipped": skipped, **({"warnings": warnings} if warnings else {})}
+
+
+class VariableChange(BaseModel):
+    variable: str = Field(min_length=1, max_length=200, description="Current variable name or id")
+    name: Optional[str] = Field(None, min_length=1, max_length=200, description="New name (history in the database "
+                                                                               "stays under the old name)")
+    enabled: Optional[bool] = Field(None, description="false = stop reading/recording this variable")
+    unit: Optional[str] = Field(None, max_length=12)
+    scale: Optional[float] = Field(None, allow_inf_nan=False, ge=-1e15, le=1e15)
+    offset: Optional[float] = Field(None, allow_inf_nan=False, ge=-1e15, le=1e15)
+    interval_s: Optional[float] = Field(None, ge=0, le=604800, description="Own read interval, 0 = like connection")
+    params: Optional[dict[str, Any]] = Field(None, description="Address parameters to change (others stay)")
+
+
+@_tool(write=True, title="Change variables")
+async def update_variables(connection: Annotated[str, Field(description="Connection name or id")],
+                           changes: Annotated[list[VariableChange], Field(min_length=1, max_length=200)],
+                           check_addresses: Annotated[bool, Field(description="Check changed addresses against the "
+                                                                  "device (default true)")] = True) -> Any:
+    """Change variables of a connection: enable/disable, rename, unit, scale, offset, read interval or address
+    parameters. Only given fields change. Nothing is deleted; disable variables that are not wanted. A running
+    connection restarts."""
+    from . import units
+    u = _user()
+    c = api_v1._conn(connection)
+    _ctx["sql_guard"](_req(u), c["type"])
+    own = store.list_variables(c["id"])
+    by_name = {v["name"]: v for v in own}
+    by_id = {str(v["id"]): v for v in own}
+    names = set(by_name)
+    plan, skipped = [], []
+    for ch in changes:
+        v = by_name.get(ch.variable) or by_id.get(ch.variable.strip())
+        if not v:
+            skipped.append({"variable": ch.variable, "reason": "not found"})
+            continue
+        try:
+            data: dict[str, Any] = {}
+            if ch.name is not None and ch.name.strip() != v["name"]:
+                new = ch.name.strip()
+                if new in names:
+                    raise ValueError(f"A variable named '{new}' already exists")
+                names.discard(v["name"])
+                names.add(new)
+                data["name"] = new
+            for k in ("enabled", "scale", "offset", "interval_s"):
+                if getattr(ch, k) is not None:
+                    data[k] = getattr(ch, k)
+            if ch.unit is not None:
+                data["unit"] = units.clean(ch.unit)
+                if (v.get("meter") or {}).get("kind"):
+                    data["meter"] = {**v["meter"], "unit": data["unit"]}
+            if ch.params is not None:
+                p = {**(v.get("params") or {}), **ch.params}
+                _ctx["check_var"](c["type"], p, v.get("write"))
+                data["params"] = p
+            if not data:
+                raise ValueError("nothing to change")
+            plan.append((ch, v, data))
+        except Exception as e:  # noqa: BLE001
+            skipped.append({"variable": ch.variable, "reason": diag.redact(str(e))[:200]})
+    warnings: list[str] = []
+    addr = [(i, d["params"]) for i, (_, _, d) in enumerate(plan) if "params" in d]
+    bad: dict[int, str] = {}
+    if check_addresses and addr:
+        r, warnings = await run_in_threadpool(_check_addresses, c, [p for _, p in addr])
+        bad = {addr[j][0]: msg for j, msg in r.items()}
+    changed = []
+    try:
+        for i, (ch, v, data) in enumerate(plan):
+            if i in bad:
+                skipped.append({"variable": ch.variable, "reason": diag.redact(bad[i])[:300]})
+                continue
+            try:
+                store.update_variable(v["id"], data)
+            except Exception as e:  # noqa: BLE001
+                skipped.append({"variable": ch.variable, "reason": diag.redact(str(e))[:200]})
+                continue
+            changed.append({"variable": v["name"], "changed": sorted(data)})
+    finally:
+        if changed:   # auch wenn mittendrin etwas schiefgeht: Protokoll und Neustart für das Geänderte
+            _ctx["manager"].restart_if_running(c["id"])
+            _audit(u, "Variablen geändert", f"{c['name']}: {len(changed)} "
+                                           f"({', '.join(x['variable'] for x in changed)[:300]})")
+    return {"changed": changed, "skipped": skipped, **({"warnings": warnings} if warnings else {})}
+
+
+class DashTile(BaseModel):
+    c: str = Field(min_length=1, max_length=200, description="Connection name")
+    f: str = Field(min_length=1, max_length=200, description="Variable name")
+    kind: str = Field("value", pattern="^(value|gauge|spark)$")
+    title: str = Field("", max_length=80)
+    w: int = Field(1, ge=1, le=4)
+    h: int = Field(1, ge=1, le=3)
+    min: Optional[float] = None
+    max: Optional[float] = None
+    lo: Optional[float] = Field(None, description="Warning below")
+    hi: Optional[float] = Field(None, description="Warning above")
+    dec: int = Field(-1, ge=-1, le=6, description="Decimals, -1 = auto")
+    range_s: int = Field(3600, description="Sparkline range: 900, 3600, 21600, 86400 or 604800")
+
+
+@_tool(write=True, title="Save dashboard")
+def save_dashboard(name: Annotated[str, Field(min_length=1, max_length=100)],
+                   tiles: Annotated[list[DashTile], Field(max_length=60)],
+                   id: Annotated[str, Field(max_length=20, description="Id of an existing dashboard to replace "
+                                                                       "(empty = new)")] = "",
+                   shared: Annotated[bool, Field(description="Visible for viewers too")] = True,
+                   target: Annotated[Optional[int], Field(description="Database id for sparklines (see "
+                                                                      "list_databases, needs history)")] = None) -> Any:
+    """Create or replace a dashboard (same checks as in the web UI). With id, the whole dashboard is replaced: pass
+    all tiles (get them from list_dashboards). Variables are given by connection and variable name."""
+    from . import dashboard as dash_mod
+    u = _user()
+    if id and not any(d["id"] == id for d in dash_mod.load()):
+        raise ToolError(f"Dashboard '{id[:20]}' not found")
+    d = _ctx["save_dashboard"]({"id": id, "name": name, "shared": shared, "target": target,
+                                "tiles": [t.model_dump() for t in tiles]})
+    _audit(u, "Dashboard gespeichert", f"{d['name']} ({len(d['tiles'])} Kacheln)")
+    return {"id": d["id"], "name": d["name"], "tiles": len(d["tiles"])}
 
 
 # ---------------------------------------------------------------- ASGI-Endpunkt

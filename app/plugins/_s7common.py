@@ -30,6 +30,30 @@ class S7Address:
         return (self.area, self.db)
 
 
+def fix_mojibake(text: str) -> str:
+    """Als Latin-1 gelesenes UTF-8 reparieren („FuÃ\x9fboden“ -> „Fußboden“), sonst unverändert.
+
+    s7commplus ≤ 0.9.0 dekodiert Bausteinnamen ohne Null-Byte als Latin-1, die S7-1200 schickt dort aber
+    UTF-8. Reines ASCII und echte Latin-1-Namen (kein gültiges UTF-8) bleiben, wie sie sind."""
+    if not text or text.isascii():
+        return text
+    try:
+        return text.encode("latin-1").decode("utf-8")
+    except (UnicodeEncodeError, UnicodeDecodeError):
+        return text
+
+
+def fix_symbolic(address: str) -> str:
+    """Symbolische Adresse normalisieren: Bausteinname (vor dem ersten Punkt) von Mojibake befreien.
+
+    Nur der Bausteinname war betroffen; Membernamen kamen schon richtig (UTF-8) aus der Bibliothek."""
+    a = (address or "").strip()
+    if a.isascii() or is_absolute(a):
+        return a
+    head, dot, rest = a.partition(".")
+    return fix_mojibake(head) + dot + rest
+
+
 def is_absolute(address: str) -> bool:
     a = address.strip().replace(" ", "")
     return bool(_DB_RE.match(a) or _AREA_RE.match(a))

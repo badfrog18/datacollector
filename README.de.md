@@ -4,7 +4,7 @@
 
 Liest Werte aus Geräten und schreibt sie in eine oder mehrere Datenbanken. Läuft als Docker-Container (z. B. auf Unraid), als Windows-Programm oder direkt auf einem Raspberry Pi.
 
-* **Quellen (Verbindungen):** Siemens S7 (S7CommPlus), Siemens S7 (PUT/GET), Modbus TCP mit Gerätevorlagen (Wechselrichter SMA, Fronius, SolarEdge/SunSpec, Huawei, Kostal, Victron, Sungrow, SolaX, GoodWe, Growatt; Zähler Eastron; Wallboxen KEBA, Alfen, Phoenix/Wallbe, Webasto, Mennekes; Wärmepumpen Lambda, iDM, Stiebel Eltron, Nibe), Modbus RTU (RS485), MQTT, OPC UA, BACnet/IP, EtherNet/IP (Allen-Bradley, Omron), SNMP, Fronius (Solar API), KEBA-Wallbox (UDP), go-e Charger, evcc, HTTP/REST (JSON), Shelly, Tasmota, Home Assistant, IP-Symcon, Creality-3D-Drucker (K1/K2), KNX (KNXnet/IP), Stromzähler-Lesekopf (SML/D0, USB/TCP/WLAN), Wasserzähler (AI-on-the-Edge), SQL-Abfragen (MSSQL/MariaDB/PostgreSQL), berechnete Variablen (Formeln), Simulator
+* **Quellen (Verbindungen):** Siemens S7 (S7CommPlus), Siemens S7 (PUT/GET), Modbus TCP mit Gerätevorlagen (Wechselrichter SMA, Fronius, SolarEdge/SunSpec, Huawei, Kostal, Victron, Sungrow, SolaX, GoodWe, Growatt; Zähler Eastron; Wallboxen KEBA, Alfen, Phoenix/Wallbe, Webasto, Mennekes; Wärmepumpen Lambda, iDM, Stiebel Eltron, Nibe), Modbus RTU (RS485), MQTT, OPC UA, BACnet/IP, EtherNet/IP (Allen-Bradley, Omron), SNMP, Fronius (Solar API), KEBA-Wallbox (UDP), go-e Charger, evcc, HTTP/REST (JSON), Shelly, Tasmota, Home Assistant, IP-Symcon, Creality-3D-Drucker (K1/K2), KNX (KNXnet/IP), Stromzähler-Lesekopf (SML/D0, USB/TCP/WLAN), Wasserzähler (AI-on-the-Edge), SQL-Abfragen (MSSQL/MariaDB/PostgreSQL), berechnete Variablen (Formeln, auch mit `integral`/`delta`/`mean`), Simulator
 * **Geräteliste:** alle unterstützten Geräte mit Schnittstelle und Teststand stehen in [GERAETE.md](GERAETE.md).
 * **Ziele (Datenbanken):** InfluxDB 2.x, Microsoft SQL Server, MariaDB/MySQL, PostgreSQL – pro Verbindung auswählbar
 * **Verlauf und Benutzer:** Diagramme direkt aus der Datenbank, voreingestellte Ansichten für Betrachter im Browser, Benutzerverwaltung mit Rollen (Admin/Bearbeiter/Betrachter) und Anmeldung mit Active-Directory-Konto
@@ -104,6 +104,7 @@ Weitere Funktionen mit eigener Wiki-Seite: [Verbindungstest und Diagnose](https:
 * Absolut (beide S7-Typen): `DB1.DBD0` (REAL), `DB1.DBW4` (INT), `DB1.DBX6.0` (BOOL), `DB1.DBB7`, `MW10`, `M0.1`, `E0.0`/`I0.0`, `A0.0`/`Q0.0`.
   Datentyp `auto` errät aus der Adresse (DBD → REAL, DBW → INT). Für DINT/DWORD/UINT etc. Typ explizit wählen.
   Absolute Adressen in DBs funktionieren nur bei **nicht optimierten** Bausteinen.
+* S7CommPlus: Mit *Programmänderung prüfen alle (s)* (Standard 30, 0 = aus) erkennt der Collector einen Download in die SPS und lädt die Symboltabelle neu. Umlaute in Bausteinnamen werden richtig angezeigt (alte gespeicherte Adressen korrigiert der Collector beim Start). Rohbytes werden als Fehler gemeldet statt geschrieben, bei unbekannter Adresse nennt die Meldung die passende Groß-/Kleinschreibung. Beim Speichern einer Variable wird die Adresse gegen die SPS geprüft (Rückfrage „Trotzdem speichern?“).
 
 ### So landen die Daten in der Datenbank
 
@@ -160,12 +161,20 @@ Standardmäßig wird jeder gelesene Wert geschrieben (jede Abfrage). In den Verb
 * **Spätestens schreiben nach (s):** Pflicht-Schreiben, auch wenn sich nichts ändert (Standard 600 s), damit Diagramme keine Lücken haben. `0` = nie.
 * Jede Variable kann das überschreiben (z. B. Zählerstände immer schreiben, Temperaturen nur bei Änderung). Die Anzeige in der Oberfläche zeigt weiterhin jeden gelesenen Wert.
 
+### Abfrageintervall je Variable
+
+Feld **Abfrageintervall (s)** im Variablen-Dialog, leer = wie Verbindung (z. B. Leistung jede Sekunde, Zählerstand nur stündlich). Bereich 0,1 s bis 7 Tage; für mehrere Variablen über *Gemeinsam bearbeiten …* (`0` = zurück auf das Verbindungsintervall). Nach Verzögerungen wird nicht nachgeholt; nach einem Verbindungsausfall werden die Variablen sofort neu gelesen. Auch in CSV (`intervall_s`), Konfigurations-Export, Gerätevorlagen (`interval_s`) und REST (`interval_s`).
+
+### Aufzeichnen nur wenn
+
+Feld **Aufzeichnen nur wenn** an Verbindung und Variable, mit der Formel-Syntax, z. B. `status == "printing"` oder `[Fronius/PAC] > 50`. Ist die Bedingung nicht erfüllt oder fehlt ein Wert, wird nicht in die Datenbank geschrieben; Live-Werte, Alarme, Zähler und Anomalie-Erkennung laufen weiter. Die Bedingung der Variable ersetzt die der Verbindung (`1` = immer), leer = immer aufzeichnen. CSV-Spalte `bedingung`, Gerätevorlagen `write.condition`.
+
 ### Massenänderungen und CSV
 
 * **Mehrere Verbindungen:** in der Verbindungsliste *Mehrere auswählen* anklicken, Verbindungen anhaken und dann **Starten**, **Stoppen**, **Löschen** oder **Bearbeiten …**: Abfrageintervall, Measurement, Tags hinzufügen, Schreibmodus/Totzone/Spätestens-schreiben und Ziel-Datenbanken für alle gewählten Verbindungen. Nur ausgefüllte bzw. angehakte Felder werden geändert.
 
-* In der Variablenliste links Variablen anhaken (oben alle auf einmal). Dann **Aktivieren**, **Deaktivieren**, **Löschen** oder **Gemeinsam bearbeiten …**: Faktor, Offset, Measurement, Tags hinzufügen, Schreibmodus/Totzone sowie z. B. Datentyp oder Byte-Reihenfolge für alle gewählten Variablen. Nur ausgefüllte Felder werden geändert.
-* **CSV exportieren** lädt die Variablenliste als CSV (Trennzeichen `;`, öffnet direkt in Excel). Bearbeiten, speichern und mit **CSV importieren** wieder einlesen: Zeilen mit vorhandenem Namen werden aktualisiert, neue Namen angelegt. Spalten: `name`, `enabled` (1/0), `scale`, `offset`, `measurement`, `tags` (`a=b,c=d`), `schreiben` (`immer`/`aenderung`, leer = wie Verbindung), `totzone`, `spaetestens_s` und dahinter die Parameter des Verbindungstyps (z. B. `address`, `datatype`). So lassen sich auch Variablen von einer Verbindung auf eine andere kopieren.
+* In der Variablenliste links Variablen anhaken (oben alle auf einmal). Dann **Aktivieren**, **Deaktivieren**, **Löschen** oder **Gemeinsam bearbeiten …**: Faktor, Offset, Measurement, Tags hinzufügen, Schreibmodus/Totzone, Abfrageintervall, Aufzeichnen-Bedingung sowie z. B. Datentyp oder Byte-Reihenfolge für alle gewählten Variablen. Nur ausgefüllte Felder werden geändert.
+* **CSV exportieren** lädt die Variablenliste als CSV (Trennzeichen `;`, öffnet direkt in Excel). Bearbeiten, speichern und mit **CSV importieren** wieder einlesen: Zeilen mit vorhandenem Namen werden aktualisiert, neue Namen angelegt. Spalten: `name`, `enabled` (1/0), `scale`, `offset`, `measurement`, `tags` (`a=b,c=d`), `schreiben` (`immer`/`aenderung`, leer = wie Verbindung), `totzone`, `spaetestens_s`, `einheit`, `intervall_s`, `bedingung` und dahinter die Parameter des Verbindungstyps (z. B. `address`, `datatype`). So lassen sich auch Variablen von einer Verbindung auf eine andere kopieren.
 
 ## Verlauf (Datenbank-Viewer)
 
@@ -245,7 +254,7 @@ Die Sprache der Meldungen wird im selben Reiter unter *Sprache der Meldungen* ei
 * **Berichte** (Reiter *Berichte*): Verbrauch der Zähler und Ø/Min/Max anderer Variablen als PDF/CSV, herunterladen oder zeitgesteuert an die Benachrichtigungskanäle (mit Anhang bei E-Mail, Telegram, ntfy, Pushover, Discord). [Wiki](https://badfrog18.github.io/datacollector/reports/)
 * **Aufbewahrung und Verdichtung** (je Datenbank, Standard aus): Rohwerte N Tage, danach Mittelwerte (Zähler: Höchstwert), optional Stundenmittel und Löschen; läuft erst nach Vorschau und Bestätigung. [Wiki](https://badfrog18.github.io/datacollector/retention/)
 * **REST-API und API-Tokens:** lesende API `/api/v1` (Werte, Verlauf, Verbrauch …), Tokens je Benutzer mit Umfang *nur lesen* / *lesen und ändern* und Ablauf, Swagger-Doku unter `/api-docs`. [Wiki](https://badfrog18.github.io/datacollector/api/)
-* **MCP-Server** (`/mcp`): Claude Desktop, Claude Code & Co. fragen den Collector direkt („Wie viel hat die PV letzte Woche erzeugt?“); mit Schreib-Token auch Verbindungen anlegen. Kein Löschen, kein Schreiben auf Geräte. Einrichtung mit Beispiel im [Wiki](https://badfrog18.github.io/datacollector/mcp/).
+* **MCP-Server** (`/mcp`): Claude Desktop, Claude Code & Co. fragen den Collector direkt („Wie viel hat die PV letzte Woche erzeugt?“); mit Schreib-Token auch Verbindungen und Variablen anlegen (Adressen werden vorher an der SPS geprüft), Variablen ändern oder deaktivieren sowie Dashboards lesen und speichern. Kein Löschen, kein Schreiben auf Geräte. Einrichtung mit Beispiel im [Wiki](https://badfrog18.github.io/datacollector/mcp/).
 * **Health und Prometheus:** `/health` (ok/degraded/fail, 503 bei fail), `/health?details=1` und `/metrics` mit Token (`MONITORING_TOKEN` oder Reiter *Diagnose*). `HEALTHCHECK_STRICT=1` macht den Docker-HEALTHCHECK streng. [Wiki](https://badfrog18.github.io/datacollector/monitoring/)
 * **Zusätzliches Sicherungsziel:** Sicherungen zusätzlich auf SMB, S3 oder WebDAV, standardmäßig AES-256-verschlüsselt (Passphrase in der Oberfläche oder `BACKUP_PASSPHRASE`). [Wiki](https://badfrog18.github.io/datacollector/backup/)
 * **Eigene Gerätevorlagen:** *Als Vorlage speichern …* bei jeder Verbindung, Export/Import als JSON unter *Gerätevorlagen*. [Wiki](https://badfrog18.github.io/datacollector/connections/#eigene-geratevorlagen)

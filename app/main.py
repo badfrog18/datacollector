@@ -23,7 +23,7 @@ from starlette.routing import Route
 from pydantic import BaseModel, Field as PField
 
 from . import adcheck, auth, diag, secretutil, store, updates
-from .collector import browse_connection, manager, test_connection
+from .collector import browse_connection, check_variables, manager, test_connection
 from .plugins import REGISTRY, load_plugins
 from .targets import TARGET_TYPES, targets
 from . import notify
@@ -50,7 +50,7 @@ logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
 log = logging.getLogger("datacollector")
 diag.install_log_handler()
 STATIC = os.path.join(os.path.dirname(__file__), "static")
-VERSION = "0.27.0"
+VERSION = "0.28.0"
 
 
 @asynccontextmanager
@@ -151,6 +151,7 @@ ADMIN_ONLY = [("*", r"/api/users.*"), ("*", r"/api/auth/.*"), ("GET", r"/api/aud
               ("POST", r"/api/reports"), ("DELETE", r"/api/reports/[^/]+"), ("POST", r"/api/reports/[^/]+/send")]
 # Aufrufe, die nur lesen, obwohl sie POST sind (nicht ins Änderungsprotokoll)
 READ_POSTS = [r"/api/history", r"/api/history/consumption", r"/api/views/\d+/history", r"/api/connections/\d+/test", r"/api/connections/\d+/browse",
+              r"/api/connections/\d+/check-addresses",
               r"/api/targets/test", r"/api/notify/test", r"/api/auth/ldap/test", r"/api/login", r"/api/logout",
               r"/api/connections/\d+/ets-import", r"/api/connections/\d+/diagnose", r"/api/connections/diagnose",
               r"/api/backups/remote/test", r"/api/targets/\d+/retention/preview", r"/api/reports/render",
@@ -777,8 +778,8 @@ class VariableIn(BaseModel):
     enabled: bool = True
     measurement: str = ""
     tags: dict[str, str] = {}
-    scale: float = 1
-    offset: float = 0
+    scale: float = PField(1, allow_inf_nan=False, ge=-1e15, le=1e15)
+    offset: float = PField(0, allow_inf_nan=False, ge=-1e15, le=1e15)
     params: dict[str, Any] = {}
     write: dict[str, Any] = {}   # leer = wie Verbindung
     meter: MeterIn = MeterIn()
@@ -1195,7 +1196,7 @@ async def browse_conn(cid: int):
     try:
         return {"ok": True, "items": await run_in_threadpool(browse_connection, c)}
     except Exception as e:
-        return {"ok": False, "error": f"{type(e).__name__}: {e}"}
+        return {"ok": False, "error": diag.redact(f"{type(e).__name__}: {e}")[:500]}
 
 
 # ---------- Eigene Gerätevorlagen ----------
@@ -1290,6 +1291,27 @@ def device_template_items(cid: int, tid: str):
         return {"ok": True, "items": devtemplates.items_for(_tpl_or_404(tid), c)}
     except devtemplates.TemplateError as e:
         raise HTTPException(400, str(e))
+
+
+class AddrCheck(BaseModel):
+    params: list[dict[str, Any]] = PField([], max_length=200)
+
+
+@app.post("/api/connections/{cid}/check-addresses")
+async def check_addresses(cid: int, b: AddrCheck, request: Request):
+    """Adressen vor dem Speichern gegen das Gerät prüfen (bisher S7CommPlus). checked=false: Typ kann nicht prüfen
+    oder Gerät nicht erreichbar – die Oberfläche speichert dann ohne Rückfrage."""
+    c = _conn_or_404(cid)
+    _sql_guard(request, c["type"])
+    if not b.params:
+        return {"checked": False, "errors": {}}
+    if any(len(str(p.get("address") or "")) > 500 for p in b.params):
+        raise HTTPException(400, "Adresse zu lang (max. 500 Zeichen)")
+    try:
+        r = await run_in_threadpool(check_variables, c, b.params)
+    except Exception as e:  # noqa: BLE001
+        return {"checked": False, "errors": {}, "error": diag.redact(f"{type(e).__name__}: {e}")[:300]}
+    return {"checked": r is not None, "errors": {str(i): diag.redact(str(m))[:300] for i, m in (r or {}).items()}}
 
 
 @app.post("/api/connections/{cid}/variables")
@@ -1948,16 +1970,21 @@ def dashboards_list(request: Request):
     return out
 
 
-@app.post("/api/dashboards")
-def dashboards_save(d: DashboardIn):
+def _dash_save(data: dict) -> dict:
+    """Dashboard prüfen und speichern (Oberfläche und MCP). ValueError bei Fehlern."""
     known = set(dash_mod.var_index())
-    old = {x["id"]: x for x in dash_mod.load()}.get(d.id)
+    old = {x["id"]: x for x in dash_mod.load()}.get(data.get("id"))
     # Kacheln, deren Variable inzwischen gelöscht/umbenannt wurde, dürfen beim Umsortieren bleiben
     keep = {(t["c"], t["f"]) for t in (old or {}).get("tiles", [])}
+    clean = dash_mod.clean(data, _history_target_ids() | ({old["target"]} if old and old.get("target") else set()),
+                           known | keep)
+    return dash_mod.upsert(clean)
+
+
+@app.post("/api/dashboards")
+def dashboards_save(d: DashboardIn):
     try:
-        clean = dash_mod.clean(d.model_dump(), _history_target_ids() | ({old["target"]} if old and old.get("target") else set()),
-                               known | keep)
-        return dash_mod.upsert(clean)
+        return _dash_save(d.model_dump())
     except ValueError as e:
         raise HTTPException(400, str(e))
 
@@ -2571,7 +2598,8 @@ try:   # MCP-Server (/mcp); fehlt das Paket, läuft der Rest trotzdem
     mcp_server.bind(version=VERSION, manager=manager, targets_diag=targets.diagnostics, alarm_snapshot=monitor.alarm_snapshot,
                     registry=REGISTRY, mask=_mask, clean=_clean, ConnectionIn=ConnectionIn, VariableIn=VariableIn,
                     create_conn=create_conn, update_conn=update_conn, sql_guard=_sql_guard, check_var=_check_var,
-                    var_data=_var_data, browse=browse_connection)
+                    var_data=_var_data, browse=browse_connection, check_variables=check_variables,
+                    save_dashboard=_dash_save, history_targets=_history_target_ids)
     _mcp_app = mcp_server.app
 except Exception as _e:  # noqa: BLE001
     log.error("MCP-Server nicht verfügbar: %s", _e)

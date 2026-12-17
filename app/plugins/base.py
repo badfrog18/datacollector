@@ -59,6 +59,11 @@ class ConnectionPlugin(ABC):
     def info(self) -> dict:
         return {}
 
+    def check_variables(self, params_list: list[dict]) -> dict[int, str] | None:
+        """Adressen gegen das Gerät prüfen (verbunden). Rückgabe {Index in params_list: Fehlertext} oder None,
+        wenn das Plugin nicht prüfen kann. Wird beim Anlegen über MCP genutzt."""
+        return None
+
     @classmethod
     def validate_variable(cls, params: dict) -> None:
         """Variablen-Parameter beim Speichern prüfen; ValueError mit verständlicher Meldung bei Fehlern."""

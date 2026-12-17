@@ -26,6 +26,7 @@ HELP = ("z. B. max(0, [Fronius/PAC] - [Zähler/Einspeisung]). Variablen als Name
 class FormulaPlugin(ConnectionPlugin):
     type_id = "formula"
     label = "Berechnet (Formel)"
+    _var_iv: dict = {}   # vid -> eigenes Abfrageintervall der Eingänge (aus _index)
     description = ("Berechnet Variablen aus Werten anderer Verbindungen, z. B. Eigenverbrauch = PV − Einspeisung. "
                    "Fehlt ein Wert, ist er veraltet oder wird durch 0 geteilt, wird nichts geschrieben.")
     connection_fields = [
@@ -109,13 +110,20 @@ class FormulaPlugin(ConnectionPlugin):
         from ..collector import manager
         by_name: dict[str, list[int]] = {}
         by_full: dict[str, int] = {}
+        var_iv: dict[int, float] = {}
         for c in store.list_connections():
             for v in store.list_variables(c["id"]):
                 by_name.setdefault(v["name"], []).append(v["id"])
                 by_full[f"{c['name']}/{v['name']}"] = v["id"]
+                try:
+                    if float(v.get("interval_s") or 0) > 0:
+                        var_iv[v["id"]] = float(v["interval_s"])
+                except (TypeError, ValueError):
+                    pass
         values: dict[int, dict] = {}
         for w in list(manager.workers.values()):
             values.update(w.values)
+        self._var_iv = var_iv
         return by_name, by_full, values
 
     def read(self, variables):
@@ -157,7 +165,9 @@ class FormulaPlugin(ConnectionPlugin):
             e = values.get(vid)
             if not e or e.get("value") is None:
                 raise fx.MissingValue(f"Kein Wert für '{name}'" + (f" ({e['error']})" if e and e.get("error") else ""))
-            if max_age and now - (e.get("ts") or 0) > max_age:
+            # Eingang mit eigenem, längerem Abfrageintervall: erst nach 3 verpassten Abfragen veraltet
+            limit = max(max_age, 3 * self._var_iv[vid] + 30) if max_age and vid in self._var_iv else max_age
+            if limit and now - (e.get("ts") or 0) > limit:
                 raise fx.MissingValue(f"Wert von '{name}' ist veraltet")
             val = e["value"]
             if isinstance(val, bool):

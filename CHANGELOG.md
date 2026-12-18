@@ -4,6 +4,16 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.28.2] – 2026-12-18
+
+Keine inkompatiblen Änderungen (kein BREAKING).
+
+### Behoben
+- **MSSQL-Ziel kam bei vielen Werten nicht hinterher** (hoch, Issue #59). `pymssql` schreibt mit `executemany` Zeile für Zeile, die Schreibrate war also 1 ÷ Netzwerk-Rundlauf (gemessen ~140–300 Zeilen/s); bei 100 Verbindungen à 20 Variablen im Sekundentakt wuchs der Puffer ständig. Das MSSQL-Ziel schreibt jetzt per Bulk Copy (`bulk_copy`, BCP) im Zeilen- und Spaltenformat. Die Spaltenpositionen werden per Name aus `sys.columns` ermittelt (auch für selbst angelegte Tabellen und die nachträglich angehängte Spalte `einheit`), ohne `TABLOCK`, mit `CHECK_CONSTRAINTS`/`FIRE_TRIGGERS` (nur `INSERT`-Recht nötig). Ergebnis in der Tabelle identisch zu vorher. Lehnt der Server BCP ab (kein Verbindungsfehler), wird der Stapel per INSERT geschrieben, einmal geloggt und BCP nach 10 min erneut versucht. Lasttest 100 × 20 @ 1 s mit ~3 ms Rundlauf: vorher 283 Zeilen/s und wachsender Puffer, jetzt 2000/s stabil.
+- **Nachschreiben vom Festplatten-Puffer war unter Last sehr langsam** (mittel, alle Ziele). Sobald etwas auf der Platte lag, schrieb jeder Lesezyklus jeder Verbindung einzeln in den Festplatten-Puffer (SQLite-Commit je Aufruf, aus vielen Threads gleichzeitig). Jetzt sammeln die Verbindungen immer im Speicher, der Schreib-Thread lagert gebündelt aus (Notbremse ab 200 000 Werten im Speicher). Nach 50 s Ausfall mit 100 000 gepufferten Werten war der Puffer in unter 10 s statt ~70 s abgebaut.
+
+Geprüft: MariaDB (PyMySQL fasst `executemany` zu einem mehrzeiligen INSERT zusammen, ~69 000 Zeilen/s) und PostgreSQL (psycopg 3 im Pipeline-Modus, ~87 000 Zeilen/s) sowie InfluxDB (ein HTTP-Request je Stapel) haben das Problem nicht.
+
 ## [0.28.1] – 2026-12-18
 
 Keine inkompatiblen Änderungen (kein BREAKING).

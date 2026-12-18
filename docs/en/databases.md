@@ -82,6 +82,7 @@ SELECT zeit, leistung, energie_heute FROM pv ORDER BY zeit DESC LIMIT 10;
 
 * *Authentication:* SQL Server login, Windows user (`COMPANY\user` + password) or **Windows (account of the program/service)** – then the collector logs in with the account it runs under (service account, gMSA or, with LocalSystem, the computer account `COMPANY\SERVER$`).
 * Named instance via *instance name* (SQL Browser must be running) or directly with a port.
+* Data is written via **bulk copy** (BCP, one batch per round trip instead of one row per round trip, much faster with many values). The `INSERT` permission is enough, the table's triggers and constraints apply as with a normal INSERT, the table is not locked. If the server rejects bulk copy, the collector writes that batch via INSERT, logs it once and tries BCP again after 10 minutes.
 
 <!-- AUTO:target:mssql -->
 **Microsoft SQL Server** – Row format (one row per value) or column format (one column per variable), in one table or one table per measurement. Missing tables/columns are created automatically.

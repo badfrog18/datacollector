@@ -24,7 +24,8 @@ from .diskqueue import DiskQueue
 from .plugins.base import Field, safe_path
 
 log = logging.getLogger(__name__)
-MEM_MAX = 20_000          # so viele Datensätze bleiben höchstens im Speicher
+MEM_MAX = 20_000          # ab so vielen Datensätzen im Speicher lagert der Schreib-Thread auf die Platte aus
+MEM_HARD_MAX = 200_000    # Notbremse, falls der Schreib-Thread hängt: dann lagert der aufrufende Thread aus
 SPILL_AFTER_S = 30        # schlägt das Schreiben so lange fehl, wandert der Speicherpuffer auf die Platte
 BATCH = 5000
 DEFAULT_BUFFER_MB = 3072  # Festplatten-Puffer pro Datenbank
@@ -447,8 +448,12 @@ class SqlTarget(Target):
                 names += ", einheit"
             else:
                 rows = [r[:7] for r in rows]
-            ph = ",".join([self.paramstyle] * len(rows[0]))
-            cur.executemany(f"INSERT INTO {self.q(t)} ({names}) VALUES ({ph})", rows)
+            self._insert(cur, t, names.split(", "), rows)
+
+    def _insert(self, cur, t: str, names: list[str], rows: list[tuple]):
+        """Zeilen in Tabelle t schreiben (names = Spaltennamen in Reihenfolge der Werte)."""
+        ph = ",".join([self.paramstyle] * len(names))
+        cur.executemany(f"INSERT INTO {self.q(t)} ({','.join(self.q(n) for n in names)}) VALUES ({ph})", rows)
 
     def _write_wide(self, cur, records):
         # Werte desselben Zeitpunkts (gleiche Verbindung/Tags) zu einer Zeile zusammenfassen
@@ -498,9 +503,7 @@ class SqlTarget(Target):
                 groups[key].append((self._ts(r["ts_ms"]), verb[:200],
                                     json.dumps(tags, ensure_ascii=False) if tags else None, *[vals[k] for k in key]))
             for key, rows in groups.items():
-                names = ["zeit", "verbindung", "tags", *key]
-                ph = ",".join([self.paramstyle] * len(names))
-                cur.executemany(f"INSERT INTO {self.q(t)} ({','.join(self.q(n) for n in names)}) VALUES ({ph})", rows)
+                self._insert(cur, t, ["zeit", "verbindung", "tags", *key], rows)
 
     def write(self, records):
         if not records:
@@ -588,6 +591,26 @@ class SqlTarget(Target):
         return {"info": f"Verbindung OK, {mode}, Tabelle '{self.table}' vorhanden ({n} Zeilen)"}
 
 
+BCP_RETRY_S = 600   # nach einem BCP-Fehler so lange per INSERT schreiben
+
+
+class _BcpFailed(Exception):
+    """Bulk Copy nicht möglich (kein Verbindungsfehler) -> Stapel per executemany schreiben."""
+
+
+# DB-Lib-Fehlernummern/Texte für Verbindungsabbruch, Zeitüberschreitung, tote Verbindung
+_MSSQL_CONN_ERR = ("20003", "20004", "20006", "20009", "20017", "20047", "DBPROCESS is dead", "Unable to connect",
+                   "connection failed", "timed out", "Read from the server failed", "Write to the server failed",
+                   "Connection is closed", "Not connected")
+
+
+def _mssql_conn_error(e: Exception) -> bool:
+    if type(e).__name__ == "InterfaceError":   # pymssql: Verbindung geschlossen
+        return True
+    text = str(e)
+    return any(k.lower() in text.lower() for k in _MSSQL_CONN_ERR)
+
+
 def mssql_credentials(p: dict) -> dict:
     auth = p.get("auth") or "SQL-Server-Login"
     if auth.startswith("Windows (Konto"):
@@ -618,6 +641,67 @@ class MssqlTarget(SqlTarget):
 
     def q(self, ident):
         return f"[{ident}]"
+
+    # --- Schreiben per Bulk Copy (BCP) ---
+    # pymssql führt executemany Zeile für Zeile aus (ein Rundlauf je Zeile, ~300 Zeilen/s). bulk_copy
+    # überträgt einen ganzen Stapel in einem Rutsch (Issue #59: ~16-mal schneller). Bei einem Fehler,
+    # der kein Verbindungsfehler ist, wird der Stapel per executemany geschrieben und BCP pausiert.
+    def __init__(self, params):
+        super().__init__(params)
+        self._colids: dict[str, dict[str, int]] = {}   # Tabelle -> {spalte_klein: column_id}
+        self._bcp_pause_until = 0.0
+        self._bcp = True                                # gilt für den laufenden write()
+
+    def close(self):
+        super().close()
+        self._colids = {}
+
+    def _column_ids(self, cur, t: str, names: list[str]) -> list[int]:
+        """1-basierte Spaltenpositionen per Name aus sys.columns (je Tabelle gecacht). Nicht fest
+        eintragen: Tabellen können vom Admin angelegt sein, einheit kam später per ALTER dazu."""
+        ids = self._colids.get(t)
+        if ids is None or any(n.lower() not in ids for n in names):
+            cur.execute("SELECT name, column_id FROM sys.columns WHERE object_id = OBJECT_ID(%s)", (t,))
+            ids = {str(n).lower(): int(i) for n, i in cur.fetchall()}
+            self._colids[t] = ids
+        missing = [n for n in names if n.lower() not in ids]
+        if missing:
+            raise _BcpFailed(f"Spalte(n) {', '.join(missing)} in Tabelle {t} nicht gefunden")
+        return [ids[n.lower()] for n in names]
+
+    def _insert(self, cur, t, names, rows):
+        if not self._bcp or not rows:
+            return super()._insert(cur, t, names, rows)
+        bulk = getattr(self._conn(), "bulk_copy", None)
+        if bulk is None:
+            raise _BcpFailed("pymssql ohne bulk_copy")
+        ids = self._column_ids(cur, t, names)
+        try:
+            # ein BCP-Batch je Aufruf (Commit/Rollback wie bisher in write); kein TABLOCK, weil Grafana/Verlauf
+            # parallel lesen. CHECK_CONSTRAINTS/FIRE_TRIGGERS: verhält sich wie INSERT und braucht nur INSERT-Recht
+            # (ohne die Hinweise verlangt SQL Server für Bulk-Inserts ALTER TABLE).
+            bulk(t, rows, column_ids=ids, batch_size=len(rows), tablock=False,
+                 check_constraints=True, fire_triggers=True)
+        except Exception as e:
+            if _mssql_conn_error(e):
+                raise
+            raise _BcpFailed(f"{type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}"[:300]) from e
+
+    def write(self, records):
+        self._bcp = time.time() >= self._bcp_pause_until
+        try:
+            super().write(records)
+        except _BcpFailed as e:
+            # super().write hat die Verbindung geschlossen -> nichts aus diesem Stapel ist committet
+            self._bcp_pause_until = time.time() + BCP_RETRY_S
+            if ("bcp", str(e)) not in self._warned:
+                self._warned.add(("bcp", str(e)))
+                log.warning("MSSQL: Bulk Copy fehlgeschlagen (%s) - schreibe per INSERT, neuer Versuch in %d min",
+                            e, BCP_RETRY_S // 60)
+            self._bcp = False
+            super().write(records)
+        finally:
+            self._bcp = True
 
     def _open(self):
         import pymssql
@@ -793,22 +877,26 @@ class TargetWorker:
             log.error("[%s] Festplatten-Puffer nicht verfügbar: %s", cfg["name"], e)
             self.disk = None
         self._stop = threading.Event()
+        self._wake = threading.Event()
         self.thread = threading.Thread(target=self._run, name=f"target-{self.id}", daemon=True)
         self.thread.start()
 
     def add(self, records):
+        """Wird aus den Verbindungs-Threads aufgerufen: nur in den Speicher, nie auf die Platte (Issue #59:
+        ein put() je SPS-Zyklus aus vielen Threads bremste das Nachschreiben aus). Auf die Platte bündelt
+        der Schreib-Thread (_spill_if_needed)."""
         _rate_add(self._rate_in, len(records))
         with self.lock:
-            if self.disk is not None and len(self.disk):
-                spill = records  # Reihenfolge wahren: solange auf der Platte etwas wartet, dorthin
-            else:
-                self.buffer.extend(records)
-                spill = None
-                if len(self.buffer) > MEM_MAX:
-                    spill = list(self.buffer)
-                    self.buffer.clear()
+            self.buffer.extend(records)
+            n = len(self.buffer)
+            spill = None
+            if n > MEM_HARD_MAX:   # Schreib-Thread hängt (z. B. lange Zeitüberschreitung): Speicher schützen
+                spill = list(self.buffer)
+                self.buffer.clear()
         if spill:
             self._to_disk(spill)
+        elif n > MEM_MAX or (self.disk is not None and len(self.disk)):
+            self._wake.set()
 
     def _to_disk(self, records):
         if self.disk is None:
@@ -830,6 +918,14 @@ class TargetWorker:
             self.status["dropped"] += dropped
             log.warning("[%s] Puffer voll (%s MB): %s älteste Datensätze verworfen", self.cfg["name"], self.max_mb, dropped)
 
+    def _spill_if_needed(self):
+        """Im Schreib-Thread: Speicher gebündelt auf die Platte, wenn dort schon etwas wartet (Reihenfolge
+        wahren: Platte = älter, Speicher = neuer) oder der Speicherpuffer voll ist."""
+        if self.disk is None or not self.buffer:
+            return
+        if len(self.disk) or len(self.buffer) > MEM_MAX:
+            self._spill_memory()
+
     def _spill_memory(self):
         with self.lock:
             recs = list(self.buffer)
@@ -839,9 +935,14 @@ class TargetWorker:
 
     def stop(self):
         self._stop.set()
+        self._wake.set()
 
     def _run(self):
-        while not self._stop.wait(2):
+        while True:
+            self._wake.wait(2)
+            self._wake.clear()
+            if self._stop.is_set():
+                break
             self.flush()
             if self.fail_since and time.time() - self.fail_since > SPILL_AFTER_S and self.buffer:
                 self._spill_memory()
@@ -863,6 +964,7 @@ class TargetWorker:
 
     def flush(self):
         with _FLUSH_LOCKS[self.id]:
+            self._spill_if_needed()
             # erst die ältesten Daten von der Platte, dann den Speicher
             for _ in range(20):  # max. 20 Pakete pro Runde, damit Stop nicht hängt
                 if not self._flush_once():

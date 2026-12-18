@@ -80,6 +80,7 @@ SELECT zeit, leistung, energie_heute FROM pv ORDER BY zeit DESC LIMIT 10;
 
 * *Anmeldung:* SQL-Server-Login, Windows-Benutzer (`FIRMA\benutzer` + Passwort) oder **Windows (Konto des Programms/Dienstes)** – dann meldet sich der Collector mit dem Konto an, unter dem er läuft (Dienstkonto, gMSA oder bei LocalSystem das Computerkonto `FIRMA\SERVER$`).
 * Benannte Instanz über *Instanzname* (SQL Browser muss laufen) oder direkt mit Port.
+* Geschrieben wird per **Bulk Copy** (BCP, ein Stapel pro Rundlauf statt einer Zeile pro Rundlauf, deutlich schneller bei vielen Werten). Es genügt das Recht `INSERT`, Trigger und Constraints der Tabelle greifen wie bei einem normalen INSERT, die Tabelle wird nicht gesperrt. Lehnt der Server Bulk Copy ab, schreibt der Collector diesen Stapel per INSERT, meldet das einmal im Log und versucht BCP nach 10 Minuten erneut.
 
 <!-- AUTO:target:mssql -->
 **Microsoft SQL Server** – Zeilenformat (eine Zeile pro Wert) oder Spaltenformat (eine Spalte pro Variable), in eine Tabelle oder eine Tabelle je Measurement. Fehlende Tabellen/Spalten werden automatisch angelegt.

@@ -363,6 +363,16 @@ class Manager:
         if cid in self.workers:
             self.start(cid)
 
+    def reload_symbols(self, cid) -> bool:
+        """Symboltabelle einer laufenden Verbindung neu laden lassen (beim nächsten Lesezyklus).
+        False: Verbindung läuft nicht oder ist gerade nicht verbunden (beim Verbinden wird ohnehin neu geladen)."""
+        w = self.workers.get(cid)
+        plugin = w.plugin if w else None
+        if plugin is None or not plugin.supports_reload:
+            return False
+        plugin.request_reload()
+        return True
+
     def stop_all(self):
         with self.lock:
             stopped = list(self.workers.values())

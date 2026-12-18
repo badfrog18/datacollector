@@ -28,6 +28,7 @@ Runs in the same process (Docker and Windows EXE), no extra container needed.
 | `test_connection`, `browse_connection` ✎ | connection test, search variables |
 | `add_variables` ✎ | up to 200 variables, existing names are skipped. Addresses are checked against the device first (so far S7CommPlus), unknown ones are skipped with the reason; if the device is unreachable they are created with a warning (`check_addresses=false` turns the check off) |
 | `update_variables` ✎ | enable/disable, rename, unit, scale, offset, interval, change address (no deleting; renaming: history stays under the old name) |
+| `reload_symbols` ✎ | reload the symbol table of a running S7CommPlus connection (e.g. after a download) without stopping it |
 | `list_dashboards`, `save_dashboard` ✎ | read dashboards or create/replace one (same checks as in the web UI) |
 
 ✎ = write token only. SQL queries as a source remain admin-only.

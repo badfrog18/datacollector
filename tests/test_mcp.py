@@ -309,3 +309,27 @@ def test_ui_check_addresses_endpoint(env, monkeypatch):
     assert r.status_code == 403
     rows = store.db().execute("SELECT action FROM audit").fetchall()
     assert not any("check-addresses" in r[0] for r in rows)
+
+
+def test_reload_symbols(env, monkeypatch):
+    c, main, tok, cid = env
+    s7 = store.create_connection({"name": "S7", "type": "s7plus", "enabled": True, "interval_s": 1,
+                                  "measurement": "", "tags": {}, "params": {"host": "10.0.0.9"}})
+    calls = []
+    monkeypatch.setattr(main.manager, "reload_symbols", lambda i: calls.append(i) or i == s7)
+    # MCP
+    d, err = call(c, tok["ew"], "reload_symbols", connection="S7")
+    assert d["ok"] and calls == [s7]
+    d, err = call(c, tok["ew"], "reload_symbols", connection="SPS")      # http_json: keine Symboltabelle
+    assert d is None and "no symbol table" in err
+    assert "reload_symbols" not in tool_names(c, tok["er"])
+    rows = [r[0] for r in store.db().execute("SELECT action FROM audit").fetchall()]
+    assert "MCP: Symboltabelle neu geladen" in rows
+    # Oberfläche/API
+    h = {"Authorization": f"Bearer {tok['ew']}"}
+    assert c.post(f"/api/connections/{s7}/reload-symbols", headers=h).json() == {"ok": True}
+    assert c.post(f"/api/connections/{cid}/reload-symbols", headers=h).status_code == 400
+    monkeypatch.setattr(main.manager, "reload_symbols", lambda i: False)
+    assert c.post(f"/api/connections/{s7}/reload-symbols", headers=h).status_code == 409
+    assert c.post(f"/api/connections/{s7}/reload-symbols",
+                  headers={"Authorization": f"Bearer {tok['er']}"}).status_code == 403

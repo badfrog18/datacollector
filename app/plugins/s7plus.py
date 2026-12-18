@@ -16,6 +16,8 @@ from . import _s7common as s7c
 
 log = logging.getLogger(__name__)
 
+RELOAD_MIN_S = 60       # Neuladen nach Lesefehlern höchstens so oft (eine wirklich kaputte Variable: keine Dauerschleife)
+
 
 class S7PlusPlugin(ConnectionPlugin):
     type_id = "s7plus"
@@ -23,6 +25,7 @@ class S7PlusPlugin(ConnectionPlugin):
     description = ("S7-1200 (auch G2) und S7-1500 über S7CommPlus. Symbolischer Zugriff auch auf "
                    "optimierte Bausteine. PUT/GET muss dafür nicht freigegeben sein.")
     supports_browse = True
+    supports_reload = True
     connection_fields = [
         Field("host", "IP-Adresse der SPS", required=True),
         Field("port", "Port", "number", 102),
@@ -37,6 +40,9 @@ class S7PlusPlugin(ConnectionPlugin):
         Field("program_check_s", "Programmänderung prüfen alle (s)", "number", 30,
               help="Erkennt einen Download in die SPS und lädt die Symboltabelle neu, damit symbolische Adressen "
                    "nicht auf eine verschobene Variable zeigen. 0 = aus (nicht empfohlen)."),
+        Field("catalog_refresh_s", "Symboltabelle zyklisch neu laden (s)", "number", 900,
+              help="Fängt Adressänderungen nach einem Download ab, die die Prüfung auf Programmänderung nicht "
+                   "erkennt (z. B. geänderter FB einer Multiinstanz). Mindestens 60 s, 0 = aus."),
     ]
     variable_fields = [
         Field("address", "Adresse", required=True,
@@ -50,6 +56,9 @@ class S7PlusPlugin(ConnectionPlugin):
         super().__init__(params)
         self.client = None
         self._last_check = 0.0
+        self._last_reload = 0.0          # letztes Neuladen nach Lesefehlern (Mindestabstand)
+        self._last_full = time.monotonic()   # letztes zyklisches Neuladen
+        self._reload_pending = False     # von außen angefordert (Oberfläche/MCP), erledigt der Lese-Thread
         self._raw_warned: set[str] = set()
 
     def connect(self):
@@ -72,7 +81,7 @@ class S7PlusPlugin(ConnectionPlugin):
         if p.get("password") and p.get("username"):
             c.authenticate(p["password"], username=p["username"])
         self.client = c
-        self._last_check = time.monotonic()
+        self._last_check = self._last_full = time.monotonic()
 
     @staticmethod
     def _trust_on_first_use(c, p):
@@ -117,6 +126,32 @@ class S7PlusPlugin(ConnectionPlugin):
                "Q": Ids.NATIVE_THE_Q_AREA_RID}[area]
         return self.client.read_area(rid, start, size)
 
+    def request_reload(self):
+        """Neuladen der Symboltabelle anfordern (aus einem anderen Thread). Erledigt read() im Lese-Thread, damit
+        nicht zwei Threads gleichzeitig über dieselbe Sitzung mit der SPS sprechen."""
+        self._reload_pending = True
+
+    def _reload_symbols(self, reason: str, force: bool = False) -> bool:
+        """Symboltabelle vollständig neu laden. True, wenn neu geladen wurde.
+
+        Ist die Verbindung weg, geht der Fehler weiter (Worker verbindet neu), sonst nur Warnung."""
+        now = time.monotonic()
+        if not force and now - self._last_reload < RELOAD_MIN_S:
+            return False
+        self._last_reload = now
+        try:
+            self.client.refresh_tag_catalog()
+        except Exception as e:
+            if not self.client.connected:
+                raise
+            log.warning("S7CommPlus %s: Symboltabelle konnte nicht neu geladen werden (%s): %s",
+                        self.params.get("host"), reason, e)
+            return False
+        self._raw_warned.clear()
+        log.warning("S7CommPlus %s: Symboltabelle neu geladen (%s, %.1f s)",
+                    self.params.get("host"), reason, time.monotonic() - now)
+        return True
+
     def _check_program(self):
         """Nach einem Download in die SPS die Symboltabelle neu laden (sonst falsche Werte ohne Fehler).
 
@@ -139,6 +174,39 @@ class S7PlusPlugin(ConnectionPlugin):
                 raise
             log.warning("S7CommPlus %s: Prüfung auf Programmänderung fehlgeschlagen: %s", self.params.get("host"), e)
 
+    def _check_reload(self):
+        """Angefordertes und zyklisches Neuladen. Die Programmänderungs-Prüfung sieht nicht jede Änderung (z. B.
+        geänderter FB einer Multiinstanz: der Instanz-DB behält Name, Nummer und Zeitstempel). Liegt an der
+        verschobenen Adresse ein Wert gleicher Größe, gibt es keinen Fehler, nur einen falschen Wert – das fängt
+        nur ein vollständiges Neuladen ab."""
+        now = time.monotonic()
+        if self._reload_pending:
+            self._reload_pending = False
+            self._last_full = now
+            self._reload_symbols("manuell", force=True)
+            return
+        try:
+            full = float(self.params.get("catalog_refresh_s", 900) or 0)
+        except (TypeError, ValueError):
+            full = 900.0
+        if full > 0 and now - self._last_full >= max(full, 60.0):
+            self._last_full = now
+            self._reload_symbols("zyklisch", force=True)
+
+    @staticmethod
+    def _stale_hint(r) -> bool:
+        """Lesefehler, der auf eine veraltete Symboltabelle deutet (Rohdaten falscher Länge, SPS meldet „read
+        failed“). Ein unbekannter Name (KeyError, z. B. Tippfehler) gehört nicht dazu."""
+        return isinstance(r, Exception) and not isinstance(r, KeyError)
+
+    def _read_one(self, name):
+        try:
+            return self._value(name, self.client.read_value(name))
+        except KeyError:
+            return KeyError(_unknown(name, self._catalog_names()))
+        except Exception as e:
+            return e
+
     def _value(self, address, val):
         """Rohbytes (Datentyp ohne Umwandlung oder falsche Länge) nicht als Text in die DB schreiben."""
         if not isinstance(val, (bytes, bytearray)):
@@ -149,7 +217,7 @@ class S7PlusPlugin(ConnectionPlugin):
         except Exception:
             dtype = "?"
         msg = (f"Datentyp {dtype} nicht lesbar ({len(val)} Byte Rohdaten). Andere Variable wählen oder "
-               f"Verbindung neu starten, falls die SPS gerade geladen wurde")
+               f"„Symbole neu laden“, falls die SPS gerade geladen wurde")
         if address not in self._raw_warned:
             self._raw_warned.add(address)
             log.warning("S7CommPlus %s: %s: %s", self.params.get("host"), address, msg)
@@ -161,6 +229,7 @@ class S7PlusPlugin(ConnectionPlugin):
         results = {}
         if symbolic:
             self._check_program()
+            self._check_reload()
             names = [s7c.fix_symbolic(v["address"]) for v in symbolic]
             try:
                 values = self.client.read_values(names)
@@ -171,13 +240,13 @@ class S7PlusPlugin(ConnectionPlugin):
                 if not self.client.connected:
                     raise
                 for v, name in zip(symbolic, names):
-                    try:
-                        results[v["id"]] = self._value(name, self.client.read_value(name))
-                    except KeyError:
-                        results[v["id"]] = KeyError(_unknown(name, self._catalog_names()))
-                    except Exception as e:
-                        results[v["id"]] = e
+                    results[v["id"]] = self._read_one(name)
                 log.debug("Batch-Lesen fehlgeschlagen: %s", batch_err)
+            # Nach einem Download zeigen gemerkte Adressen ins Leere: einmal neu laden, nur die Betroffenen neu lesen
+            suspect = [(v, n) for v, n in zip(symbolic, names) if self._stale_hint(results.get(v["id"]))]
+            if suspect and self._reload_symbols(f"{len(suspect)} Variable(n) mit Lesefehler"):
+                for v, name in suspect:
+                    results[v["id"]] = self._read_one(name)
         if absolute:
             results.update(s7c.read_grouped(absolute, self._read_abs))
         return results

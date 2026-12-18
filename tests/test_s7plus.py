@@ -158,3 +158,139 @@ def test_store_migrates_mojibake_addresses(tmp_path, monkeypatch):
     assert store.get_setting(f"formula_state:{v1}") is None and store.get_setting(f"meter_state:{v2}") is None
     store._db.close()
     store._db = None
+
+
+class StaleClient(FakeClient):
+    """Liefert für 'bad' bis zum Neuladen Rohdaten falscher Länge (veraltete Adresse nach Multiinstanz-Download)."""
+
+    def __init__(self, values, names, stale, fixed=None, fail=None):
+        super().__init__(values, names)
+        self.stale, self.fixed, self.fail, self.reloads = dict(stale), fixed or {}, fail, 0
+
+    def refresh_tag_catalog(self):
+        self.reloads += 1
+        if self.fail:
+            raise self.fail
+        for n in list(self.stale):
+            if n in self.fixed:
+                self.values[n] = self.fixed[n]
+                del self.stale[n]
+        return self._symbol_catalog
+
+    def read_values(self, names):
+        vals = super().read_values(names)
+        return [self.stale.get(n, v) for n, v in zip(names, vals)]
+
+
+def _clock(monkeypatch, start=1000.0):
+    t = [start]
+    monkeypatch.setattr(s7plus.time, "monotonic", lambda: t[0])
+    return t
+
+
+def test_read_error_reloads_symbols_once(monkeypatch):
+    t = _clock(monkeypatch)
+    fc = StaleClient({"D.r": 0.0, "D.ok": 1}, ["D.r", "D.ok"], stale={"D.r": b"\x00\x00"}, fixed={"D.r": 21.5})
+    p = _plugin(fc, program_check_s=0, catalog_refresh_s=0)
+    r = p.read([{"id": 1, "address": "D.r"}, {"id": 2, "address": "D.ok"}])
+    assert r == {1: 21.5, 2: 1} and fc.reloads == 1
+    t[0] += 1
+    assert p.read([{"id": 1, "address": "D.r"}]) == {1: 21.5} and fc.reloads == 1
+
+
+def test_read_error_reload_min_interval(monkeypatch):
+    t = _clock(monkeypatch)
+    fc = StaleClient({"D.r": 0.0}, ["D.r"], stale={"D.r": b"\x00"})    # bleibt kaputt
+    p = _plugin(fc, program_check_s=0, catalog_refresh_s=0)
+    for _ in range(5):
+        r = p.read([{"id": 1, "address": "D.r"}])
+        assert isinstance(r[1], ValueError) and "Symbole neu laden" in str(r[1])
+        t[0] += 10
+    assert fc.reloads == 1
+    t[0] += s7plus.RELOAD_MIN_S
+    p.read([{"id": 1, "address": "D.r"}])
+    assert fc.reloads == 2
+
+
+def test_plc_read_failed_reloads(monkeypatch):
+    _clock(monkeypatch)
+
+    class C(StaleClient):
+        def read_values(self, names):
+            if "D.x" in names and self.reloads == 0:
+                raise RuntimeError("1 of 1 reads failed: 'D.x'")
+            return super().read_values(names)
+
+    fc = C({"D.x": True}, ["D.x"], stale={})
+    p = _plugin(fc, program_check_s=0, catalog_refresh_s=0)
+    assert p.read([{"id": 1, "address": "D.x"}]) == {1: True} and fc.reloads == 1
+
+
+def test_unknown_name_does_not_reload(monkeypatch):
+    _clock(monkeypatch)
+    fc = StaleClient({"D.x": 1}, ["D.x"], stale={})
+    p = _plugin(fc, program_check_s=0, catalog_refresh_s=0)
+    r = p.read([{"id": 1, "address": "D.x"}, {"id": 2, "address": "D.tippfehler"}])
+    assert r[1] == 1 and isinstance(r[2], KeyError) and fc.reloads == 0
+
+
+def test_cyclic_reload(monkeypatch):
+    t = _clock(monkeypatch)
+    fc = StaleClient({"D.x": 1}, ["D.x"], stale={})
+    p = _plugin(fc, program_check_s=0, catalog_refresh_s=900)
+    p._last_full = t[0]
+    p.read([{"id": 1, "address": "D.x"}])
+    assert fc.reloads == 0
+    t[0] += 901
+    p.read([{"id": 1, "address": "D.x"}])
+    p.read([{"id": 1, "address": "D.x"}])
+    assert fc.reloads == 1
+    # Untergrenze 60 s
+    p10 = _plugin(fc, program_check_s=0, catalog_refresh_s=10)
+    p10._last_full = t[0]
+    t[0] += 30
+    p10.read([{"id": 1, "address": "D.x"}])
+    assert fc.reloads == 1
+    # 0 = aus
+    p0 = _plugin(fc, program_check_s=0, catalog_refresh_s=0)
+    t[0] += 100000
+    p0.read([{"id": 1, "address": "D.x"}])
+    assert fc.reloads == 1
+
+
+def test_manual_reload_request(monkeypatch):
+    _clock(monkeypatch)
+    fc = StaleClient({"D.x": 1}, ["D.x"], stale={})
+    p = _plugin(fc, program_check_s=0, catalog_refresh_s=0)
+    p.request_reload()
+    assert fc.reloads == 0               # erst im Lese-Thread
+    p.read([{"id": 1, "address": "D.x"}])
+    p.read([{"id": 1, "address": "D.x"}])
+    assert fc.reloads == 1
+
+
+def test_reload_connection_lost_raises(monkeypatch):
+    _clock(monkeypatch)
+    fc = StaleClient({"D.r": 0.0}, ["D.r"], stale={"D.r": b"\x00"}, fail=ConnectionError("weg"))
+    p = _plugin(fc, program_check_s=0, catalog_refresh_s=0)
+    r = p.read([{"id": 1, "address": "D.r"}])          # verbunden: nur Warnung, Fehler der Variable bleibt
+    assert isinstance(r[1], ValueError)
+    fc.connected = False
+    p._last_reload = -1e9
+    try:
+        p.read([{"id": 1, "address": "D.r"}])
+    except ConnectionError:
+        pass
+    else:
+        raise AssertionError("ConnectionError erwartet")
+
+
+def test_manager_reload_symbols():
+    from app.collector import Manager
+    m = Manager()
+    assert m.reload_symbols(99) is False
+    p = _plugin(FakeClient({}, []))
+    m.workers[5] = types.SimpleNamespace(plugin=p)
+    assert m.reload_symbols(5) is True and p._reload_pending
+    m.workers[6] = types.SimpleNamespace(plugin=None)
+    assert m.reload_symbols(6) is False

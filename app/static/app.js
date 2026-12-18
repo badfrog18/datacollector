@@ -263,6 +263,11 @@ function renderDetail() {
     e.target.disabled = false;
   };
   $(".browseBtn", box).onclick = e => doBrowse(c, box, e.target);
+  $(".reloadBtn", box).classList.toggle("hidden", !p.supports_reload);
+  $(".reloadBtn", box).onclick = async () => {
+    try { await api(`/api/connections/${c.id}/reload-symbols`, {method: "POST"}); flash(box, "Symboltabelle wird beim nächsten Lesezyklus neu geladen."); }
+    catch (err) { flash(box, "Fehler: " + err.message); }
+  };
   $(".etsBtn", box).classList.toggle("hidden", c.type !== "knx");
   $(".etsBtn", box).onclick = () => $(".etsFile", box).click();
   $(".etsFile", box).onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) etsImport(c, box, f, ""); };

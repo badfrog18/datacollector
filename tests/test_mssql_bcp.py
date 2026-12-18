@@ -354,3 +354,65 @@ def test_bcp_reservierter_tabellenname_echt():
     cur.execute("DROP TABLE [order]")
     c.commit()
     tgt.close()
+
+
+# ------------------------------------------------------- Werte, die die Datenbank ablehnt
+def test_nan_unendlich_und_emoji_werden_entschaerft():
+    c = FakeConn(SYS_COLS)
+    tgt = _target([c])
+    emo = "😀" * 600
+    tgt.write([{"measurement": "pv", "tags": {"connection": "WR"}, "ts_ms": 1, "unit": "😀" * 10,
+                "fields": {"nan": float("nan"), "inf": float("inf"), "big": 10 ** 400, "ok": 2, "txt": emo}}])
+    rows = [x for x in c.log if x[0] == "bcp"][0][2]
+    assert [r[3] for r in rows] == ["ok", "txt"]          # NaN/unendlich/zu groß: kein Wert
+    txt = rows[1][5]
+    assert len(txt.encode("utf-16-le")) // 2 <= 1000 and txt == "😀" * 500
+    assert len(rows[0][7].encode("utf-16-le")) // 2 <= 16
+
+
+def test_cut_nur_bei_mssql_in_utf16():
+    from app.targets import PostgresTarget
+    assert PostgresTarget._cut("😀" * 600, 1000) == "😀" * 600
+    assert MssqlTarget._cut("a" + "😀" * 600, 1000) == "a" + "😀" * 499   # kein halbes Surrogatpaar
+    assert MssqlTarget._cut("kurz", 1000) == "kurz"
+
+
+BAD = [{"measurement": "pv", "tags": {"connection": "WR 😀"}, "ts_ms": 1_766_000_000_000, "unit": "kW",
+        "fields": {"P": float("nan"), "Q": float("-inf"), "E": 10 ** 400, "U": 230.5, "Text": "😀" * 600,
+                   "Feld😀" * 40: 1}},
+       {"measurement": "pv", "tags": {"connection": "WR 😀"}, "ts_ms": 1_766_000_001_000,
+        "fields": {"P": "nan", "U": 231.0}}]
+
+
+@pytest.mark.parametrize("typ,env", [("mssql", "DC_TEST_MSSQL"), ("mariadb", "DC_TEST_MARIADB"),
+                                     ("postgres", "DC_TEST_POSTGRES")])
+@pytest.mark.parametrize("layout", [LAYOUT_ROWS, LAYOUT_COLS])
+def test_abgelehnte_werte_blockieren_nicht_echt(typ, env, layout):
+    base = os.environ.get(env)
+    if not base:
+        pytest.skip(f"{env} nicht gesetzt")
+    tbl = "bad_rows" if layout == LAYOUT_ROWS else "bad_cols"
+    tgt = T.TARGET_TYPES[typ]({**json.loads(base), "table": tbl, "layout": layout})
+    c = tgt._conn()
+    cur = c.cursor()
+    cur.execute(f"DROP TABLE IF EXISTS {tgt.q(tbl)}")
+    c.commit()
+    try:
+        tgt.write(BAD)                       # darf nicht werfen (sonst hinge der Puffer)
+        c = tgt._conn()
+        cur = c.cursor()
+        if layout == LAYOUT_ROWS:
+            cur.execute(f"SELECT feld, wert_num, wert_text FROM {tgt.q(tbl)} ORDER BY zeit, feld")
+            got = cur.fetchall()
+            assert {r[0] for r in got} >= {"U", "Text"} and not {"Q", "E"} & {r[0] for r in got}
+            assert [r[1] for r in got if r[0] == "U"] == [230.5, 231.0]
+        else:
+            cur.execute(f"SELECT {tgt.q('u')} FROM {tgt.q(tbl)} ORDER BY zeit")
+            assert [r[0] for r in cur.fetchall()] == [230.5, 231.0]
+        c.rollback()
+    finally:
+        c = tgt._conn()
+        cur = c.cursor()
+        cur.execute(f"DROP TABLE IF EXISTS {tgt.q(tbl)}")
+        c.commit()
+        tgt.close()

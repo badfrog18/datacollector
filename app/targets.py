@@ -15,6 +15,7 @@ import datetime as dt
 import os
 import json
 import logging
+import math
 import re
 import threading
 import time
@@ -389,12 +390,22 @@ class SqlTarget(Target):
         self._text_cols = {}
 
     @staticmethod
-    def _val(v):
+    def _cut(s: str, n: int) -> str:
+        """Text auf die Spaltenlänge n kürzen (Zeichen; MSSQL zählt UTF-16-Einheiten, siehe MssqlTarget)."""
+        return s[:n]
+
+    def _val(self, v):
+        """(Zahl, Text) für die Spalten wert_num/wert_text. NaN/±unendlich und zu große Zahlen werden NULL:
+        SQL Server und MariaDB lehnen sie ab, und ein abgelehnter Stapel blockierte das Ziel dauerhaft."""
         if isinstance(v, bool):
             return (1.0 if v else 0.0), None
         if isinstance(v, (int, float)):
-            return float(v), None
-        return None, str(v)[:1000]
+            try:
+                f = float(v)
+            except OverflowError:
+                return None, None
+            return (f if math.isfinite(f) else None), None
+        return None, self._cut(str(v), 1000)
 
     def _rows(self, records):
         """Zeilenformat: {tabelle: [zeilen]}"""
@@ -405,10 +416,13 @@ class SqlTarget(Target):
             verb = tags.pop("connection", "")
             tags_json = json.dumps(tags, ensure_ascii=False) if tags else None
             t = self.table_for(r["measurement"])
-            unit = str(r.get("unit") or "")[:UNIT_LEN] or None
+            unit = self._cut(str(r.get("unit") or ""), UNIT_LEN) or None
             for feld, v in r["fields"].items():
                 num, txt = self._val(v)
-                out[t].append((ts, r["measurement"][:200], verb[:200], feld[:200], num, txt, tags_json, unit))
+                if num is None and txt is None and not isinstance(v, str):
+                    continue   # NaN/unendlich: kein Wert
+                out[t].append((ts, self._cut(r["measurement"], 200), self._cut(verb, 200), self._cut(feld, 200),
+                               num, txt, tags_json, unit))
         return out
 
     def _unit_col(self, t) -> bool:
@@ -486,13 +500,18 @@ class SqlTarget(Target):
                     if not cn:
                         continue
                     num, txt = self._val(v)
+                    if num is None and txt is None:
+                        continue   # NaN/unendlich: kein Wert
                     if cn.lower() in text_cols:
                         vals[cn] = txt if txt is not None else repr(num)
                     elif num is not None:
                         vals[cn] = num
                     else:   # Text in Zahlenspalte: umwandeln, sonst weglassen
                         try:
-                            vals[cn] = float(txt.replace(",", "."))
+                            f = float(txt.replace(",", "."))
+                            if not math.isfinite(f):
+                                raise ValueError(txt)
+                            vals[cn] = f
                         except ValueError:
                             if (t, cn) not in self._warned:
                                 self._warned.add((t, cn))
@@ -500,7 +519,7 @@ class SqlTarget(Target):
                 if not vals:
                     continue
                 key = tuple(sorted(vals))
-                groups[key].append((self._ts(r["ts_ms"]), verb[:200],
+                groups[key].append((self._ts(r["ts_ms"]), self._cut(verb, 200),
                                     json.dumps(tags, ensure_ascii=False) if tags else None, *[vals[k] for k in key]))
             for key, rows in groups.items():
                 self._insert(cur, t, ["zeit", "verbindung", "tags", *key], rows)
@@ -641,6 +660,17 @@ class MssqlTarget(SqlTarget):
 
     def q(self, ident):
         return f"[{ident}]"
+
+    @staticmethod
+    def _cut(s, n):
+        # NVARCHAR(n) zählt UTF-16-Einheiten: ein Emoji belegt zwei, s[:n] wäre zu lang und der Server
+        # lehnte den ganzen Stapel ab (Ziel blockiert)
+        if len(s) <= n // 2:
+            return s
+        b = s.encode("utf-16-le", "surrogatepass")
+        if len(b) <= 2 * n:
+            return s
+        return b[:2 * n].decode("utf-16-le", "ignore")   # halbes Surrogatpaar am Ende fällt weg
 
     # --- Schreiben per Bulk Copy (BCP) ---
     # pymssql führt executemany Zeile für Zeile aus (ein Rundlauf je Zeile, ~300 Zeilen/s). bulk_copy

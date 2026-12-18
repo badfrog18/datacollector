@@ -4,6 +4,11 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+### Behoben
+- **SQL-Ziele blieben bei bestimmten Werten dauerhaft hängen** (mittel, Befund der Sicherheitsprüfung 0.28.2, schon vor 0.28.2). Lehnte die Datenbank einen Wert ab, scheiterte der ganze Stapel bei jedem Versuch erneut, der Puffer wuchs und nichts wurde mehr geschrieben. Jetzt:
+  - NaN, ±unendlich und Zahlen außerhalb des Gleitkommabereichs (z. B. 10^400) werden nicht geschrieben (fehlender Wert), bei allen SQL-Zielen. Betroffen waren MSSQL und MariaDB (lehnen NaN/unendlich ab) und alle SQL-Ziele bei zu großen Ganzzahlen. In PostgreSQL landen NaN/unendlich damit ebenfalls nicht mehr in der Tabelle. Im Spaltenformat gilt das auch für Texte wie „nan“ in Zahlenspalten.
+  - MSSQL: Texte werden nach UTF-16-Einheiten gekürzt, so wie `NVARCHAR` zählt. Bisher passten Texte mit vielen Emojis (über 500 bei `wert_text`, auch in Feld-, Verbindungs- und Einheitennamen) trotz Kürzung nicht in die Spalte.
+
 ## [0.28.2] – 2026-12-18
 
 Keine inkompatiblen Änderungen (kein BREAKING).

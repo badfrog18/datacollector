@@ -8,6 +8,7 @@ import json
 import os
 import sys
 import threading
+import time
 
 import pytest
 
@@ -251,6 +252,35 @@ def test_speicher_voll_lagert_im_schreib_thread_aus(worker, monkeypatch):
     monkeypatch.setattr(T, "MEM_HARD_MAX", 20)
     worker.add([{"measurement": "m", "tags": {}, "fields": {"a": i}, "ts_ms": i} for i in range(21)])
     assert len(worker.disk) == 36 and not worker.buffer   # Notbremse im aufrufenden Thread
+
+
+def test_ausfall_weckt_schreib_thread_nicht_je_add(tmp_path, monkeypatch):
+    """Ziel nicht erreichbar und Rückstand auf der Platte: add() darf nicht je Aufruf einen Schreibversuch
+    (= neue Verbindung/Anmeldung) auslösen, es bleibt beim 2-s-Takt des Schreib-Threads."""
+    monkeypatch.setattr(store, "DB_PATH", str(tmp_path / "collector.db"))
+    monkeypatch.setattr(store, "_db", None)
+    monkeypatch.setattr(T, "MEM_MAX", 10)
+    calls = []
+
+    class Down(T.Target):
+        def write(self, records):
+            calls.append(len(records))
+            raise ConnectionError("refused")
+
+    monkeypatch.setitem(T.TARGET_TYPES, "down", Down)
+    w = T.TargetWorker({"id": 998, "name": "t", "type": "down", "params": {}})
+    try:
+        rec = {"measurement": "m", "tags": {}, "fields": {"a": 1.0}, "ts_ms": 1}
+        end = time.time() + 1.0
+        while time.time() < end:
+            w.add([rec] * 5)
+            time.sleep(0.005)
+        assert w.fail_since
+        assert len(calls) <= 3, f"{len(calls)} Schreibversuche in 1 s"
+    finally:
+        w.discard = True
+        w.stop()
+        w.thread.join(5)
 
 
 # ------------------------------------------------------- echte Datenbank

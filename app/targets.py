@@ -895,7 +895,9 @@ class TargetWorker:
                 self.buffer.clear()
         if spill:
             self._to_disk(spill)
-        elif n > MEM_MAX or (self.disk is not None and len(self.disk)):
+        elif not self.fail_since and (n > MEM_MAX or (self.disk is not None and len(self.disk))):
+            # nur wecken, solange das Ziel schreibt: bei einem Ausfall bleibt es beim 2-s-Takt, sonst gäbe es
+            # je add() einen neuen Verbindungs-/Anmeldeversuch (Anmeldeflut, Kontosperre)
             self._wake.set()
 
     def _to_disk(self, records):

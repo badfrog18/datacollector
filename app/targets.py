@@ -56,6 +56,16 @@ class DataRejected(Exception):
     """Ziel lehnt Daten grundsätzlich ab -> verwerfen statt endlos wiederholen."""
 
 
+class PartialWrite(Exception):
+    """write() hat die ersten `done` Datensätze erledigt (geschrieben oder einzeln verworfen) und ist dann
+    gescheitert. Der Worker entfernt sie aus dem Puffer, sonst würden sie beim Wiederholen doppelt geschrieben."""
+
+    def __init__(self, done: int, cause: Exception):
+        super().__init__(str(cause))
+        self.done = done
+        self.cause = cause
+
+
 # ====================================================================== Basis
 class Target:
     type_id = ""
@@ -288,6 +298,7 @@ class SqlTarget(Target):
         self._text_cols: dict[str, set] = {}          # Tabelle -> Textspalten (klein)
         self._warned: set = set()
         self._no_unit: set = set()                    # Tabellen, in denen die Spalte einheit fehlt und nicht anlegbar ist
+        self._no_split_until = 0.0                    # bis dahin abgelehnte Stapel nicht erneut aufteilen
 
     # --- Einstellungen ---
     @property
@@ -549,22 +560,58 @@ class SqlTarget(Target):
                 self._insert(cur, t, ["zeit", "verbindung", "tags", *key], rows)
 
     def write(self, records):
+        """Stapel schreiben. Lehnt die Datenbank einen Wert ab, wird der Stapel halbiert, bis die schuldigen
+        Datensätze gefunden sind; nur diese werden verworfen (sonst blockierte ein einziger Wert das Ziel
+        dauerhaft). Verworfen wird aber nur, wenn im selben Aufruf auch etwas geschrieben wurde: scheitert
+        alles (z. B. Tabelle passt nicht: NOT NULL, Fremdschlüssel, CHECK), bleibt der Stapel im Puffer und
+        der Fehler wird gemeldet, statt alle Daten wegzuwerfen."""
         if not records:
             return
         try:
-            self._write_once(records)
+            return self._write_once(records)
         except Exception as e:
-            if not _data_error(e):
+            if not _data_error(e) or time.time() < self._no_split_until:
                 raise
-            # Die Datenbank lehnt einen Wert ab: Stapel halbieren, bis die schuldigen Datensätze gefunden sind.
-            # Nur diese werden verworfen, sonst blockierte ein einziger Wert das Ziel dauerhaft (Giftstapel).
-            if len(records) == 1:
-                msg = f"{type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}"[:300]
-                self._rejected = [self._rejected[0] + 1, msg]
-                return
-            mid = len(records) // 2
-            self.write(records[:mid])
-            self.write(records[mid:])
+            first = e
+        n = len(records)
+        stack = [(0, n)]
+        done = written = 0     # records[:done] sind erledigt (Reihenfolge: immer die linke Hälfte zuerst)
+        bad: list[str] = []
+        err = None
+        tries = -1             # der erste Durchlauf teilt nur (der ganze Stapel ist schon gescheitert)
+        while stack:
+            a, b = stack.pop()
+            try:
+                if tries >= 0:
+                    if tries >= REJECT_TRIES:   # Aufwand begrenzen (jeder Fehlversuch verbindet neu)
+                        err = first
+                        break
+                    self._write_once(records[a:b])
+                    written += b - a
+                    done = b
+                    continue
+                raise first
+            except Exception as e:
+                if not _data_error(e):
+                    err = e            # z. B. Verbindung weg: Rest bleibt im Puffer
+                    break
+                if b - a == 1:
+                    bad.append(f"{type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}"[:300])
+                    done = b
+                else:
+                    mid = (a + b) // 2
+                    stack.append((mid, b))
+                    stack.append((a, mid))
+            finally:
+                tries += 1
+        if not written:   # nichts committet, nichts verworfen
+            if err is None or err is first:
+                self._no_split_until = time.time() + REJECT_PAUSE_S
+            raise err or first
+        if bad:
+            self._rejected = [self._rejected[0] + len(bad), bad[-1]]
+        if err is not None:
+            raise PartialWrite(done, err)
 
     def _write_once(self, records):
         try:
@@ -650,6 +697,8 @@ class SqlTarget(Target):
         return {"info": f"Verbindung OK, {mode}, Tabelle '{self.table}' vorhanden ({n} Zeilen)"}
 
 
+REJECT_TRIES = 200    # so viele Schreibversuche je Stapel beim Aufteilen nach einem abgelehnten Wert
+REJECT_PAUSE_S = 60   # war kein Datensatz eines abgelehnten Stapels schreibbar: so lange nicht erneut aufteilen
 BCP_RETRY_S = 600   # nach einem BCP-Fehler so lange per INSERT schreiben
 BCP_MAX_ROW = 7000  # Bytes (UTF-16); größere Zeilen per INSERT
 
@@ -805,22 +854,27 @@ class MssqlTarget(SqlTarget):
             raise _BcpFailed(f"{type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}"[:300]) from e
 
     def _write_once(self, records):
+        bcp_err = None
         if time.time() >= self._bcp_pause_until:
             self._bcp = True
             try:
                 return super()._write_once(records)
             except _BcpFailed as e:
                 # super()._write_once hat die Verbindung geschlossen -> nichts aus diesem Stapel ist committet
-                self._bcp_pause_until = time.time() + BCP_RETRY_S
-                if ("bcp", str(e)) not in self._warned:
-                    self._warned.add(("bcp", str(e)))
-                    log.warning("MSSQL: Bulk Copy fehlgeschlagen (%s) - schreibe per INSERT, neuer Versuch in %d min",
-                                e, BCP_RETRY_S // 60)
+                bcp_err = e
         self._bcp = False
         try:
             super()._write_once(records)
         finally:
             self._bcp = True
+        if bcp_err is not None:
+            # Nur pausieren, wenn INSERT denselben Stapel schreiben konnte (BCP-eigenes Problem). Lehnt die
+            # Datenbank auch den INSERT ab, lag es an den Daten: BCP bleibt für die nächsten Stapel an.
+            self._bcp_pause_until = time.time() + BCP_RETRY_S
+            if ("bcp", str(bcp_err)) not in self._warned:
+                self._warned.add(("bcp", str(bcp_err)))
+                log.warning("MSSQL: Bulk Copy fehlgeschlagen (%s) - schreibe per INSERT, neuer Versuch in %d min",
+                            bcp_err, BCP_RETRY_S // 60)
 
     def _open(self):
         import pymssql
@@ -1110,6 +1164,26 @@ class TargetWorker:
         try:
             self.target.write(batch)
             ok = True
+        except PartialWrite as e:
+            # der Anfang des Stapels ist erledigt: aus dem Puffer nehmen, den Rest beim nächsten Versuch
+            if from_disk:
+                self.disk.remove_upto(ids[e.done - 1], e.done)
+            with self.lock:
+                if not from_disk:
+                    for _ in range(min(e.done, len(self.buffer))):
+                        self.buffer.popleft()
+                self._inflight = 0
+            n_rej = self._count_rejected()
+            self.status["written"] += e.done - n_rej
+            _rate_add(self._rate_out, e.done)
+            c = e.cause
+            msg = f"{type(c).__name__}: {str(c).splitlines()[0] if str(c) else ''}"[:400]
+            if self.status.get("last_error") != msg:
+                log.warning("[%s] Schreibfehler: %s", self.cfg["name"], msg)
+            self.status.update(ok=False, last_error=msg)
+            self._note(msg)
+            self.fail_since = self.fail_since or time.time()
+            return False
         except DataRejected as e:
             ok = False
             msg = f"{len(batch)} Datensätze verworfen: {e}"[:400]
@@ -1135,17 +1209,21 @@ class TargetWorker:
                     self.buffer.popleft()
                 self._inflight = 0
         if ok:
-            n_rej, why = self.target.take_rejected()
-            if n_rej:
-                msg = f"{n_rej} Datensätze von der Datenbank abgelehnt und verworfen: {why}"[:400]
-                log.error("[%s] %s", self.cfg["name"], msg)
-                self.status["dropped"] += n_rej
-                self._note(msg)
+            n_rej = self._count_rejected()
             self.fail_since = None
             self.status["written"] += len(batch) - n_rej
             self.status.update(ok=True, last_error=None, last_write=time.time())
             _rate_add(self._rate_out, len(batch))
         return True
+
+    def _count_rejected(self) -> int:
+        n_rej, why = self.target.take_rejected()
+        if n_rej:
+            msg = f"{n_rej} Datensätze von der Datenbank abgelehnt und verworfen: {why}"[:400]
+            log.error("[%s] %s", self.cfg["name"], msg)
+            self.status["dropped"] += n_rej
+            self._note(msg)
+        return n_rej
 
     def _note(self, msg):
         now = time.time()

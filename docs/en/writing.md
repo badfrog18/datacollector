@@ -47,7 +47,7 @@ If a database fails, the collector buffers for exactly that database and writes 
 * After 30 s of downtime (or from 20,000 waiting values) the buffer moves to disk (`/data/puffer/`, on Windows in the data folder) and survives a restart.
 * Size per database in tab **Databases → Buffer on failure**, default **3 GB** (≈ 24 million values). Example: 100 variables every second = 4.3 million values in 12 h ≈ 560 MB.
 * When the buffer is full, the oldest values are dropped. From the set fill level (default 80 %) a [notification](notifications.md) is sent.
-* If an SQL database rejects individual values (e.g. a CHECK constraint, a column that is too short in a table you created yourself), only those records are dropped and shown as "dropped"; the rest is written. NaN and ±infinity are not written.
+* If an SQL database rejects individual values (e.g. a CHECK constraint, a column that is too short in a table you created yourself), only those records are dropped and shown as "dropped"; the rest is written. If nothing from a batch can be written (e.g. a mandatory column without a default), nothing is dropped: the data stays in the buffer and the error is shown. NaN and ±infinity are not written.
 
 ## Bulk changes and CSV
 

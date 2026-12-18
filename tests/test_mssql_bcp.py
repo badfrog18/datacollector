@@ -461,6 +461,58 @@ def test_giftstapel_nur_schuldige_verwerfen():
     assert tgt.calls < 40
 
 
+def test_alles_abgelehnt_bleibt_im_puffer():
+    """Scheitert jeder Datensatz (z. B. Tabelle passt nicht), wird nichts verworfen: Fehler melden, nicht
+    alle Daten wegwerfen. Danach wird eine Weile nicht erneut aufgeteilt (Last auf der Datenbank)."""
+    tgt = Picky()
+    recs = [_r(i, bad=True) for i in range(5000)]
+    with pytest.raises(DataError):
+        tgt.write(recs)
+    assert tgt.take_rejected() == (0, None) and not tgt.ok
+    assert tgt.calls <= T.REJECT_TRIES + 1
+    calls = tgt.calls
+    with pytest.raises(DataError):
+        tgt.write(recs)
+    assert tgt.calls == calls + 1          # Pause: nur ein Versuch
+    with pytest.raises(DataError):         # auch ein einzelner abgelehnter Datensatz bleibt, bis etwas schreibbar ist
+        Picky().write([_r(1, bad=True)])
+
+
+def test_verbindungsfehler_beim_aufteilen_ohne_doppelte():
+    """Fällt die Verbindung mitten im Aufteilen aus, meldet write() den erledigten Anfang (PartialWrite),
+    damit der Worker ihn nicht noch einmal schreibt."""
+    class Flaky(Picky):
+        def _write_once(self, records):
+            if self.calls >= 4:
+                raise ConnectionError("weg")
+            super()._write_once(records)
+    tgt = Flaky()
+    recs = [_r(i, bad=i == 90) for i in range(100)]
+    with pytest.raises(T.PartialWrite) as ei:
+        tgt.write(recs)
+    assert isinstance(ei.value.cause, ConnectionError)
+    assert [r["ts_ms"] for r in tgt.ok] == list(range(ei.value.done)) and ei.value.done == 75
+
+
+def test_worker_teilweise_geschrieben(worker):
+    done = []
+
+    def write(records):
+        if not done:
+            done.append(1)
+            worker.target._rejected = [1, "abgelehnt"]
+            raise T.PartialWrite(3, ConnectionError("weg"))
+        worker.target.written.extend(records)
+    worker.target.write = write
+    worker.add([_r(i) for i in range(5)])
+    worker.flush()
+    assert worker.status["written"] == 2 and worker.status["dropped"] == 1 and worker.status["ok"] is False
+    assert [r["ts_ms"] for r in worker.buffer] == [3, 4] and worker._inflight == 0
+    worker.fail_since = None
+    worker.flush()
+    assert [r["ts_ms"] for r in worker.target.written] == [3, 4] and not worker.buffer
+
+
 def test_verbindungsfehler_wird_nicht_aufgeteilt():
     class Down(Picky):
         def _write_once(self, records):

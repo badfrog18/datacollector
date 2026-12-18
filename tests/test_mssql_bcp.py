@@ -105,7 +105,7 @@ def test_column_ids_per_name_und_gecacht():
     tgt.write([_rec(2.5, ts=1_766_000_001_000)])
     bcps = [x for x in c.log if x[0] == "bcp"]
     assert len(bcps) == 2
-    assert bcps[0][1] == "messwerte"
+    assert bcps[0][1] == "[messwerte]"
     # zeit, measurement, verbindung, feld, wert_num, wert_text, tags, einheit
     assert bcps[0][3] == [3, 5, 4, 2, 8, 7, 6, 12]
     assert c.colqueries == 1                      # je Tabelle gecacht
@@ -313,3 +313,44 @@ def test_bcp_gleich_wie_insert_echt():
         tgt.close()
     assert out["bcp"] == out["insert"] and len(out["bcp"]) == 6
     assert out["bcp"][0][0] == dt.datetime(2025, 12, 17, 19, 33, 20, 123000)
+
+
+def test_notbremse_waehrend_speicher_flush_ohne_verlust(worker, monkeypatch):
+    """Lagert add() per Notbremse aus, während der Schreib-Thread einen Speicherstapel schreibt, darf
+    nichts doppelt geschrieben oder verloren gehen (Sicherheitsprüfung v0.28.2)."""
+    monkeypatch.setattr(T, "MEM_HARD_MAX", 20)
+    worker.target.fail = False
+    for i in range(10):
+        worker.add([{"measurement": "m", "tags": {}, "fields": {"a": i}, "ts_ms": i}])
+    orig = worker.target.write
+
+    def write(records):
+        if not worker.disk or len(worker.disk) == 0:   # nur beim ersten (Speicher-)Stapel
+            worker.add([{"measurement": "m", "tags": {}, "fields": {"a": i}, "ts_ms": i} for i in range(10, 31)])
+        orig(records)
+    worker.target.write = write
+    worker.flush()
+    vals = [r["fields"]["a"] for r in worker.target.written]
+    assert sorted(vals) == list(range(31)) and len(vals) == 31
+    assert vals[:10] == list(range(10))
+    assert not worker.buffer and len(worker.disk) == 0 and worker._inflight == 0
+
+
+def test_bcp_reservierter_tabellenname_echt():
+    base = os.environ.get("DC_TEST_MSSQL")
+    if not base:
+        pytest.skip("DC_TEST_MSSQL nicht gesetzt")
+    tgt = MssqlTarget({**json.loads(base), "table": "order", "layout": LAYOUT_ROWS})
+    c = tgt._conn()
+    cur = c.cursor()
+    cur.execute("IF OBJECT_ID(N'[order]', N'U') IS NOT NULL DROP TABLE [order]")
+    c.commit()
+    tgt.write([_rec(1.0)])
+    assert tgt._bcp_pause_until == 0          # BCP ohne Fallback
+    c = tgt._conn()
+    cur = c.cursor()
+    cur.execute("SELECT COUNT(*) FROM [order]")
+    assert cur.fetchone()[0] == 1
+    cur.execute("DROP TABLE [order]")
+    c.commit()
+    tgt.close()

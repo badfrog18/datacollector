@@ -680,7 +680,7 @@ class MssqlTarget(SqlTarget):
             # ein BCP-Batch je Aufruf (Commit/Rollback wie bisher in write); kein TABLOCK, weil Grafana/Verlauf
             # parallel lesen. CHECK_CONSTRAINTS/FIRE_TRIGGERS: verhält sich wie INSERT und braucht nur INSERT-Recht
             # (ohne die Hinweise verlangt SQL Server für Bulk-Inserts ALTER TABLE).
-            bulk(t, rows, column_ids=ids, batch_size=len(rows), tablock=False,
+            bulk(self.q(t), rows, column_ids=ids, batch_size=len(rows), tablock=False,
                  check_constraints=True, fire_triggers=True)
         except Exception as e:
             if _mssql_conn_error(e):
@@ -878,6 +878,7 @@ class TargetWorker:
             self.disk = None
         self._stop = threading.Event()
         self._wake = threading.Event()
+        self._inflight = 0   # so viele Datensätze vom Anfang des Speicherpuffers schreibt _flush_once gerade
         self.thread = threading.Thread(target=self._run, name=f"target-{self.id}", daemon=True)
         self.thread.start()
 
@@ -891,8 +892,11 @@ class TargetWorker:
             n = len(self.buffer)
             spill = None
             if n > MEM_HARD_MAX:   # Schreib-Thread hängt (z. B. lange Zeitüberschreitung): Speicher schützen
-                spill = list(self.buffer)
-                self.buffer.clear()
+                # den Stapel, den der Schreib-Thread gerade schreibt, im Speicher lassen (sonst doppelt/verloren)
+                keep = self._inflight
+                spill = [self.buffer[i] for i in range(keep, n)]
+                for _ in range(n - keep):
+                    self.buffer.pop()
         if spill:
             self._to_disk(spill)
         elif not self.fail_since and (n > MEM_MAX or (self.disk is not None and len(self.disk))):
@@ -981,6 +985,7 @@ class TargetWorker:
         else:
             with self.lock:
                 batch = [self.buffer[i] for i in range(min(BATCH, len(self.buffer)))]
+                self._inflight = len(batch)
         if not batch:
             return False
         try:
@@ -1000,13 +1005,16 @@ class TargetWorker:
             self.status.update(ok=False, last_error=msg)
             self._note(msg)
             self.fail_since = self.fail_since or time.time()
+            with self.lock:
+                self._inflight = 0
             return False
         if from_disk:
             self.disk.remove_upto(ids[-1], len(ids))
         else:
-            with self.lock:
+            with self.lock:   # zusammen mit _inflight, damit add() nicht dazwischen auslagert
                 for _ in range(min(len(batch), len(self.buffer))):
                     self.buffer.popleft()
+                self._inflight = 0
         if ok:
             self.fail_since = None
             self.status["written"] += len(batch)

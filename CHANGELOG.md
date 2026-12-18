@@ -14,6 +14,8 @@ Keine inkompatiblen Änderungen (kein BREAKING).
 
 ### Sicherheit
 - Sicherheitsprüfung vor dem Release: kein kritischer Befund, `pip-audit` ohne bekannte Schwachstellen. Behoben (hoch, nur in dieser Version entstanden, nie veröffentlicht): Bei einem Ausfall des Ziels mit Rückstand im Festplatten-Puffer löste jeder Lesezyklus einen sofortigen Schreibversuch aus (gemessen ~90 statt 0,5 Verbindungs-/Anmeldeversuche pro Sekunde; bei falschem Passwort Anmeldeflut und Kontosperre). Während eines Ausfalls bleibt es jetzt beim 2-s-Takt.
+  Ebenfalls behoben (mittel, ebenfalls nur in dieser Version entstanden): Griff die Notbremse für den Speicherpuffer, während gerade ein Stapel aus dem Speicher geschrieben wurde, konnten bis zu 5000 Werte doppelt geschrieben oder verloren werden. Und (niedrig) BCP setzt den Tabellennamen jetzt in Klammern, damit reservierte Namen wie `order` nicht auf INSERT zurückfallen.
+  Offen (dokumentiert, nächste Version): NaN/±unendlich oder Texte, die SQL Server ablehnt, blockieren das MSSQL-Ziel dauerhaft statt verworfen zu werden (mittel, schon vor 0.28.2); ein harter Absturz verliert bis zu 200 000 Werte aus dem Speicher (niedrig); Zeilen über 8 KB gehen nur per INSERT-Fallback (niedrig).
 
 Geprüft: MariaDB (PyMySQL fasst `executemany` zu einem mehrzeiligen INSERT zusammen, ~69 000 Zeilen/s) und PostgreSQL (psycopg 3 im Pipeline-Modus, ~87 000 Zeilen/s) sowie InfluxDB (ein HTTP-Request je Stapel) haben das Problem nicht.
 

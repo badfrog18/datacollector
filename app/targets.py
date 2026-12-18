@@ -26,7 +26,7 @@ from .plugins.base import Field, safe_path
 
 log = logging.getLogger(__name__)
 MEM_MAX = 20_000          # ab so vielen Datensätzen im Speicher lagert der Schreib-Thread auf die Platte aus
-MEM_HARD_MAX = 200_000    # Notbremse, falls der Schreib-Thread hängt: dann lagert der aufrufende Thread aus
+MEM_HARD_MAX = 60_000     # Notbremse, falls der Schreib-Thread hängt: dann lagert der aufrufende Thread aus
 SPILL_AFTER_S = 30        # schlägt das Schreiben so lange fehl, wandert der Speicherpuffer auf die Platte
 BATCH = 5000
 DEFAULT_BUFFER_MB = 3072  # Festplatten-Puffer pro Datenbank
@@ -65,9 +65,16 @@ class Target:
 
     def __init__(self, params: dict):
         self.params = params
+        self._rejected = [0, None]   # beim letzten write() aussortierte Datensätze, letzte Meldung
 
     def write(self, records: list[dict]) -> None:
         raise NotImplementedError
+
+    def take_rejected(self) -> tuple[int, str | None]:
+        """Anzahl und Grund der Datensätze, die write() einzeln verworfen hat (Rest wurde geschrieben)."""
+        n, msg = getattr(self, "_rejected", (0, None))
+        self._rejected = [0, None]
+        return n, msg
 
     def test(self) -> dict:
         raise NotImplementedError
@@ -205,6 +212,23 @@ from(bucket: {fs(self.params['bucket'].strip())})
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,62}$")
 SPLIT_ONE = "Eine Tabelle für alle Werte"
 SPLIT_MEAS = "Eigene Tabelle je Measurement"
+_BAD_CHARS = re.compile("[\x00\ud800-\udfff]")
+
+
+def _tags_json(tags: dict):
+    """Tags als JSON (ohne connection) für die Spalte tags; Schlüssel/Werte bereinigt (PostgreSQL-JSONB lehnt
+    \\u0000 ab)."""
+    return json.dumps({_clean(str(k)): (_clean(v) if isinstance(v, str) else v) for k, v in tags.items()}, ensure_ascii=False) if tags else None
+
+
+def _clean(s: str) -> str:
+    """NUL entfernen (PostgreSQL lehnt es ab) und einzelne UTF-16-Surrogate (z. B. JSON "\\ud83d" per MQTT/HTTP,
+    nicht als UTF-8 kodierbar) durch U+FFFD ersetzen. Sonst blockierte ein solcher Wert das Ziel dauerhaft."""
+    if not _BAD_CHARS.search(s):
+        return s
+    return _BAD_CHARS.sub(lambda m: "" if m.group() == "\x00" else "\ufffd", s)
+
+
 LAYOUT_ROWS = "Zeilen: eine Zeile pro Wert"
 LAYOUT_COLS = "Spalten: eine Spalte pro Variable"
 _UML = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "Ä": "Ae", "Ö": "Oe", "Ü": "Ue", "ß": "ss"})
@@ -391,8 +415,8 @@ class SqlTarget(Target):
 
     @staticmethod
     def _cut(s: str, n: int) -> str:
-        """Text auf die Spaltenlänge n kürzen (Zeichen; MSSQL zählt UTF-16-Einheiten, siehe MssqlTarget)."""
-        return s[:n]
+        """Text bereinigen und auf die Spaltenlänge n kürzen (Zeichen; MSSQL zählt UTF-16-Einheiten)."""
+        return _clean(s)[:n]
 
     def _val(self, v):
         """(Zahl, Text) für die Spalten wert_num/wert_text. NaN/±unendlich und zu große Zahlen werden NULL:
@@ -414,7 +438,7 @@ class SqlTarget(Target):
             ts = self._ts(r["ts_ms"])
             tags = dict(r["tags"])
             verb = tags.pop("connection", "")
-            tags_json = json.dumps(tags, ensure_ascii=False) if tags else None
+            tags_json = _tags_json(tags)
             t = self.table_for(r["measurement"])
             unit = self._cut(str(r.get("unit") or ""), UNIT_LEN) or None
             for feld, v in r["fields"].items():
@@ -520,13 +544,29 @@ class SqlTarget(Target):
                     continue
                 key = tuple(sorted(vals))
                 groups[key].append((self._ts(r["ts_ms"]), self._cut(verb, 200),
-                                    json.dumps(tags, ensure_ascii=False) if tags else None, *[vals[k] for k in key]))
+                                    _tags_json(tags), *[vals[k] for k in key]))
             for key, rows in groups.items():
                 self._insert(cur, t, ["zeit", "verbindung", "tags", *key], rows)
 
     def write(self, records):
         if not records:
             return
+        try:
+            self._write_once(records)
+        except Exception as e:
+            if not _data_error(e):
+                raise
+            # Die Datenbank lehnt einen Wert ab: Stapel halbieren, bis die schuldigen Datensätze gefunden sind.
+            # Nur diese werden verworfen, sonst blockierte ein einziger Wert das Ziel dauerhaft (Giftstapel).
+            if len(records) == 1:
+                msg = f"{type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}"[:300]
+                self._rejected = [self._rejected[0] + 1, msg]
+                return
+            mid = len(records) // 2
+            self.write(records[:mid])
+            self.write(records[mid:])
+
+    def _write_once(self, records):
         try:
             c = self._conn()
             cur = c.cursor()
@@ -611,6 +651,19 @@ class SqlTarget(Target):
 
 
 BCP_RETRY_S = 600   # nach einem BCP-Fehler so lange per INSERT schreiben
+BCP_MAX_ROW = 7000  # Bytes (UTF-16); größere Zeilen per INSERT
+
+
+def _bcp_row_ok(row: tuple) -> bool:
+    size = 0
+    for v in row:
+        if isinstance(v, str):
+            if not v:
+                return False
+            size += 2 * len(v)
+        else:
+            size += 8
+    return size <= BCP_MAX_ROW
 
 
 class _BcpFailed(Exception):
@@ -621,6 +674,30 @@ class _BcpFailed(Exception):
 _MSSQL_CONN_ERR = ("20003", "20004", "20006", "20009", "20017", "20047", "DBPROCESS is dead", "Unable to connect",
                    "connection failed", "timed out", "Read from the server failed", "Write to the server failed",
                    "Connection is closed", "Not connected")
+
+
+# Fehler, bei denen die Datenbank einen Wert ablehnt (nicht Verbindung, Rechte oder Tabellenaufbau).
+# pymssql meldet fast alles als OperationalError, daher dort nach Fehlernummer.
+_DATA_ERR_CLASSES = {"DataError", "IntegrityError", "UnicodeEncodeError", "UnicodeError", "OverflowError"}
+_DATA_CODES = {
+    "pymssql": {220, 232, 241, 242, 245, 515, 547, 2601, 2627, 2628, 8114, 8115, 8152, 7339, 4815, 4816, 4819},
+    # MariaDB/MySQL: Wertebereich, abgeschnitten, ungültiger Wert, zu lang, NULL, doppelt, Fremdschlüssel, CHECK
+    "pymysql": {1048, 1062, 1264, 1265, 1292, 1366, 1406, 1452, 3819, 4025},
+}
+
+
+def _data_error(e: Exception) -> bool:
+    if isinstance(e, _BcpFailed):
+        return False
+    for x in (e, e.__cause__):
+        if x is None:
+            continue
+        if any(c.__name__ in _DATA_ERR_CLASSES for c in type(x).__mro__):
+            return True
+        a = getattr(x, "args", ())
+        if a and isinstance(a[0], int) and a[0] in _DATA_CODES.get(type(x).__module__.split(".")[0], ()):
+            return True
+    return False
 
 
 def _mssql_conn_error(e: Exception) -> bool:
@@ -663,6 +740,7 @@ class MssqlTarget(SqlTarget):
 
     @staticmethod
     def _cut(s, n):
+        s = _clean(s)
         # NVARCHAR(n) zählt UTF-16-Einheiten: ein Emoji belegt zwei, s[:n] wäre zu lang und der Server
         # lehnte den ganzen Stapel ab (Ziel blockiert)
         if len(s) <= n // 2:
@@ -705,6 +783,15 @@ class MssqlTarget(SqlTarget):
         bulk = getattr(self._conn(), "bulk_copy", None)
         if bulk is None:
             raise _BcpFailed("pymssql ohne bulk_copy")
+        # Per INSERT in derselben Transaktion, damit BCP für den Rest nicht pausiert: Zeilen über ~8 KB kann BCP
+        # (FreeTDS) nicht senden („oversized row“), und leere Texte kämen per BCP als NULL an (anders als INSERT,
+        # in NOT-NULL-Spalten sogar ein Fehler)
+        other = [r for r in rows if not _bcp_row_ok(r)]
+        if other:
+            super()._insert(cur, t, names, other)
+            rows = [r for r in rows if _bcp_row_ok(r)]
+            if not rows:
+                return
         ids = self._column_ids(cur, t, names)
         try:
             # ein BCP-Batch je Aufruf (Commit/Rollback wie bisher in write); kein TABLOCK, weil Grafana/Verlauf
@@ -717,19 +804,21 @@ class MssqlTarget(SqlTarget):
                 raise
             raise _BcpFailed(f"{type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}"[:300]) from e
 
-    def write(self, records):
-        self._bcp = time.time() >= self._bcp_pause_until
+    def _write_once(self, records):
+        if time.time() >= self._bcp_pause_until:
+            self._bcp = True
+            try:
+                return super()._write_once(records)
+            except _BcpFailed as e:
+                # super()._write_once hat die Verbindung geschlossen -> nichts aus diesem Stapel ist committet
+                self._bcp_pause_until = time.time() + BCP_RETRY_S
+                if ("bcp", str(e)) not in self._warned:
+                    self._warned.add(("bcp", str(e)))
+                    log.warning("MSSQL: Bulk Copy fehlgeschlagen (%s) - schreibe per INSERT, neuer Versuch in %d min",
+                                e, BCP_RETRY_S // 60)
+        self._bcp = False
         try:
-            super().write(records)
-        except _BcpFailed as e:
-            # super().write hat die Verbindung geschlossen -> nichts aus diesem Stapel ist committet
-            self._bcp_pause_until = time.time() + BCP_RETRY_S
-            if ("bcp", str(e)) not in self._warned:
-                self._warned.add(("bcp", str(e)))
-                log.warning("MSSQL: Bulk Copy fehlgeschlagen (%s) - schreibe per INSERT, neuer Versuch in %d min",
-                            e, BCP_RETRY_S // 60)
-            self._bcp = False
-            super().write(records)
+            super()._write_once(records)
         finally:
             self._bcp = True
 
@@ -1046,8 +1135,14 @@ class TargetWorker:
                     self.buffer.popleft()
                 self._inflight = 0
         if ok:
+            n_rej, why = self.target.take_rejected()
+            if n_rej:
+                msg = f"{n_rej} Datensätze von der Datenbank abgelehnt und verworfen: {why}"[:400]
+                log.error("[%s] %s", self.cfg["name"], msg)
+                self.status["dropped"] += n_rej
+                self._note(msg)
             self.fail_since = None
-            self.status["written"] += len(batch)
+            self.status["written"] += len(batch) - n_rej
             self.status.update(ok=True, last_error=None, last_write=time.time())
             _rate_add(self._rate_out, len(batch))
         return True

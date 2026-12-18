@@ -47,6 +47,7 @@ Fällt eine Datenbank aus, puffert der Collector für genau diese Datenbank und 
 * Nach 30 s Ausfall (oder ab 20 000 wartenden Werten) wandert der Puffer auf die Festplatte (`/data/puffer/`, unter Windows im Datenordner) und übersteht einen Neustart.
 * Größe je Datenbank im Reiter **Datenbanken → Puffer bei Ausfall**, Standard **3 GB** (≈ 24 Mio. Werte). Beispiel: 100 Variablen im Sekundentakt = 4,3 Mio. Werte in 12 h ≈ 560 MB.
 * Ist der Puffer voll, werden die ältesten Werte verworfen. Ab dem eingestellten Füllstand (Standard 80 %) kommt eine [Benachrichtigung](notifications.md).
+* Lehnt eine SQL-Datenbank einzelne Werte ab (z. B. CHECK-Constraint, zu kurze Spalte in einer selbst angelegten Tabelle), werden nur diese Datensätze verworfen und als „verworfen“ angezeigt; der Rest wird geschrieben. NaN und ±unendlich werden nicht geschrieben.
 
 ## Massenänderungen und CSV
 

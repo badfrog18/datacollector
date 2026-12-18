@@ -17,6 +17,7 @@ from . import _s7common as s7c
 log = logging.getLogger(__name__)
 
 RELOAD_MIN_S = 60       # Neuladen nach Lesefehlern höchstens so oft (eine wirklich kaputte Variable: keine Dauerschleife)
+MANUAL_RELOAD_MIN_S = 10   # Neuladen per Button/API/MCP höchstens so oft (jedes Laden fragt alle Bausteine ab)
 
 
 class S7PlusPlugin(ConnectionPlugin):
@@ -182,6 +183,10 @@ class S7PlusPlugin(ConnectionPlugin):
         now = time.monotonic()
         if self._reload_pending:
             self._reload_pending = False
+            if now - self._last_reload < MANUAL_RELOAD_MIN_S:   # gerade erst geladen: nicht erneut (Last auf der SPS)
+                log.info("S7CommPlus %s: Neuladen angefordert, Symboltabelle ist erst %.0f s alt - übersprungen",
+                         self.params.get("host"), now - self._last_reload)
+                return
             self._last_full = now
             self._reload_symbols("manuell", force=True)
             return

@@ -292,7 +292,7 @@ def test_bcp_gleich_wie_insert_echt():
     recs = [{"measurement": "pv", "tags": {"connection": "Wärmepumpe", "ort": "Küche"}, "ts_ms": 1_766_000_000_123,
              "fields": {"P": 1.25, "Status": "läuft ✓", "Ein": True, "Null": 0}, "unit": "kWh"},
             {"measurement": "pv", "tags": {"connection": "WR"}, "ts_ms": 1_766_000_000_999,
-             "fields": {"P": -3e10, "Text": "x" * 1200}}]
+             "fields": {"P": -3e10, "Text": "x" * 1200, "Leer": ""}}]
     out = {}
     for mode in ("bcp", "insert"):
         tgt = MssqlTarget({**base, "table": f"bcp_{mode}", "layout": LAYOUT_ROWS})
@@ -311,7 +311,8 @@ def test_bcp_gleich_wie_insert_echt():
         cur.execute(f"DROP TABLE [bcp_{mode}]")
         c.commit()
         tgt.close()
-    assert out["bcp"] == out["insert"] and len(out["bcp"]) == 6
+    assert out["bcp"] == out["insert"] and len(out["bcp"]) == 7
+    assert [r for r in out["bcp"] if r[3] == "Leer"][0][5] == ""   # leerer Text bleibt leer (nicht NULL)
     assert out["bcp"][0][0] == dt.datetime(2025, 12, 17, 19, 33, 20, 123000)
 
 
@@ -354,3 +355,254 @@ def test_bcp_reservierter_tabellenname_echt():
     cur.execute("DROP TABLE [order]")
     c.commit()
     tgt.close()
+
+
+# ------------------------------------------------------- Werte, die die Datenbank ablehnt
+def test_nan_unendlich_und_emoji_werden_entschaerft():
+    c = FakeConn(SYS_COLS)
+    tgt = _target([c])
+    emo = "😀" * 600
+    tgt.write([{"measurement": "pv", "tags": {"connection": "WR"}, "ts_ms": 1, "unit": "😀" * 10,
+                "fields": {"nan": float("nan"), "inf": float("inf"), "big": 10 ** 400, "ok": 2, "txt": emo}}])
+    rows = [x for x in c.log if x[0] == "bcp"][0][2]
+    assert [r[3] for r in rows] == ["ok", "txt"]          # NaN/unendlich/zu groß: kein Wert
+    txt = rows[1][5]
+    assert len(txt.encode("utf-16-le")) // 2 <= 1000 and txt == "😀" * 500
+    assert len(rows[0][7].encode("utf-16-le")) // 2 <= 16
+
+
+def test_cut_nur_bei_mssql_in_utf16():
+    from app.targets import PostgresTarget
+    assert PostgresTarget._cut("😀" * 600, 1000) == "😀" * 600
+    assert MssqlTarget._cut("a" + "😀" * 600, 1000) == "a" + "😀" * 499   # kein halbes Surrogatpaar
+    assert MssqlTarget._cut("kurz", 1000) == "kurz"
+
+
+BAD = [{"measurement": "pv", "tags": {"connection": "WR 😀"}, "ts_ms": 1_766_000_000_000, "unit": "kW",
+        "fields": {"P": float("nan"), "Q": float("-inf"), "E": 10 ** 400, "U": 230.5, "Text": "😀" * 600,
+                   "Feld😀" * 40: 1}},
+       {"measurement": "pv", "tags": {"connection": "WR 😀"}, "ts_ms": 1_766_000_001_000,
+        "fields": {"P": "nan", "U": 231.0}},
+       # einzelnes Surrogat (JSON "\\ud83d" per MQTT/HTTP) und NUL in Text, Feldname und Tag
+       {"measurement": "pv", "tags": {"connection": "WR 😀", "ort": "Da\x00ch\ud83d"}, "ts_ms": 1_766_000_002_000,
+        "fields": {"U": 232.0, "Text": "a\x00b\ud83d", "F\x00\udc00": "x"}}]
+
+
+@pytest.mark.parametrize("typ,env", [("mssql", "DC_TEST_MSSQL"), ("mariadb", "DC_TEST_MARIADB"),
+                                     ("postgres", "DC_TEST_POSTGRES")])
+@pytest.mark.parametrize("layout", [LAYOUT_ROWS, LAYOUT_COLS])
+def test_abgelehnte_werte_blockieren_nicht_echt(typ, env, layout):
+    base = os.environ.get(env)
+    if not base:
+        pytest.skip(f"{env} nicht gesetzt")
+    tbl = "bad_rows" if layout == LAYOUT_ROWS else "bad_cols"
+    tgt = T.TARGET_TYPES[typ]({**json.loads(base), "table": tbl, "layout": layout})
+    c = tgt._conn()
+    cur = c.cursor()
+    cur.execute(f"DROP TABLE IF EXISTS {tgt.q(tbl)}")
+    c.commit()
+    try:
+        tgt.write(BAD)                       # darf nicht werfen (sonst hinge der Puffer)
+        c = tgt._conn()
+        cur = c.cursor()
+        if layout == LAYOUT_ROWS:
+            cur.execute(f"SELECT feld, wert_num, wert_text FROM {tgt.q(tbl)} ORDER BY zeit, feld")
+            got = cur.fetchall()
+            assert {r[0] for r in got} >= {"U", "Text"} and not {"Q", "E"} & {r[0] for r in got}
+            assert [r[1] for r in got if r[0] == "U"] == [230.5, 231.0, 232.0]
+            assert "a" + "b\ufffd" in [r[2] for r in got]
+        else:
+            cur.execute(f"SELECT {tgt.q('u')} FROM {tgt.q(tbl)} ORDER BY zeit")
+            assert [r[0] for r in cur.fetchall()] == [230.5, 231.0, 232.0]
+        c.rollback()
+    finally:
+        c = tgt._conn()
+        cur = c.cursor()
+        cur.execute(f"DROP TABLE IF EXISTS {tgt.q(tbl)}")
+        c.commit()
+        tgt.close()
+
+
+def test_clean_nul_und_surrogate():
+    from app.targets import _clean
+    assert _clean("normal 😀") == "normal 😀"
+    assert _clean("a\x00b\ud83dc\udc00") == "ab\ufffdc\ufffd"
+    assert MssqlTarget._cut("x\x00\ud83d", 10) == "x\ufffd"
+
+
+# ------------------------------------------------------- Giftstapel: nur schuldige Datensätze verwerfen
+class DataError(Exception):
+    pass
+
+
+class Picky(T.SqlTarget):
+    type_id = "picky"
+    def __init__(self, params=None):
+        super().__init__(params or {})
+        self.ok, self.calls = [], 0
+    def _write_once(self, records):
+        self.calls += 1
+        if any("bad" in r["fields"] for r in records):
+            raise DataError("value rejected")
+        self.ok.extend(records)
+
+
+def _r(i, bad=False):
+    return {"measurement": "m", "tags": {}, "fields": {"bad" if bad else "a": i}, "ts_ms": i}
+
+
+def test_giftstapel_nur_schuldige_verwerfen():
+    tgt = Picky()
+    recs = [_r(i, bad=i in (3, 77)) for i in range(100)]
+    tgt.write(recs)
+    assert [r["ts_ms"] for r in tgt.ok] == [i for i in range(100) if i not in (3, 77)]
+    n, msg = tgt.take_rejected()
+    assert n == 2 and "value rejected" in msg and tgt.take_rejected() == (0, None)
+    assert tgt.calls < 40
+
+
+def test_alles_abgelehnt_bleibt_im_puffer():
+    """Scheitert jeder Datensatz (z. B. Tabelle passt nicht), wird nichts verworfen: Fehler melden, nicht
+    alle Daten wegwerfen. Danach wird eine Weile nicht erneut aufgeteilt (Last auf der Datenbank)."""
+    tgt = Picky()
+    recs = [_r(i, bad=True) for i in range(5000)]
+    with pytest.raises(DataError):
+        tgt.write(recs)
+    assert tgt.take_rejected() == (0, None) and not tgt.ok
+    assert tgt.calls <= T.REJECT_TRIES + 1
+    calls = tgt.calls
+    with pytest.raises(DataError):
+        tgt.write(recs)
+    assert tgt.calls == calls + 1          # Pause: nur ein Versuch
+    with pytest.raises(DataError):         # auch ein einzelner abgelehnter Datensatz bleibt, bis etwas schreibbar ist
+        Picky().write([_r(1, bad=True)])
+
+
+def test_verbindungsfehler_beim_aufteilen_ohne_doppelte():
+    """Fällt die Verbindung mitten im Aufteilen aus, meldet write() den erledigten Anfang (PartialWrite),
+    damit der Worker ihn nicht noch einmal schreibt."""
+    class Flaky(Picky):
+        def _write_once(self, records):
+            if self.calls >= 4:
+                raise ConnectionError("weg")
+            super()._write_once(records)
+    tgt = Flaky()
+    recs = [_r(i, bad=i == 90) for i in range(100)]
+    with pytest.raises(T.PartialWrite) as ei:
+        tgt.write(recs)
+    assert isinstance(ei.value.cause, ConnectionError)
+    assert [r["ts_ms"] for r in tgt.ok] == list(range(ei.value.done)) and ei.value.done == 75
+
+
+def test_worker_teilweise_geschrieben(worker):
+    done = []
+
+    def write(records):
+        if not done:
+            done.append(1)
+            worker.target._rejected = [1, "abgelehnt"]
+            raise T.PartialWrite(3, ConnectionError("weg"))
+        worker.target.written.extend(records)
+    worker.target.write = write
+    worker.add([_r(i) for i in range(5)])
+    worker.flush()
+    assert worker.status["written"] == 2 and worker.status["dropped"] == 1 and worker.status["ok"] is False
+    assert [r["ts_ms"] for r in worker.buffer] == [3, 4] and worker._inflight == 0
+    worker.fail_since = None
+    worker.flush()
+    assert [r["ts_ms"] for r in worker.target.written] == [3, 4] and not worker.buffer
+
+
+def test_verbindungsfehler_wird_nicht_aufgeteilt():
+    class Down(Picky):
+        def _write_once(self, records):
+            self.calls += 1
+            raise ConnectionError("weg")
+    tgt = Down()
+    with pytest.raises(ConnectionError):
+        tgt.write([_r(i) for i in range(10)])
+    assert tgt.calls == 1
+
+
+def test_data_error_erkennung():
+    from app.targets import _BcpFailed, _data_error
+    import pymssql
+    assert _data_error(DataError("x"))
+    assert _data_error(UnicodeEncodeError("utf-8", "\ud83d", 0, 1, "surrogates not allowed"))
+    assert _data_error(pymssql.OperationalError(2628, b"String or binary data would be truncated"))
+    assert not _data_error(pymssql.OperationalError(20009, b"Unable to connect"))
+    assert not _data_error(pymssql.ProgrammingError(207, b"Invalid column name"))
+    assert not _data_error(_BcpFailed("x"))
+    import pymysql
+    assert _data_error(pymysql.err.OperationalError(4025, "CONSTRAINT `ck` failed"))
+    assert not _data_error(pymysql.err.OperationalError(2003, "Can't connect"))
+
+
+def test_worker_zaehlt_verworfene(worker):
+    worker.target.fail = False
+    worker.target.take_rejected = lambda: (2, "abgelehnt")
+    worker.add([_r(i) for i in range(5)])
+    worker.flush()
+    assert worker.status["written"] == 3 and worker.status["dropped"] == 2
+    assert "abgelehnt" in worker.errors[-1]["msg"]
+
+
+@pytest.mark.parametrize("typ,env", [("mssql", "DC_TEST_MSSQL"), ("mariadb", "DC_TEST_MARIADB"),
+                                     ("postgres", "DC_TEST_POSTGRES")])
+def test_giftstapel_echt(typ, env):
+    """Admin-Tabelle mit CHECK-Constraint: ein abgelehnter Wert darf den Rest des Stapels nicht blockieren."""
+    base = os.environ.get(env)
+    if not base:
+        pytest.skip(f"{env} nicht gesetzt")
+    tgt = T.TARGET_TYPES[typ]({**json.loads(base), "table": "gift", "layout": LAYOUT_ROWS})
+    c = tgt._conn()
+    cur = c.cursor()
+    cur.execute(f"DROP TABLE IF EXISTS {tgt.q('gift')}")
+    c.commit()
+    try:
+        tgt.write([_r(0)])
+        c = tgt._conn()
+        cur = c.cursor()
+        cur.execute(f"ALTER TABLE {tgt.q('gift')} ADD CONSTRAINT ck_gift CHECK (wert_num IS NULL OR wert_num < 1000)")
+        c.commit()
+        tgt.write([{**_r(i), "fields": {"a": 5000 if i == 7 else i}} for i in range(1, 20)])
+        assert tgt.take_rejected()[0] == 1
+        c = tgt._conn()
+        cur = c.cursor()
+        cur.execute(f"SELECT wert_num FROM {tgt.q('gift')} ORDER BY zeit")
+        assert [r[0] for r in cur.fetchall()] == [float(i) for i in range(20) if i != 7]
+        c.rollback()
+    finally:
+        c = tgt._conn()
+        cur = c.cursor()
+        cur.execute(f"DROP TABLE IF EXISTS {tgt.q('gift')}")
+        c.commit()
+        tgt.close()
+
+
+def test_mssql_grosse_zeilen_ohne_bcp_pause_echt():
+    base = os.environ.get("DC_TEST_MSSQL")
+    if not base:
+        pytest.skip("DC_TEST_MSSQL nicht gesetzt")
+    tgt = MssqlTarget({**json.loads(base), "table": "gross", "layout": LAYOUT_ROWS})
+    c = tgt._conn()
+    cur = c.cursor()
+    cur.execute("DROP TABLE IF EXISTS [gross]")
+    c.commit()
+    try:
+        recs = [_r(i) for i in range(10)]
+        recs[4] = {**recs[4], "tags": {"connection": "x", "lang": "y" * 9000}}
+        tgt.write(recs)
+        assert tgt._bcp_pause_until == 0 and tgt.take_rejected()[0] == 0
+        c = tgt._conn()
+        cur = c.cursor()
+        cur.execute("SELECT COUNT(*), MAX(LEN(tags)) FROM [gross]")
+        n, mx = cur.fetchone()
+        assert n == 10 and mx > 9000
+        c.rollback()
+    finally:
+        c = tgt._conn()
+        cur = c.cursor()
+        cur.execute("DROP TABLE IF EXISTS [gross]")
+        c.commit()
+        tgt.close()

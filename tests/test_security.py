@@ -90,3 +90,12 @@ def test_connections_api_masks_headers(db):
     body["params"]["base_url"] = "http://127.0.0.2/x"
     assert c.put(f"/api/connections/{cid}", json=body).status_code == 400
     assert c.post("/api/connections", json={**body, "name": "Kopie"}).status_code == 400
+
+
+def test_reload_symbols_audit_und_fehlendes_plugin():
+    from fastapi import HTTPException
+    from app import main
+    assert main._audit_text("/api/connections/5/reload-symbols") == "Symboltabelle neu laden angefordert"
+    with pytest.raises(HTTPException) as e:
+        main._plugin_of({"type": "gibt_es_nicht"})
+    assert e.value.status_code == 409

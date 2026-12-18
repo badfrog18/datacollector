@@ -50,7 +50,7 @@ logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
 log = logging.getLogger("datacollector")
 diag.install_log_handler()
 STATIC = os.path.join(os.path.dirname(__file__), "static")
-VERSION = "0.28.2"
+VERSION = "0.28.3"
 
 
 @asynccontextmanager
@@ -283,6 +283,7 @@ AUDIT_TEXT = [
     (r"/api/connections/\d+/device-template", "Gerätevorlage aus Verbindung gespeichert"),
     (r"/api/device-templates/[^/]+", "Gerätevorlage geändert/gelöscht"),
     (r"/api/device-templates/import", "Gerätevorlage importiert"),
+    (r"/api/connections/\d+/reload-symbols", "Symboltabelle neu laden angefordert"),
 ]
 
 
@@ -1139,11 +1140,19 @@ def stop_conn(cid: int):
     return {"ok": True}
 
 
+def _plugin_of(c):
+    """Plugin einer Verbindung; 409 statt 500, wenn der Typ nicht geladen ist (z. B. fehlende Bibliothek)."""
+    p = REGISTRY.get(c["type"])
+    if p is None:
+        raise HTTPException(409, f"Verbindungstyp „{c['type']}“ ist nicht verfügbar (Plugin nicht geladen)")
+    return p
+
+
 @app.post("/api/connections/{cid}/reload-symbols")
 def reload_symbols(cid: int):
     """Symboltabelle einer laufenden Verbindung neu laden (z. B. S7CommPlus nach einem Download in die SPS)."""
     c = _conn_or_404(cid)
-    if not REGISTRY[c["type"]].supports_reload:
+    if not _plugin_of(c).supports_reload:
         raise HTTPException(400, "Dieser Verbindungstyp hat keine Symboltabelle")
     if not manager.reload_symbols(cid):
         raise HTTPException(409, "Verbindung ist nicht verbunden (beim Verbinden wird die Symboltabelle ohnehin neu geladen)")
@@ -1196,7 +1205,7 @@ def diagnostics():
 @app.post("/api/connections/{cid}/browse")
 async def browse_conn(cid: int):
     c = _conn_or_404(cid)
-    if not REGISTRY[c["type"]].supports_browse:
+    if not _plugin_of(c).supports_browse:
         raise HTTPException(400, "Dieser Verbindungstyp kann nicht durchsuchen")
     tname = str(c["params"].get("template") or "")
     if devtemplates.family(c["type"]) == "modbus" and tname.startswith(devtemplates.PREFIX):

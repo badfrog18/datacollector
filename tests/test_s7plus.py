@@ -294,3 +294,18 @@ def test_manager_reload_symbols():
     assert m.reload_symbols(5) is True and p._reload_pending
     m.workers[6] = types.SimpleNamespace(plugin=None)
     assert m.reload_symbols(6) is False
+
+
+def test_manual_reload_min_interval(monkeypatch):
+    t = _clock(monkeypatch)
+    fc = StaleClient({"D.x": 1}, ["D.x"], stale={})
+    p = _plugin(fc, program_check_s=0, catalog_refresh_s=0)
+    for _ in range(5):                    # Button/API mehrfach in kurzer Zeit
+        p.request_reload()
+        p.read([{"id": 1, "address": "D.x"}])
+        t[0] += 1
+    assert fc.reloads == 1
+    t[0] += s7plus.MANUAL_RELOAD_MIN_S
+    p.request_reload()
+    p.read([{"id": 1, "address": "D.x"}])
+    assert fc.reloads == 2

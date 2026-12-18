@@ -37,6 +37,8 @@ class ConnectionPlugin(ABC):
     variable_fields: list[Field] = []
     #: kann das Plugin Variablen im Gerät suchen?
     supports_browse: bool = False
+    #: kann das Plugin seine Adresstabelle im laufenden Betrieb neu laden (z. B. S7-Symbole nach Download)?
+    supports_reload: bool = False
 
     def __init__(self, params: dict[str, Any]):
         self.params = params
@@ -58,6 +60,10 @@ class ConnectionPlugin(ABC):
 
     def info(self) -> dict:
         return {}
+
+    def request_reload(self) -> None:
+        """Neuladen der Adress-/Symboltabelle anfordern (nur bei supports_reload). Wird aus einem anderen Thread
+        aufgerufen: nur vormerken, das Plugin erledigt es beim nächsten read()."""
 
     def check_variables(self, params_list: list[dict]) -> dict[int, str] | None:
         """Adressen gegen das Gerät prüfen (verbunden). Rückgabe {Index in params_list: Fehlertext} oder None,
@@ -119,6 +125,7 @@ class ConnectionPlugin(ABC):
             "connection_fields": [f.to_dict() for f in cls.connection_fields],
             "variable_fields": [f.to_dict() for f in cls.variable_fields],
             "supports_browse": cls.supports_browse,
+            "supports_reload": cls.supports_reload,
         }
 
 

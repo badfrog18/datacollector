@@ -472,6 +472,20 @@ async def test_connection(connection: Annotated[str, Field(description="Connecti
     return {"ok": r.get("ok"), "steps": steps, "values": vals, "info": r.get("info") or {}}
 
 
+@_tool(write=True, title="Reload PLC symbols")
+def reload_symbols(connection: Annotated[str, Field(description="Connection name or id")]) -> Any:
+    """Reload the symbol table of a running connection (S7CommPlus) with the next read cycle, e.g. after a download
+    into the PLC when values look wrong or report 'data type not readable'. Does not stop the connection."""
+    u = _user()
+    c = api_v1._conn(connection)
+    if not getattr(_ctx["registry"][c["type"]], "supports_reload", False):
+        raise ToolError("This connection type has no symbol table")
+    if not _ctx["manager"].reload_symbols(c["id"]):
+        raise ToolError("Connection is not connected (the symbol table is loaded fresh when it connects)")
+    _audit(u, "Symboltabelle neu geladen", c["name"])
+    return {"ok": True, "note": "Reloaded with the next read cycle"}
+
+
 @_tool(write=True, title="Browse device")
 async def browse_connection(connection: Annotated[str, Field(description="Connection name or id")],
                             search: Annotated[str, Field(description="Filter by name/label (case-insensitive)")] = "",

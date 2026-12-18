@@ -1139,6 +1139,17 @@ def stop_conn(cid: int):
     return {"ok": True}
 
 
+@app.post("/api/connections/{cid}/reload-symbols")
+def reload_symbols(cid: int):
+    """Symboltabelle einer laufenden Verbindung neu laden (z. B. S7CommPlus nach einem Download in die SPS)."""
+    c = _conn_or_404(cid)
+    if not REGISTRY[c["type"]].supports_reload:
+        raise HTTPException(400, "Dieser Verbindungstyp hat keine Symboltabelle")
+    if not manager.reload_symbols(cid):
+        raise HTTPException(409, "Verbindung ist nicht verbunden (beim Verbinden wird die Symboltabelle ohnehin neu geladen)")
+    return {"ok": True}
+
+
 @app.post("/api/connections/{cid}/test")
 async def test_conn(cid: int):
     c = _conn_or_404(cid)

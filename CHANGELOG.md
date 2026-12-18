@@ -4,6 +4,16 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+Keine inkompatiblen Änderungen (kein BREAKING).
+
+### Behoben
+- **S7CommPlus: veraltete Symboltabelle nach Download einer Multiinstanz** (hoch). Wurde nur der Code eines FB geladen, der als Multiinstanz in einem Instanz-DB steckt, erkannte die Prüfung auf Programmänderung das nicht (Instanz-DB behält Name, Nummer und Zeitstempel). Der Collector las dann veraltete Adressen: zuerst still falsche Werte (z. B. −1,0 statt 21,5), später „Datentyp … nicht lesbar“ bzw. „reads failed“. Jetzt:
+  - Lesefehler oder Rohdaten falscher Länge bei einer symbolischen Variable laden die Symboltabelle einmal neu und lesen nur die betroffenen Variablen erneut (höchstens einmal pro Minute; unbekannte Adressen/Tippfehler lösen das nicht aus).
+  - Neues Feld *Symboltabelle zyklisch neu laden (s)* (`catalog_refresh_s`, Standard 900, mindestens 60, 0 = aus) fängt auch Verschiebungen ohne Fehler ab.
+
+### Neu
+- Button **Symbole neu laden** an S7CommPlus-Verbindungen, Endpunkt `POST /api/connections/{id}/reload-symbols` und MCP-Werkzeug `reload_symbols` (Schreib-Token, Änderungsprotokoll). Lädt beim nächsten Lesezyklus neu, die Verbindung läuft weiter. Die Meldung „Datentyp … nicht lesbar“ verweist jetzt darauf statt auf „Verbindung neu starten“.
+
 ## [0.28.0] – 2026-12-17
 
 Keine inkompatiblen Änderungen (kein BREAKING). Update wie gewohnt. Gespeicherte S7CommPlus-Adressen mit falsch dekodierten Umlauten werden beim ersten Start automatisch korrigiert.

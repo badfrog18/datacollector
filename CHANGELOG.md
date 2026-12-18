@@ -4,6 +4,21 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.28.2] – 2026-12-18
+
+Keine inkompatiblen Änderungen (kein BREAKING).
+
+### Behoben
+- **MSSQL-Ziel kam bei vielen Werten nicht hinterher** (hoch, Issue #59). `pymssql` schreibt mit `executemany` Zeile für Zeile, die Schreibrate war also 1 ÷ Netzwerk-Rundlauf (gemessen ~140–300 Zeilen/s); bei 100 Verbindungen à 20 Variablen im Sekundentakt wuchs der Puffer ständig. Das MSSQL-Ziel schreibt jetzt per Bulk Copy (`bulk_copy`, BCP) im Zeilen- und Spaltenformat. Die Spaltenpositionen werden per Name aus `sys.columns` ermittelt (auch für selbst angelegte Tabellen und die nachträglich angehängte Spalte `einheit`), ohne `TABLOCK`, mit `CHECK_CONSTRAINTS`/`FIRE_TRIGGERS` (nur `INSERT`-Recht nötig). Ergebnis in der Tabelle identisch zu vorher. Lehnt der Server BCP ab (kein Verbindungsfehler), wird der Stapel per INSERT geschrieben, einmal geloggt und BCP nach 10 min erneut versucht. Lasttest 100 × 20 @ 1 s mit ~3 ms Rundlauf: vorher 283 Zeilen/s und wachsender Puffer, jetzt 2000/s stabil.
+- **Nachschreiben vom Festplatten-Puffer war unter Last sehr langsam** (mittel, alle Ziele). Sobald etwas auf der Platte lag, schrieb jeder Lesezyklus jeder Verbindung einzeln in den Festplatten-Puffer (SQLite-Commit je Aufruf, aus vielen Threads gleichzeitig). Jetzt sammeln die Verbindungen immer im Speicher, der Schreib-Thread lagert gebündelt aus (Notbremse ab 200 000 Werten im Speicher). Nach 50 s Ausfall mit 100 000 gepufferten Werten war der Puffer in unter 10 s statt ~70 s abgebaut.
+
+### Sicherheit
+- Sicherheitsprüfung vor dem Release: kein kritischer Befund, `pip-audit` ohne bekannte Schwachstellen. Behoben (hoch, nur in dieser Version entstanden, nie veröffentlicht): Bei einem Ausfall des Ziels mit Rückstand im Festplatten-Puffer löste jeder Lesezyklus einen sofortigen Schreibversuch aus (gemessen ~90 statt 0,5 Verbindungs-/Anmeldeversuche pro Sekunde; bei falschem Passwort Anmeldeflut und Kontosperre). Während eines Ausfalls bleibt es jetzt beim 2-s-Takt.
+  Ebenfalls behoben (mittel, ebenfalls nur in dieser Version entstanden): Griff die Notbremse für den Speicherpuffer, während gerade ein Stapel aus dem Speicher geschrieben wurde, konnten bis zu 5000 Werte doppelt geschrieben oder verloren werden. Und (niedrig) BCP setzt den Tabellennamen jetzt in Klammern, damit reservierte Namen wie `order` nicht auf INSERT zurückfallen.
+  Offen (dokumentiert, nächste Version): NaN/±unendlich oder Texte, die SQL Server ablehnt, blockieren das MSSQL-Ziel dauerhaft statt verworfen zu werden (mittel, schon vor 0.28.2); ein harter Absturz verliert bis zu 200 000 Werte aus dem Speicher (niedrig); Zeilen über 8 KB gehen nur per INSERT-Fallback (niedrig).
+
+Geprüft: MariaDB (PyMySQL fasst `executemany` zu einem mehrzeiligen INSERT zusammen, ~69 000 Zeilen/s) und PostgreSQL (psycopg 3 im Pipeline-Modus, ~87 000 Zeilen/s) sowie InfluxDB (ein HTTP-Request je Stapel) haben das Problem nicht.
+
 ## [0.28.1] – 2026-12-18
 
 Keine inkompatiblen Änderungen (kein BREAKING).

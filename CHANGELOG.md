@@ -4,6 +4,8 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.28.1] – 2026-12-18
+
 Keine inkompatiblen Änderungen (kein BREAKING).
 
 ### Behoben

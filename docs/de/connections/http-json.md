@@ -3,7 +3,7 @@
 Universeller Adapter für alles, was Werte als JSON über HTTP liefert (Wechselrichter-APIs, Wallboxen, eigene Skripte).
 
 * **Basis-URL**, z. B. `http://192.168.178.30/api/v1/data`; Methode GET oder POST (mit Body); Anmeldung keine/Basic/Digest/Bearer-Token; zusätzliche Header (z. B. `X-Api-Key: …`; Werte werden nach dem Speichern als `********` angezeigt und bleiben erhalten, solange die Zeile unverändert bleibt – ändert sich die Adresse, neu eingeben).
-* Pro Variable: optionaler **Pfad** (wird an die Basis-URL angehängt oder ist eine eigene volle URL) und **JSON-Pfad** wie `data.power` oder `sensors[0].value`. Liefert die URL nur eine Zahl, JSON-Pfad leer lassen.
+* Pro Variable: optionaler **Pfad** (wird an die Basis-URL angehängt oder ist eine eigene volle URL; Anmeldung, zusätzliche Header, Methode und Body gelten nur für den Host der Basis-URL – eine volle URL auf einen anderen Host wird ohne Anmeldung per GET abgefragt) und **JSON-Pfad** wie `data.power` oder `sensors[0].value`. Liefert die URL nur eine Zahl, JSON-Pfad leer lassen.
 * Jede verschiedene URL wird pro Zyklus nur einmal abgerufen. **Variablen suchen** listet alle Werte der Basis-URL.
 * HTTPS-Zertifikate werden geprüft; abschaltbar mit *TLS-Zertifikat prüfen: nein* (nur im eigenen Netz).
 

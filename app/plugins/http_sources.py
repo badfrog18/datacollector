@@ -5,7 +5,7 @@ from urllib.parse import quote, urljoin
 
 from .. import meter
 from .base import ConnectionPlugin, Field
-from ._http import extract, get_json, leaves_items, session
+from ._http import anon_session, extract, get_json, leaves_items, same_origin, session
 
 DTYPES = ["auto", "zahl", "bool", "text"]
 
@@ -52,6 +52,8 @@ class HttpJsonPlugin(_HttpBase):
         Field("datatype", "Datentyp", "select", "auto", options=DTYPES),
     ]
 
+    anon_s = None
+
     def connect(self):
         self.s = session(self.params)
         get_json(self.s, self.params["base_url"].strip(), self.timeout, self.params.get("method") or "GET",
@@ -61,9 +63,25 @@ class HttpJsonPlugin(_HttpBase):
         base = self.params["base_url"].strip()
         if not path:
             return base
-        if path.startswith("http"):
+        if path.lower().startswith(("http://", "https://")):
             return path
         return base.rstrip("/") + "/" + path.lstrip("/")
+
+    def _request(self, url):
+        """Zugangsdaten, Zusatz-Header, Methode und Body nur an den Ursprung der Basis-URL. Eine volle URL
+        im Pfad auf einen anderen Host (oder https -> http) wird ohne Anmeldung per GET abgefragt; sonst
+        ließen sich die gespeicherten Zugangsdaten über eine Variable an einen fremden Server schicken."""
+        if same_origin(self.params["base_url"].strip(), url):
+            return get_json(self.s, url, self.timeout, self.params.get("method") or "GET", self.params.get("body"))
+        if self.anon_s is None:
+            self.anon_s = anon_session(self.params)
+        return get_json(self.anon_s, url, self.timeout)
+
+    def disconnect(self):
+        super().disconnect()
+        if self.anon_s is not None:
+            self.anon_s.close()
+            self.anon_s = None
 
     def read(self, variables):
         out, cache = {}, {}
@@ -72,8 +90,7 @@ class HttpJsonPlugin(_HttpBase):
             try:
                 if url not in cache:
                     try:
-                        cache[url] = get_json(self.s, url, self.timeout, self.params.get("method") or "GET",
-                                              self.params.get("body"))
+                        cache[url] = self._request(url)
                     except Exception as e:
                         cache[url] = e
                 doc = cache[url]

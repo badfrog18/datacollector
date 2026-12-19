@@ -11,6 +11,7 @@ Geschrieben wird der bereinigte Stand. Ohne Tausch/Überlauf ist er identisch mi
 from __future__ import annotations
 
 import logging
+import math
 import threading
 import time
 from datetime import datetime, timedelta
@@ -185,12 +186,17 @@ def _next(dt: datetime, period: str) -> datetime:
 
 def bounds(start: float, end: float, period: str, cfg: dict | None = None, limit: int = 2000) -> list[float]:
     """Grenzen der Zeiträume (Ortszeit) als Unix-Sekunden, erste <= start, letzte >= end."""
+    if not (math.isfinite(start) and math.isfinite(end)) or start > end:
+        raise ValueError("Zeitbereich ungültig")
     sd = _stichtag(cfg or {})
-    b = _floor(datetime.fromtimestamp(start), period, sd)
-    out = [b.timestamp()]
-    while out[-1] < end and len(out) <= limit:
-        b = _next(b, period)
-        out.append(b.timestamp())
+    try:
+        b = _floor(datetime.fromtimestamp(start), period, sd)
+        out = [b.timestamp()]
+        while out[-1] < end and len(out) <= limit:
+            b = _next(b, period)
+            out.append(b.timestamp())
+    except (OverflowError, OSError, ValueError):
+        raise ValueError("Zeitbereich außerhalb des gültigen Datumsbereichs") from None
     return out
 
 

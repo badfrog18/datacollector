@@ -2,16 +2,47 @@
 from __future__ import annotations
 
 import json
+from urllib.parse import urlsplit
 
 from .mqtt import _leaves, convert, json_path
 
 MAX_BROWSE = 3000
+_DEFAULT_PORT = {"http": 80, "https": 443}
+
+
+def _new_session_class():
+    import requests
+    from requests.hooks import default_hooks
+
+    class _Session(requests.Session):
+        """requests.Session, die bei einer Weiterleitung auf einen anderen Host (oder https -> http) neben
+        "Authorization" auch die eigenen Zusatz-Header (X-Api-Key …) entfernt. requests selbst entfernt nur
+        "Authorization"; http -> https auf demselben Host (Standard-Ports) behält alles."""
+        secret_headers: tuple = ()
+
+        def rebuild_auth(self, prepared_request, response):
+            super().rebuild_auth(prepared_request, response)
+            if self.should_strip_auth(response.request.url, prepared_request.url):
+                for k in self.secret_headers:
+                    prepared_request.headers.pop(k, None)
+                prepared_request.hooks = default_hooks()   # Digest beantwortet sonst die 401 des fremden Hosts
+
+    return _Session
+
+
+_SESSION_CLS = None
+
+
+def _session_cls():
+    global _SESSION_CLS
+    if _SESSION_CLS is None:
+        _SESSION_CLS = _new_session_class()
+    return _SESSION_CLS
 
 
 def session(params: dict, auth_mode: str | None = None):
-    import requests
     from requests.auth import HTTPBasicAuth, HTTPDigestAuth
-    s = requests.Session()
+    s = _session_cls()()
     s.verify = params.get("verify_tls", "ja") != "nein"
     mode = auth_mode or params.get("auth") or "keine"
     user, pw = params.get("username") or "", params.get("password") or ""
@@ -25,7 +56,37 @@ def session(params: dict, auth_mode: str | None = None):
         if ":" in line:
             k, v = line.split(":", 1)
             s.headers[k.strip()] = v.strip()
+            s.secret_headers += (k.strip(),)
     return s
+
+
+def anon_session(params: dict):
+    """Sitzung ohne Anmeldung, Zusatz-Header und Cookies der Verbindung (für fremde Hosts), TLS-Prüfung wie dort."""
+    s = _session_cls()()
+    s.verify = params.get("verify_tls", "ja") != "nein"
+    return s
+
+
+def _origin(url: str):
+    p = urlsplit(url)
+    scheme = p.scheme.lower()
+    try:
+        port = p.port
+    except ValueError:
+        port = None
+    return scheme, (p.hostname or "").lower(), port or _DEFAULT_PORT.get(scheme)
+
+
+def same_origin(base: str, url: str) -> bool:
+    """url gehört zum Ursprung von base (Schema, Host, Port). http -> https auf demselben Host mit
+    Standard-Ports (80 -> 443) zählt dazu, https -> http (Downgrade) nicht."""
+    sa, ha, pa = _origin(base)
+    sb, hb, pb = _origin(url)
+    if not ha or ha != hb:
+        return False
+    if sa == sb:
+        return pa == pb
+    return (sa, pa, sb, pb) == ("http", 80, "https", 443)
 
 
 def get_json(sess, url, timeout, method="GET", body=None):
@@ -60,4 +121,4 @@ def leaves_items(doc, make_params, prefix_label=""):
     return items
 
 
-__all__ = ["session", "get_json", "extract", "leaves_items", "json"]
+__all__ = ["session", "anon_session", "same_origin", "get_json", "extract", "leaves_items", "json"]

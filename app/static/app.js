@@ -64,7 +64,7 @@ const strToTags = s => Object.fromEntries(s.split(",").map(x => x.trim()).filter
 function commonConnFields(c) {
   return `
   <label>Name *<input name="_name" value="${esc(c.name)}" required></label>
-  <label>Abfrageintervall (s)<input name="_interval" type="number" step="0.1" min="0.1" value="${c.interval_s ?? 5}"></label>
+  <label>Abfrageintervall (s)<input name="_interval" type="number" step="0.1" min="0.1" value="${esc(c.interval_s ?? 5)}"></label>
   <label>Measurement / Tabelle<input name="_measurement" value="${esc(c.measurement)}" placeholder="Standard: Verbindungsname"><span class="help">InfluxDB-Measurement. Bei SQL mit „Eigene Tabelle je Measurement“ der Tabellenname (fehlt sie, wird sie angelegt).</span></label>
   <label>Tags<input name="_tags" value="${esc(tagsToStr(c.tags))}" placeholder="standort=keller, anlage=pv"></label>
   <div class="full"><span class="lbl">Schreiben nach</span><div class="row">${TARGETS.map(t =>
@@ -82,9 +82,9 @@ function writeFields(w, isVar) {
   const mode = w.mode || (isVar ? "" : "immer");
   return `<label>Schreiben<select name="_wmode">${opts.map(([k, l]) => `<option value="${k}"${k === mode ? " selected" : ""}>${l}</option>`).join("")}</select>
       <span class="help">„nur bei Änderung“ spart Speicher bei langsam veränderlichen Werten</span></label>
-    <label>Totzone<input name="_wdead" type="number" step="any" min="0" value="${w.deadband ?? ""}" placeholder="${isVar ? "wie Verbindung" : "0 = jede Änderung"}">
+    <label>Totzone<input name="_wdead" type="number" step="any" min="0" value="${esc(w.deadband)}" placeholder="${isVar ? "wie Verbindung" : "0 = jede Änderung"}">
       <span class="help">Geschrieben wird erst, wenn sich der Wert um mehr als diesen Betrag ändert (z. B. 0,5 °C)</span></label>
-    <label>Spätestens schreiben nach (s)<input name="_wbeat" type="number" step="1" min="0" value="${w.heartbeat_s ?? ""}" placeholder="${isVar ? "wie Verbindung" : "600"}">
+    <label>Spätestens schreiben nach (s)<input name="_wbeat" type="number" step="1" min="0" value="${esc(w.heartbeat_s)}" placeholder="${isVar ? "wie Verbindung" : "600"}">
       <span class="help">Pflicht-Schreiben, damit im Verlauf keine Lücken entstehen. 0 = nie</span></label>
     <label class="full">Aufzeichnen nur wenn<input name="_wcond" maxlength="1000" value="${esc(w.condition || "")}" placeholder="${isVar ? "wie Verbindung" : "leer = immer"}">
       <span class="help">${isVar ? "Ersetzt die Bedingung der Verbindung. 1 = immer aufzeichnen."
@@ -289,7 +289,7 @@ function renderVars(c, box) {
   $(".vars tbody", box).innerHTML = c.variables.map(v => `<tr data-vid="${v.id}">
     <td><input type="checkbox" class="vsel"></td>
     <td><input type="checkbox" class="venable"${v.enabled ? " checked" : ""}></td>
-    <td><span translate="no">${esc(v.name)}</span>${v.scale !== 1 || v.offset !== 0 ? `<br><span class="help">×${v.scale} + ${v.offset}</span>` : ""}${v.interval_s > 0 ? `<br><span class="help">alle ${v.interval_s} s</span>` : ""}</td>
+    <td><span translate="no">${esc(v.name)}</span>${v.scale !== 1 || v.offset !== 0 ? `<br><span class="help">×${esc(v.scale)} + ${esc(v.offset)}</span>` : ""}${v.interval_s > 0 ? `<br><span class="help">alle ${esc(v.interval_s)} s</span>` : ""}</td>
     <td>${varDesc(v, p)}</td><td class="val">–</td><td class="ts muted">–</td>
     <td><button class="vedit">Bearbeiten</button> <button class="vdel danger">✕</button></td></tr>`).join("")
     || `<tr><td colspan="7" class="muted">Noch keine Variablen. „+ Variable“ oder „Variablen suchen“.</td></tr>`;
@@ -433,13 +433,13 @@ function editVar(c, v) {
   openDialog(`<h2 class="full">${v.id ? "Variable bearbeiten" : "Neue Variable"}</h2>
     <label>Name (Feldname in InfluxDB) *<input name="_name" value="${esc(v.name)}" required></label>
     ${p.variable_fields.map(f => fieldHtml(f, v.params[f.key])).join("")}
-    <label>Faktor<input name="_scale" type="number" step="any" value="${v.scale}"></label>
-    <label>Offset<input name="_offset" type="number" step="any" value="${v.offset}"></label>
+    <label>Faktor<input name="_scale" type="number" step="any" value="${esc(v.scale)}"></label>
+    <label>Offset<input name="_offset" type="number" step="any" value="${esc(v.offset)}"></label>
     <label>Einheit<input name="_unit" list="unitList" maxlength="16" value="${esc(unitOf(v))}" placeholder="z. B. W, kWh, °C">${unitList("unitList")}
       <span class="help">Erscheint in der Liste, im Verlauf, bei Alarmen und (je nach Datenbank) in den gespeicherten Daten. Faktor so wählen, dass der Wert in dieser Einheit ankommt.</span></label>
     <label>Measurement / Tabelle (optional)<input name="_measurement" value="${esc(v.measurement)}" placeholder="wie Verbindung"><span class="help">Eigene Tabelle nur für diese Variable (SQL: „Eigene Tabelle je Measurement“)</span></label>
     <label>Zusätzliche Tags<input name="_tags" value="${esc(tagsToStr(v.tags))}"></label>
-    <label>Abfrageintervall (s)<input name="_interval" type="number" step="0.1" min="0" max="604800" value="${v.interval_s > 0 ? v.interval_s : ""}" placeholder="wie Verbindung (${c.interval_s} s)">
+    <label>Abfrageintervall (s)<input name="_interval" type="number" step="0.1" min="0" max="604800" value="${v.interval_s > 0 ? esc(v.interval_s) : ""}" placeholder="wie Verbindung (${esc(c.interval_s)} s)">
       <span class="help">Eigenes Intervall nur für diese Variable, z. B. 1 s für Leistung, 3600 s für Zählerstände. Leer = wie Verbindung</span></label>
     ${writeFields(v.write || {}, true)}
     ${meterFields(v.meter, v.id)}`,

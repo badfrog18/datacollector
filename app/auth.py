@@ -295,23 +295,53 @@ def local_window_admin():
 # ---------- Schutz gegen Passwort-Raten ----------
 _FAILS: dict[str, list[float]] = {}
 FAIL_MAX, FAIL_WINDOW, LOCK_S = 5, 300, 300
+FAIL_KEYS_MAX = 5000      # mehr Schlüssel (IPs/Namen) -> abgelaufene entfernen, notfalls die ältesten
 
 
 def locked(key) -> float:
     """Restsperrzeit in s. Je Benutzername 5, je IP-Adresse 20 Fehlversuche in 5 min."""
     now = time.time()
     lst = [t for t in _FAILS.get(key, []) if now - t < FAIL_WINDOW]
-    _FAILS[key] = lst
+    if lst:
+        _FAILS[key] = lst
+    else:
+        _FAILS.pop(key, None)
+        return 0
     limit = FAIL_MAX * 4 if key.startswith(("ip:", "basic:", "token:")) else FAIL_MAX
     return (lst[-1] + LOCK_S - now) if len(lst) >= limit else 0
 
 
 def failed(key):
     _FAILS.setdefault(key, []).append(time.time())
+    if len(_FAILS) > FAIL_KEYS_MAX:
+        _prune_fails()
+
+
+def _prune_fails():
+    now = time.time()
+    for k in [k for k, lst in _FAILS.items() if not lst or now - lst[-1] >= FAIL_WINDOW]:
+        _FAILS.pop(k, None)
+    if len(_FAILS) > FAIL_KEYS_MAX:   # alle noch aktiv: die mit dem ältesten letzten Versuch zuerst
+        for k in sorted(_FAILS, key=lambda k: _FAILS[k][-1])[:len(_FAILS) - FAIL_KEYS_MAX]:
+            _FAILS.pop(k, None)
 
 
 def cleared(key):
     _FAILS.pop(key, None)
+
+
+def user_lock_key(username: str) -> str:
+    """Sperrschlüssel je Benutzer, normalisiert wie die Anmeldung: DOMAENE\\ entfernen (_norm_name) und bei
+    aktivem AD „@domäne“ abtrennen (wie ldap_authenticate). So zählen „D1\\admin“, „D2\\admin“ und
+    „admin@firma.local“ auf denselben Zähler wie „admin“."""
+    u = _norm_name(str(username or ""))
+    try:
+        cfg = ldap_settings()
+    except Exception:
+        cfg = {}
+    if cfg.get("enabled"):
+        u = _ldap_name(cfg, u)
+    return "user:" + u.strip().lower()
 
 
 # ---------- Anmeldung ----------
@@ -458,10 +488,17 @@ def _groups_of(conn, cfg, user_dn, depth=6):
     return seen
 
 
+def _ldap_name(cfg: dict, username: str) -> str:
+    """„benutzer@domäne“ -> „benutzer“, wenn die Domäne die eingestellte ist."""
+    if cfg.get("domain") and username.lower().endswith("@" + cfg["domain"].lower()):
+        return username.split("@")[0]
+    return username
+
+
 def ldap_authenticate(cfg, username, password, detail=False):
     if not cfg.get("server") or not cfg.get("base_dn"):
         raise LoginError("Domänen-Anmeldung: Server und Basis-DN eintragen")
-    username = username.split("@")[0] if cfg.get("domain") and username.lower().endswith("@" + cfg["domain"].lower()) else username
+    username = _ldap_name(cfg, username)
     flt = (cfg.get("user_filter") or LDAP_DEFAULT["user_filter"]).replace("{user}", _esc(username))
     attrs = ATTRS
     if cfg.get("bind_user"):

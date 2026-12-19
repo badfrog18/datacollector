@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import sqlite3
 import threading
@@ -270,6 +271,19 @@ def _prep(data, cols):
 
 
 MAX_INTERVAL_S = 7 * 86400
+
+
+def finite_num(x, label: str, lo: float = -1e15, hi: float = 1e15) -> float:
+    """Zahl (auch als Text "1.5") im Bereich lo..hi, nicht NaN/unendlich, kein bool – sonst ValueError."""
+    if isinstance(x, bool):
+        raise ValueError(f"{label}: Zahl erwartet")
+    try:
+        f = float(x)
+    except (TypeError, ValueError):
+        raise ValueError(f"{label}: Zahl erwartet") from None
+    if not math.isfinite(f) or not lo <= f <= hi:
+        raise ValueError(f"{label}: Zahl von {lo:g} bis {hi:g} erwartet")
+    return f
 
 
 def var_interval(x) -> float:

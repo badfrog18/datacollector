@@ -231,7 +231,8 @@ class InfluxBackend:
 
     @staticmethod
     def _s(x):
-        return '"' + str(x).replace("\\", "\\\\").replace('"', '\\"') + '"'
+        # wie InfluxTarget: auch ${ entschärfen, Flux wertet ${…} in Zeichenketten sonst als Ausdruck aus
+        return '"' + str(x).replace("\\", "\\\\").replace('"', '\\"').replace("${", "\\${") + '"'
 
     def _base(self, a, b):
         return (f'import "types"\ndata = from(bucket: {self._s(self.bucket)})\n'

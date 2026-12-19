@@ -6,6 +6,7 @@ import csv
 import io
 import json
 import logging
+import math
 import os
 import re
 import secrets
@@ -17,6 +18,8 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.routing import Route
@@ -50,7 +53,7 @@ logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
 log = logging.getLogger("datacollector")
 diag.install_log_handler()
 STATIC = os.path.join(os.path.dirname(__file__), "static")
-VERSION = "0.28.3"
+VERSION = "0.28.4"
 
 
 @asynccontextmanager
@@ -84,6 +87,23 @@ async def lifespan(app):
 
 
 app = FastAPI(title="Datencollector", version=VERSION, lifespan=lifespan, docs_url=None, redoc_url=None)
+
+
+def _json_safe(x):
+    """NaN/±unendlich als Text, damit die Fehlermeldung selbst gültiges JSON bleibt."""
+    if isinstance(x, float) and not math.isfinite(x):
+        return str(x)
+    if isinstance(x, dict):
+        return {k: _json_safe(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [_json_safe(v) for v in x]
+    return x
+
+
+@app.exception_handler(RequestValidationError)
+async def _validation_error(request: Request, exc: RequestValidationError):
+    # Standard-Handler gibt die abgelehnte Eingabe zurück; bei NaN/Infinity scheitert dessen JSON -> HTTP 500
+    return JSONResponse(status_code=422, content={"detail": _json_safe(jsonable_encoder(exc.errors()))})
 
 
 def _monitor_states():
@@ -244,16 +264,41 @@ def _current_user(request: Request):
             name, _, pw = base64.b64decode(hdr[6:]).decode().partition(":")
         except Exception:
             return None
-        key = f"basic:{_client_ip(request)}"
-        if auth.locked(key):
+        # IP- und Benutzer-Zähler wie bei /api/login. Der IP-Zähler wird bei Erfolg NICHT gelöscht: sonst
+        # setzt ein gültiges Zweitkonto (z. B. Betrachter) das Raten auf andere Konten immer wieder zurück.
+        ip = _client_ip(request)
+        ip_key, user_key = f"basic:{ip}", auth.user_lock_key(name)
+        if auth.locked(ip_key) or auth.locked(user_key):
             return None
         try:
             u = auth.login(name, pw)
-            auth.cleared(key)
+            auth.cleared(user_key)
             return u
         except auth.LoginError:
-            auth.failed(key)
+            auth.failed(ip_key)
+            auth.failed(user_key)
+            if auth.locked(ip_key) or auth.locked(user_key):
+                _basic_lock_log(ip, name)
     return None
+
+
+_BASIC_LOGGED: dict[str, float] = {}
+
+
+def _basic_lock_log(ip: str, name: str):
+    """Sperre nach Basic-Auth-Fehlversuchen protokollieren, höchstens einmal je IP und Sperrzeit."""
+    now = time.time()
+    if now - _BASIC_LOGGED.get(ip, 0) < auth.LOCK_S:
+        return
+    if len(_BASIC_LOGGED) > 1000:
+        _BASIC_LOGGED.clear()
+    _BASIC_LOGGED[ip] = now
+    log.warning("Basic-Auth: zu viele Fehlversuche von %s (zuletzt Benutzer %r) – gesperrt für %d min",
+                ip, str(name)[:60], auth.LOCK_S // 60)
+    try:
+        auth.audit(str(name)[:60] or "?", "Basic-Auth gesperrt (zu viele Fehlversuche)", ip)
+    except Exception:
+        pass
 
 
 AUDIT_TEXT = [
@@ -443,7 +488,8 @@ class LoginIn(BaseModel):
 @app.post("/api/login")
 async def api_login(li: LoginIn, request: Request):
     ip = _client_ip(request)
-    for key in (f"ip:{ip}", f"user:{li.username.strip().lower()}"):
+    ukey = auth.user_lock_key(li.username)
+    for key in (f"ip:{ip}", ukey):
         wait = auth.locked(key)
         if wait:
             raise HTTPException(429, f"Zu viele Fehlversuche. Bitte in {int(wait // 60) + 1} min erneut versuchen.")
@@ -451,11 +497,11 @@ async def api_login(li: LoginIn, request: Request):
         u = await run_in_threadpool(auth.login, li.username, li.password)
     except auth.LoginError as e:
         auth.failed(f"ip:{ip}")
-        auth.failed(f"user:{li.username.strip().lower()}")
+        auth.failed(ukey)
         await run_in_threadpool(auth.audit, li.username.strip()[:60] or "?", "Anmeldung fehlgeschlagen", f"{ip}: {e}")
         raise HTTPException(401, str(e))
-    auth.cleared(f"ip:{ip}")
-    auth.cleared(f"user:{li.username.strip().lower()}")
+    # IP-Zähler bleibt stehen (läuft nach 5 min ab): ein gültiges Zweitkonto hebt die Sperre nicht auf
+    auth.cleared(ukey)
     if u["id"] == 0:  # Notfall-Admin aus WEBUI_PASSWORD: Datensatz anlegen bzw. wieder freischalten
         ex = auth.get_user(username=u["username"])
         if ex is None:
@@ -876,9 +922,23 @@ def _check_var(conn_type: str, params: dict, write: dict | None = None):
     _check_write(write)
 
 
-def _check_write(write: dict | None):
-    """Schreibmodus prüfen: Bedingung (bedingtes Aufzeichnen) muss Text mit gültiger Formel-Syntax sein."""
-    cond = (write or {}).get("condition")
+def _check_write(write: dict | None, patch: bool = False):
+    """Schreibmodus prüfen: mode immer/aenderung, Totzone und Pflicht-Schreibabstand als endliche Zahl,
+    Bedingung mit gültiger Formel-Syntax. Sonst landeten beliebige Texte in der Datenbank und in der
+    Oberfläche. Leer/None heißt „nicht gesetzt“ (bei patch=True: Schlüssel entfernen)."""
+    if write is None:
+        return
+    if not isinstance(write, dict):
+        raise ValueError("Schreibmodus: Objekt erwartet")
+    if write.get("mode") not in (None, "", "immer", "aenderung"):
+        raise ValueError("Schreibmodus: „immer“ oder „aenderung“ erwartet")
+    for k, label, hi in (("deadband", "Totzone", math.inf), ("heartbeat_s", "Spätestens schreiben nach (s)", 10 ** 7)):
+        x = write.get(k)
+        if x in (None, ""):
+            continue
+        if isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(x) or not 0 <= x <= hi:
+            raise ValueError(f"{label}: Zahl ab 0 erwartet" + (f" (höchstens {hi})" if hi != math.inf else ""))
+    cond = write.get("condition")
     if cond in (None, ""):
         return
     if not isinstance(cond, str):
@@ -1086,7 +1146,9 @@ def bulk_update_conns(b: ConnBulk, request: Request):
         _sql_guard(request, known[cid]["type"])
     if b.action == "update":
         try:
-            _check_write((b.set or {}).get("write_patch"))
+            _check_write((b.set or {}).get("write_patch"), patch=True)
+            if (b.set or {}).get("interval_s") not in (None, ""):
+                b.set["interval_s"] = store.finite_num(b.set["interval_s"], "Abfrageintervall", 0, 10 ** 7)
         except ValueError as e:
             raise HTTPException(400, str(e))
     for cid in ids:
@@ -1422,10 +1484,21 @@ def bulk_update_vars(cid: int, b: BulkUpdate, request: Request):
             raise HTTPException(400, "Abfrageintervall: Zahl erwartet")
         if not 0 <= iv_set <= store.MAX_INTERVAL_S:
             raise HTTPException(400, "Abfrageintervall: 0 (wie Verbindung) bis 604800 s")
+    bulk_vals = {}
     try:
         if not b.delete:
             _check_write(b.set.get("write"))
-            _check_write(b.set.get("write_patch"))
+            _check_write(b.set.get("write_patch"), patch=True)
+            for k in ("scale", "offset"):
+                if k in b.set:
+                    bulk_vals[k] = store.finite_num(b.set[k], {"scale": "Faktor", "offset": "Offset"}[k])
+            if "enabled" in b.set:
+                bulk_vals["enabled"] = bool(b.set["enabled"])
+            if "measurement" in b.set:
+                m = b.set["measurement"]
+                if m is not None and not isinstance(m, str):
+                    raise ValueError("Measurement: Text erwartet")
+                bulk_vals["measurement"] = (m or "")[:200]
     except ValueError as e:
         raise HTTPException(400, str(e))
     if not b.delete and b.set.get("params"):  # erst alle prüfen, damit nicht nur ein Teil geändert wird
@@ -1442,7 +1515,7 @@ def bulk_update_vars(cid: int, b: BulkUpdate, request: Request):
         data = {}
         for k in ("enabled", "scale", "offset", "measurement"):
             if k in s_:
-                data[k] = s_[k]
+                data[k] = bulk_vals[k]
         if "unit" in s_:
             data["unit"] = unit_set
             if (v.get("meter") or {}).get("kind"):
@@ -1783,8 +1856,8 @@ class HistoryQuery(BaseModel):
     connection: str
     measurement: str
     fields: list[str]
-    start: float          # Unix-Sekunden
-    end: float
+    start: float = PField(allow_inf_nan=False)  # Unix-Sekunden
+    end: float = PField(allow_inf_nan=False)
     points: int = PField(800, ge=50, le=5000)
 
 
@@ -1803,15 +1876,37 @@ def _meter_cfg(connection, field):
     return (_var_cfg(connection, field) or {}).get("meter") or {}
 
 
+MAX_RANGE_S = 20 * 366 * 86400
+MAX_TS = 253_000_000_000    # ~ Jahr 9990, darüber scheitert datetime
+
+
+def _check_range(start, end):
+    """Zeitbereich einer Abfrage: endlich, ab 1970, start < end, höchstens 20 Jahre (sonst 400 statt 500)."""
+    try:
+        start, end = float(start), float(end)
+    except (TypeError, ValueError):
+        raise HTTPException(400, "Zeitbereich: Zahl erwartet") from None
+    if not (math.isfinite(start) and math.isfinite(end)) or start < 0 or end > MAX_TS:
+        raise HTTPException(400, "Zeitbereich ungültig")
+    if start >= end:
+        raise HTTPException(400, "Zeitbereich: Beginn muss vor dem Ende liegen")
+    if end - start > MAX_RANGE_S:
+        raise HTTPException(400, "Zeitbereich zu groß (höchstens 20 Jahre)")
+
+
 async def _consumption(target_id, connection, measurement, fields, start, end, period):
     """Verbrauch je Zeitraum aus dem (bereinigten) Zählerstand: {feld: [[von, bis, verbrauch, stand_von, stand_bis]]}"""
+    _check_range(start, end)
     t = store.get_target(target_id)
     if not t:
         raise HTTPException(404, "Datenbank nicht gefunden")
     if period not in meter_mod.PERIODS:
         raise HTTPException(400, "Unbekannter Zeitraum")
     cfgs = {f: _meter_cfg(connection, f) for f in fields}
-    bnds = {f: meter_mod.bounds(start, end, period, cfgs[f]) for f in fields}
+    try:
+        bnds = {f: meter_mod.bounds(start, end, period, cfgs[f]) for f in fields}
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
     if any(len(b) > 2000 for b in bnds.values()):
         raise HTTPException(400, "Zu viele Balken – größeren Zeitraum je Balken wählen")
     q0 = min(b[0] for b in bnds.values()) - (7 * 86400 if period != "stunde" else 86400)   # Stand davor
@@ -1832,8 +1927,8 @@ class ConsumptionQuery(BaseModel):
     connection: str
     measurement: str
     fields: list[str] = PField(max_length=8)
-    start: float
-    end: float
+    start: float = PField(allow_inf_nan=False)
+    end: float = PField(allow_inf_nan=False)
     period: str = "tag"
 
 
@@ -1846,6 +1941,7 @@ async def _history(target_id, connection, measurement, fields, start, end, point
     t = store.get_target(target_id)
     if not t:
         raise HTTPException(404, "Datenbank nicht gefunden")
+    _check_range(start, end)
     if not fields:
         return {}, 1
     span = max(1.0, end - start)
@@ -1930,8 +2026,8 @@ def _meter_pub(connection, field):
 
 
 class ViewRange(BaseModel):
-    start: float
-    end: float
+    start: float = PField(allow_inf_nan=False)
+    end: float = PField(allow_inf_nan=False)
     points: int = PField(800, ge=50, le=5000)
 
 

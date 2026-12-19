@@ -207,9 +207,14 @@ def decrypt(data: bytes, pw: str, max_size: int) -> bytes:
                 raise RemoteError("Verschlüsselte Sicherung: bitte Passphrase angeben")
             z.setpassword(pw.encode("utf-8"))
             try:
-                return z.read(infos[0])
+                # Nur max_size + 1 Bytes lesen, nicht der Größenangabe im Zip-Kopf vertrauen
+                with z.open(infos[0]) as f:
+                    out = f.read(max_size + 1)
             except RuntimeError:
                 raise RemoteError("Falsche Passphrase")
+            if len(out) > max_size:
+                raise RemoteError("Datei zu groß")
+            return out
     except (pyzipper.BadZipFile, EOFError):
         raise RemoteError("Keine gültige Zip-Datei")
 

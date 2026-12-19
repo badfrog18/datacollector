@@ -4,6 +4,26 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.28.4] – 2026-12-19
+
+Sicherheits-Patch nach einer externen Prüfung (Gemini) von v0.28.3, Befunde am Code nachgeprüft. Keine inkompatiblen Änderungen (kein BREAKING).
+
+**Verhaltenshinweis HTTP/REST (JSON):** Steht im Variablen-Pfad eine volle URL auf einen *anderen* Host als die Basis-URL (oder `http://` bei einer `https://`-Basis-URL), wird sie jetzt **per GET, ohne Body und ohne Anmeldung, zusätzliche Header und Cookies** der Verbindung abgefragt. Bisher gingen Methode, Body und Zugangsdaten mit. Braucht dieser andere Host eine Anmeldung, dafür eine eigene Verbindung anlegen. URLs auf demselben Host funktionieren unverändert.
+
+### Sicherheit
+- **HTTP/REST (JSON): Zugangsdaten an fremde Hosts** (mittel bis hoch, F-01). Mit einer vollen URL im Variablen-Pfad (Bearbeiter-Konto oder Schreib-Token, z. B. MCP `add_variables`) ließen sich Passwort, Bearer-Token und eigene Header wie `X-Api-Key` der Verbindung an einen beliebigen Server schicken. Jetzt gehen sie nur noch an den Ursprung der Basis-URL (Schema, Host, Port; `http` → `https` auf demselben Host zählt dazu), siehe Verhaltenshinweis oben.
+- **Weiterleitungen (alle HTTP-Quellen):** Leitet ein Gerät auf einen anderen Host oder von `https` auf `http` um, entfernt der Collector jetzt neben `Authorization` auch die eigenen Zusatz-Header; Digest beantwortet keine Anmeldeaufforderung des fremden Hosts mehr (niedrig). Umleitungen `http` → `https` auf demselben Host funktionieren weiter.
+- **Sperre bei HTTP-Basic umgehbar** (mittel, F-02). Eine gültige Basic-Anmeldung, z. B. mit einem Betrachter-Konto, setzte den Fehlversuchs-Zähler der IP zurück; so ließen sich unbegrenzt Passwörter für andere Konten raten (gemessen 57 Fehlversuche auf `admin` ohne Sperre). HTTP-Basic zählt jetzt wie die Anmeldeseite je IP (20) **und** je Benutzer (5); eine erfolgreiche Anmeldung löscht nur den eigenen Benutzer-Zähler, nicht den der IP (gilt auch für die Anmeldeseite). Eine Sperre per Basic steht einmal je Sperrzeit im Log und im Änderungsprotokoll.
+- **Sperre je Benutzer mit Domänen-Präfix umgehbar** (niedrig, nur mit AD): `D1\admin`, `D2\admin` und `admin@domäne` zählen jetzt auf denselben Zähler wie `admin`, genauso normalisiert wie bei der Anmeldung.
+- Abgelaufene Fehlversuchs-Einträge werden entfernt, höchstens 5000 werden gehalten (niedrig).
+- **HTML in Faktor, Offset, Totzone und „Spätestens schreiben nach“** (niedrig bis mittel, F-04). Massenänderung (`…/variables/bulk-update`) und Schreibmodus (`write`, `write_patch`) nahmen beliebige Texte an, die gespeichert und ungefiltert in die Oberfläche eingesetzt wurden (HTML/CSS-Injektion durch Bearbeiter; Skripte blockte die CSP). Jetzt: Faktor/Offset endliche Zahl ±10^15, Totzone ≥ 0, „Spätestens schreiben nach“ 0 bis 10^7 s, Modus `immer`/`aenderung`, sonst HTTP 400; Intervall der Verbindungs-Massenänderung endlich. `None` in `write_patch` entfernt weiterhin eine Einstellung. Die Oberfläche maskiert diese Werte zusätzlich.
+- **Verlauf und Verbrauch: Fehler 500 bei unsinnigen Zeiten** (niedrig, F-05). NaN/unendlich liefern jetzt 422, Beginn ≥ Ende, negative Zeiten und Zeiträume über 20 Jahre 400 (`/api/history`, `/api/history/consumption`, `/api/views/{id}/history`). Allgemein: Eine abgelehnte Eingabe mit NaN/Infinity ergab bei *jedem* Endpunkt 500 statt 422, weil die Fehlermeldung selbst kein gültiges JSON war.
+- Aufbewahrung/Verdichtung (InfluxDB): `${` im Bucket-Namen wird wie bei den Verlaufsabfragen maskiert (niedrig, F-03).
+- Wiederherstellen aus einer verschlüsselten Fern-Sicherung liest höchstens die erlaubte Größe, unabhängig von der Angabe im Zip-Kopf (Härtung).
+- `pip-audit`: keine bekannten Schwachstellen.
+
+Nicht übernommen aus der Prüfung (mit Begründung): Verbot voller URLs im Pfad (dokumentierte Funktion, wäre BREAKING; stattdessen Zugangsdaten an den Host gebunden), `allow_redirects=False` (bräche `http` → `https`), Sperre von Export/Import/Update für API-Tokens (Export enthält keine Geheimnisse, wäre BREAKING für Skripte), Android-Sperre über Mobilfunk (Kopplung warnt bereits bei `http://` außerhalb des LAN).
+
 ## [0.28.3] – 2026-12-18
 
 Keine inkompatiblen Änderungen (kein BREAKING). Hinweis: PostgreSQL speichert NaN/unendlich nicht mehr (fehlender Wert wie bei den anderen SQL-Zielen).

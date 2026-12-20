@@ -55,7 +55,7 @@ jobs:
           if (-not $ok) { throw "Dienst antwortet nicht auf /health" }
           if (Get-Service Datencollector -ErrorAction SilentlyContinue) { throw "Dienst wurde nicht entfernt" }
           Write-Host "Dienst-Test OK"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Datencollector-Windows
           path: dist/Datencollector.exe
@@ -76,7 +76,7 @@ jobs:
         run: python tools/release_notes.py "${{ steps.ver.outputs.version }}" dist/RELEASE_NOTES.md
       - name: Release v<Version> anlegen bzw. EXE aktualisieren
         if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           tag_name: v${{ steps.ver.outputs.version }}
           name: Datencollector ${{ steps.ver.outputs.version }}

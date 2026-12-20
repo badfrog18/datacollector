@@ -4,6 +4,9 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+### Abhängigkeiten
+- Dependabot #63–#68 gebündelt: `uvicorn[standard]` 0.56 → 0.58, `bacpypes3` 0.1 → 0.2 (weiter MIT; BACnet-Tests mit lokalem Testgerät grün). GitHub Actions: `upload-artifact` v4 → v7.0.2, `upload-pages-artifact` 5.0.1, `action-gh-release` v2 → v3.0.6, `build-push-action` v6 → v7.4.0 (alle nur Umstieg auf Node 24, keine genutzten Eingaben entfallen), weiter auf Commit-SHAs gepinnt.
+
 ## [0.28.4] – 2026-12-19
 
 Sicherheits-Patch nach einer externen Prüfung (Gemini) von v0.28.3, Befunde am Code nachgeprüft. Keine inkompatiblen Änderungen (kein BREAKING).

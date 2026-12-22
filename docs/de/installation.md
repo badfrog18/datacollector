@@ -45,6 +45,7 @@ Ein Beispiel für Compose liegt im Repository (`docker-compose.yml`). Das Image 
 | `WEBUI_USER` / `WEBUI_PASSWORD` | – | Notfall-Admin, funktioniert immer. Leer lassen, wenn nicht gebraucht |
 | `SESSION_HOURS` | `12` | Abmeldung nach so vielen Stunden ohne Nutzung |
 | `BUFFER_MAX_MB` | `3072` | Puffer je Datenbank bei Ausfall |
+| `INTERNAL_DB` | `1` | `0` = bei Neuinstallation keine [interne Datenbank](databases.md#interne-datenbank-sqlite) anlegen |
 | `ALLOWED_HOSTS` | – | nur diese Hostnamen annehmen, z. B. `collector.local,192.168.178.60` |
 | `FORWARDED_ALLOW_IPS` | – | IPs von Reverse-Proxies, deren `X-Forwarded-*` gelten |
 | `UPDATE_CHECK` | `1` | `0` schaltet die Versionsabfrage bei GitHub ab |

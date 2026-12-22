@@ -27,7 +27,7 @@
       
       
       <link rel="icon" href="../../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -57,7 +57,7 @@
       
     
     
-    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -799,7 +799,7 @@
   <span class="md-ellipsis">
     
   
-    Smart home: Shelly, Tasmota, Home Assistant, IP-Symcon
+    Smart home: Shelly, Tasmota, Home Assistant, IP-Symcon, Creality
   
 
     
@@ -1085,6 +1085,28 @@
     <span class="md-ellipsis">
       
         Write only on change
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#poll-interval-per-variable" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Poll interval per variable
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#record-only-if" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Record only if
       
     </span>
   </a>
@@ -1791,6 +1813,28 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#poll-interval-per-variable" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Poll interval per variable
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#record-only-if" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Record only if
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#factor-and-offset" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1878,6 +1922,22 @@
 <li><strong>Write at the latest after (s):</strong> forced write even without a change (default 600 s) so charts have no gaps. <code>0</code> = never.</li>
 <li>Each variable can override this (e.g. meter readings always, temperatures only on change). The interface still shows every value read.</li>
 </ul>
+<h2 id="poll-interval-per-variable">Poll interval per variable<a class="headerlink" href="#poll-interval-per-variable" title="Permanent link">&para;</a></h2>
+<p>Field <strong>Poll interval (s)</strong> in the variable dialog, empty = same as the connection. This lets one connection read e.g. power every second and meter readings only hourly. Range 0.1 s to 7 days.</p>
+<ul>
+<li>For several variables use <strong>Edit together …</strong> (<code>0</code> = back to the connection interval).</li>
+<li>Plugins only receive the variables that are due in each cycle; variables due at the same time are read in one request.</li>
+<li>After a delay (slow device, reconnect) nothing is caught up; counting continues on the grid. After a connection failure the variables are read immediately after reconnecting.</li>
+<li>The variable list shows a custom interval under the name. It is also in the CSV (column <code>intervall_s</code>; if the column is missing the value stays unchanged), in the configuration export and in own device templates (<code>interval_s</code>). REST: <code>interval_s</code> on the variable endpoints; if omitted on update the stored value is kept.</li>
+</ul>
+<h2 id="record-only-if">Record only if<a class="headerlink" href="#record-only-if" title="Permanent link">&para;</a></h2>
+<p>Field <strong>Record only if</strong> on connection and variable (also in <em>Edit together</em>). The condition uses the <a href="../connections/formula/">formula syntax</a>, e.g. <code>status == "printing"</code> (Creality printer) or <code>[Fronius/PAC] &gt; 50</code>.</p>
+<ul>
+<li>If it is not met or a value is missing, nothing is written to the database. Live values, alarms, meters and anomaly detection keep running; the variable list shows "not recorded: …".</li>
+<li>The variable's condition replaces the connection's (<code>1</code> = always). Empty = always record.</li>
+<li>After a pause the first value is written immediately, also with "only on change".</li>
+<li>CSV column <code>bedingung</code> (if the column is missing the value stays unchanged), device templates <code>write.condition</code>.</li>
+</ul>
 <h2 id="factor-and-offset">Factor and offset<a class="headerlink" href="#factor-and-offset" title="Permanent link">&para;</a></h2>
 <p>What is stored is <code>raw value × factor + offset</code>. Example: meter in Wh, wanted kWh → factor <code>0.001</code>. For structs/JSON the factor applies to every numeric field.</p>
 <blockquote>
@@ -1895,13 +1955,17 @@
 <ul>
 <li>After 30 s of downtime (or from 20,000 waiting values) the buffer moves to disk (<code>/data/puffer/</code>, on Windows in the data folder) and survives a restart.</li>
 <li>Size per database in tab <strong>Databases → Buffer on failure</strong>, default <strong>3 GB</strong> (≈ 24 million values). Example: 100 variables every second = 4.3 million values in 12 h ≈ 560 MB.</li>
+<li><strong>Reserve:</strong> the disk keeps a reserve free (1 GB, 5 % on small disks) because the configuration lives there too. If the space does not fit the configured size, the oldest values are dropped first; fill level and warning then refer to the space actually available. The Databases tab shows the free space and a note if the configured size does not fit. Below twice the reserve the fault "Storage space in the data folder" is raised.</li>
+<li><strong>Shrinking:</strong> when the buffer is empty the file gives its space back (30 GB in 4.5 s; also large empty files from older versions). While it is being written out it deliberately does not shrink.</li>
+<li><strong>Large installations:</strong> startup no longer counts all records (200 M records/30 GB: 0.01 s instead of 18 s). When the buffer is full the oldest values are dropped in small steps. If the buffer cannot be written, the values stay in memory (up to 200,000 per database) and are saved again later.</li>
 <li>When the buffer is full, the oldest values are dropped. From the set fill level (default 80 %) a <a href="../notifications/">notification</a> is sent.</li>
+<li>If an SQL database rejects individual values (e.g. a CHECK constraint, a column that is too short in a table you created yourself), only those records are dropped and shown as "dropped"; the rest is written. If nothing from a batch can be written (e.g. a mandatory column without a default), nothing is dropped: the data stays in the buffer and the error is shown. NaN and ±infinity are not written.</li>
 </ul>
 <h2 id="bulk-changes-and-csv">Bulk changes and CSV<a class="headerlink" href="#bulk-changes-and-csv" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>Several connections:</strong> <em>Select multiple</em> → tick connections → <strong>Start</strong>, <strong>Stop</strong>, <strong>Delete</strong> or <strong>Edit …</strong> (interval, measurement, tags, write mode, target databases). Only filled-in fields are changed.</li>
-<li><strong>Several variables:</strong> tick them on the left → <strong>Enable</strong>, <strong>Disable</strong>, <strong>Delete</strong> or <strong>Edit together …</strong> (factor, offset, measurement, tags, write mode, data type …).</li>
-<li><strong>Export / import CSV:</strong> variable list as CSV (<code>;</code>, opens in Excel). Existing names are updated, new ones created. Columns: <code>name</code>, <code>enabled</code>, <code>scale</code>, <code>offset</code>, <code>measurement</code>, <code>tags</code>, <code>schreiben</code>, <code>totzone</code>, <code>spaetestens_s</code>, <code>einheit</code> and the parameters of the connection type. This also lets you copy variables between connections.</li>
+<li><strong>Several variables:</strong> tick them on the left → <strong>Enable</strong>, <strong>Disable</strong>, <strong>Delete</strong> or <strong>Edit together …</strong> (factor, offset, measurement, tags, write mode, poll interval, record condition, data type …).</li>
+<li><strong>Export / import CSV:</strong> variable list as CSV (<code>;</code>, opens in Excel). Existing names are updated, new ones created. Columns: <code>name</code>, <code>enabled</code>, <code>scale</code>, <code>offset</code>, <code>measurement</code>, <code>tags</code>, <code>schreiben</code>, <code>totzone</code>, <code>spaetestens_s</code>, <code>einheit</code>, <code>intervall_s</code>, <code>bedingung</code> and the parameters of the connection type. This also lets you copy variables between connections.</li>
 </ul>
 <h2 id="backup">Backup<a class="headerlink" href="#backup" title="Permanent link">&para;</a></h2>
 <p>Tab <strong>Backup</strong>: <em>Export</em> saves the whole configuration as JSON (without passwords, tokens and HTTP headers), <em>Import</em> reads it back (e.g. from the Docker container into the Windows program). Enter passwords again afterwards.</p>

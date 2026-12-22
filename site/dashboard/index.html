@@ -27,7 +27,7 @@
       
       
       <link rel="icon" href="../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -57,7 +57,7 @@
       
     
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -799,7 +799,7 @@
   <span class="md-ellipsis">
     
   
-    Smart Home: Shelly, Tasmota, Home Assistant, IP-Symcon
+    Smart Home: Shelly, Tasmota, Home Assistant, IP-Symcon, Creality
   
 
     
@@ -1827,6 +1827,38 @@
 <td><strong>Verlaufslinie</strong></td>
 <td>Sparkline über 15 min bis 7 Tage aus der gewählten Datenbank</td>
 </tr>
+<tr>
+<td><strong>Energiefluss</strong></td>
+<td>PV, Netz, Batterie (mit Ladestand), Haus und Wallbox mit Pfeilen in Flussrichtung; Vorzeichen je Wert umkehrbar, Hausverbrauch ohne eigene Variable aus der Bilanz</td>
+</tr>
+<tr>
+<td><strong>Verbrauchsbalken</strong></td>
+<td>je Stunde, Tag, Woche, Monat oder Jahr, 1–60 Balken, Skala automatisch oder fest, optional mit dem gleich langen Zeitraum davor (Zähler: Verbrauch, sonst Mittelwert)</td>
+</tr>
+<tr>
+<td><strong>Mehrere Kurven</strong></td>
+<td>bis zu 6 Variablen in einem Diagramm mit Legende und aktuellem Wert</td>
+</tr>
+<tr>
+<td><strong>Zustands-Zeitleiste</strong></td>
+<td>bis zu 8 Zeilen über 15 min bis 30 Tage mit Laufzeit und Anzahl der Starts, Schaltschwelle einstellbar. Bei Schalten innerhalb eines Rasters (Zeitraum/480, höchstens 5 min) ist die Laufzeit anteilig (≈) und die Startzahl eine Mindestzahl (≥); fehlende Werte bleiben schraffiert</td>
+</tr>
+<tr>
+<td><strong>Heatmap</strong></td>
+<td>Mittel je Wochentag und Stunde über 1–12 Wochen</td>
+</tr>
+<tr>
+<td><strong>Füllstand</strong>, <strong>Statuslampe</strong></td>
+<td>Füllstandsbalken; Lampe mit einstellbaren Farben, Texten und Umkehrung</td>
+</tr>
+<tr>
+<td><strong>Offene Alarme</strong></td>
+<td>nur Variablen des Dashboards oder alle; Betrachter sehen bei Störungen keine Fehlertexte</td>
+</tr>
+<tr>
+<td><strong>Anlagenbild mit Werten</strong></td>
+<td>eigenes Bild (PNG, JPEG, WebP, GIF, SVG, max. 2 MB, 20 Bilder) mit per Tippen platzierten Werten</td>
+</tr>
 </tbody>
 </table>
 <ul>
@@ -1834,7 +1866,10 @@
 <li>Werte kommen alle 5 s direkt von den Verbindungen (ohne Datenbank), Verlaufslinien jede Minute. Im Hintergrund-Tab wird nicht abgefragt.</li>
 <li>Zustand je Kachel: <em>veraltet</em> (älter als 3 Leseintervalle, mind. 60 s), <em>Fehler</em>, <em>Verbindung gestoppt</em>, <em>Variable nicht gefunden</em>.</li>
 <li><strong>Anordnen:</strong> im Bearbeiten-Modus Kacheln mit der Maus verschieben oder mit ◀ ▶ (Handy). Das Raster passt die Spaltenzahl an die Breite an (Handy 2 Spalten).</li>
-<li>Mehrere Dashboards möglich (höchstens 50 mit je 60 Kacheln). Kacheln verweisen über Verbindungs- und Variablennamen; Export/Import der Konfiguration enthält die Dashboards.</li>
+<li>Die neuen Kacheltypen (außer Wert/Anzeige/Alarme/Status) lesen aus einer Datenbank mit Verlauf, auch der internen. Die Abfragen eines Dashboards laufen nacheinander; Balken, Heatmap und Zeitleiste werden 1–30 min zwischengespeichert (gemeinsam für alle Betrachter). Gemessen mit 30 solchen Kacheln und 85 Tagen Daten: InfluxDB (14 Mio. Werte) 3,8 s beim ersten Aufruf, danach 0,3 s; PostgreSQL (4,4 Mio.) 5,7 s, danach 0,9 s.</li>
+<li>Bilder: SVG mit Skripten, Links, externen Verweisen oder DOCTYPE wird abgelehnt und mit CSP <code>sandbox</code> ausgeliefert; Betrachter erreichen nur Bilder freigegebener Dashboards. Nicht mehr verwendete Bilder werden nach einem Tag gelöscht, Bilder sind in Sicherung und Export enthalten. Hochladen über die Oberfläche oder <code>POST /api/dashboards/images</code> (Schreib-Token), <strong>nicht über MCP</strong>.</li>
+<li>Zeiträume 12 h, 2, 3 und 30 Tage gibt es auch für Verlaufslinien.</li>
+<li>Mehrere Dashboards möglich* Mehrere Dashboards möglich (höchstens 50 mit je 60 Kacheln). Kacheln verweisen über Verbindungs- und Variablennamen; Export/Import der Konfiguration enthält die Dashboards.</li>
 </ul>
 <h2 id="rechte">Rechte<a class="headerlink" href="#rechte" title="Permanent link">&para;</a></h2>
 <p>Admin und Bearbeiter legen Dashboards an und ändern sie. Betrachter sehen Dashboards mit <strong>Für Betrachter sichtbar</strong> (Standard an).</p>

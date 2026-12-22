@@ -2,6 +2,17 @@
 
 Tab **Databases → + New database**. You can create as many databases as you like; per connection you choose under *Write to* where data goes (nothing ticked = all active ones). Each database has its own writer thread and [buffer](writing.md#buffer-when-a-database-is-down) – if one fails, the others keep running.
 
+## Internal database (SQLite)
+
+The easy start without a database server: values are stored in a file in the data folder (default `messwerte.db` next to `collector.db`, in Docker in the `/data` volume). History, consumption, dashboard, reports, REST API/MCP and [retention](retention.md) work as with the other databases. Meant for small to medium installations; for many variables at one-second intervals over years, InfluxDB, PostgreSQL or SQL Server are the better choice.
+
+* **Fresh install:** if there is neither a connection nor a database at the first start, the collector creates "Internal database" once (if you delete it, it does not come back). Set the environment variable `INTERNAL_DB=0` to skip this; with `INFLUX_URL` only InfluxDB is created, as before. Existing installations stay unchanged; add the internal database there with **+ New database**.
+* **Factory values:** maximum size **1024 MB** (0 = unlimited), retention on: raw values 30 days, then 5-minute means, hourly means from 365 days, never delete by age. All changeable in the form.
+* **Maximum size reached:** the target deletes the oldest values until 10 % is free again (the last hour is kept) and logs it.
+* **Format:** tables `serien` and `werte` (time in ms UTC), about 26 bytes per value (1.3 M values ≈ 34 MB). A value written again (same series, same time, e.g. from the buffer) replaces the old one.
+* **File name:** a name inside the data folder only (extension `.db`, `.sqlite`, `.sqlite3`, not `collector.db`); the file is readable by the collector user only.
+* Measurement values are **not** part of the [configuration backup](backup.md). Grafana: only via a SQLite plugin (e.g. `frser-sqlite-datasource`), no ready-made dashboards.
+
 ## InfluxDB 2.x
 
 * **Measurement** = connection name (or your own, per connection or variable), **tag** `connection=<connection name>` plus your own tags, **field** = variable name, value × factor + offset.
@@ -162,6 +173,13 @@ SELECT zeit, leistung, energie_heute FROM pv ORDER BY zeit DESC LIMIT 10;
 | Hourly averages from (days, 0 = off) | `365` |  |
 | Delete after (days, 0 = never) | `0` | Deletes all values of this target that are older |
 <!-- /AUTO -->
+
+## Database utilization
+
+The [diagnostics page](diagnostics.md#diagnostics-page) and the Databases tab show the used storage, growth per day and an estimate of when the database is full, plus write load and write duration. Queried every 10 minutes from the system tables. If the permission is missing (e.g. an InfluxDB token with write access only), the display says so; writing continues.
+
+* Limit: internal database = maximum size or free disk space; SQL Server = Express Edition (10 GB, 50 GB from SQL Server 2025) or the maximum file size. InfluxDB, PostgreSQL and MariaDB report only the size, InfluxDB 1.x nothing.
+* "Database almost full" notification: see [Notifications](notifications.md).
 
 ## Grafana
 

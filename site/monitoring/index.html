@@ -27,7 +27,7 @@
       
       
       <link rel="icon" href="../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -57,7 +57,7 @@
       
     
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -799,7 +799,7 @@
   <span class="md-ellipsis">
     
   
-    Smart Home: Shelly, Tasmota, Home Assistant, IP-Symcon
+    Smart Home: Shelly, Tasmota, Home Assistant, IP-Symcon, Creality
   
 
     
@@ -1833,7 +1833,7 @@
 <p>Gestoppte Verbindungen und deaktivierte Datenbanken zählen nicht.</p>
 <ul>
 <li><code>GET /health?details=1</code> – Zustand je Verbindung und Datenbank.</li>
-<li><code>GET /metrics</code> – Prometheus-Textformat: Zustand, Lesedauer (letzte/Ø/max), Zyklen, Neuverbindungen, Variablen mit Fehler, geschrieben/verworfen, Puffer, Schreib- und Eingangsrate, letztes Schreiben, Laufzeit, freier Speicher.</li>
+<li><code>GET /metrics</code> – Prometheus-Textformat: Zustand, Lesedauer (letzte/Ø/max), Zyklen, Neuverbindungen, Variablen mit Fehler, geschrieben/verworfen, Puffer, Schreib- und Eingangsrate, Datenbankgröße/-grenze/Schreiblast (<code>datacollector_target_size_bytes</code>, <code>_size_limit_bytes</code>, <code>_busy_ratio</code>, <code>_write_duration_seconds</code>, <code>datacollector_target_buffer_limit_bytes</code>), letztes Schreiben, Laufzeit, freier Speicher.</li>
 </ul>
 <p>Details und Metriken enthalten nur Namen, Typ und Zustand – keine Adressen, Fehlertexte oder Zugangsdaten.</p>
 <h2 id="zugriff">Zugriff<a class="headerlink" href="#zugriff" title="Permanent link">&para;</a></h2>

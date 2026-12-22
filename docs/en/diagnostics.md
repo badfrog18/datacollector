@@ -26,6 +26,7 @@ Tab **Diagnostics** (admin and editor), refreshes every 5 s:
 
 * **Connections:** status, read duration (last / avg / max of the last 60), poll interval, cycles, connected since, reconnects, variables with errors, test button. A read duration close to the interval is marked yellow.
 * **Databases:** write and input rate (records/min, 5 min average), buffer fill level, dropped records, last write. If the buffer grows, the input rate is higher than the write rate.
+* **Utilization:** per database used storage, growth per day, "full in …" estimate, write load and write duration, see [Databases](databases.md#database-utilization).
 * **Recent errors** per connection and database and **recent warnings** from the log.
 * **System:** version, uptime, runtime, free space in the data folder.
 

@@ -27,7 +27,7 @@
       
       
       <link rel="icon" href="../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -57,7 +57,7 @@
       
     
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -799,7 +799,7 @@
   <span class="md-ellipsis">
     
   
-    Smart Home: Shelly, Tasmota, Home Assistant, IP-Symcon
+    Smart Home: Shelly, Tasmota, Home Assistant, IP-Symcon, Creality
   
 
     
@@ -1085,6 +1085,28 @@
     <span class="md-ellipsis">
       
         Schreiben nur bei Änderung
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#abfrageintervall-je-variable" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Abfrageintervall je Variable
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#aufzeichnen-nur-wenn" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Aufzeichnen nur wenn
       
     </span>
   </a>
@@ -1791,6 +1813,28 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#abfrageintervall-je-variable" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Abfrageintervall je Variable
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#aufzeichnen-nur-wenn" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Aufzeichnen nur wenn
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#faktor-und-offset" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1878,6 +1922,22 @@
 <li><strong>Spätestens schreiben nach (s):</strong> Pflicht-Schreiben, auch ohne Änderung (Standard 600 s), damit Diagramme keine Lücken haben. <code>0</code> = nie.</li>
 <li>Jede Variable kann das überschreiben (z. B. Zählerstände immer, Temperaturen nur bei Änderung). Die Oberfläche zeigt weiterhin jeden gelesenen Wert.</li>
 </ul>
+<h2 id="abfrageintervall-je-variable">Abfrageintervall je Variable<a class="headerlink" href="#abfrageintervall-je-variable" title="Permanent link">&para;</a></h2>
+<p>Feld <strong>Abfrageintervall (s)</strong> im Variablen-Dialog, leer = wie Verbindung. So wird an einer Verbindung z. B. die Leistung jede Sekunde, der Zählerstand nur stündlich gelesen. Bereich 0,1 s bis 7 Tage.</p>
+<ul>
+<li>Für mehrere Variablen über <strong>Gemeinsam bearbeiten …</strong> (<code>0</code> = zurück auf das Verbindungsintervall).</li>
+<li>Die Plugins bekommen je Zyklus nur die fälligen Variablen; Variablen mit gleicher Fälligkeit werden gemeinsam in einer Abfrage gelesen.</li>
+<li>Nach einer Verzögerung (langsames Gerät, Neuverbindung) wird nicht nachgeholt, sondern im Raster weitergezählt. Nach einem Verbindungsausfall werden die Variablen nach dem Neuverbinden sofort gelesen.</li>
+<li>Die Variablenliste zeigt ein eigenes Intervall unter dem Namen. Es steht auch im CSV (Spalte <code>intervall_s</code>; fehlt die Spalte, bleibt der Wert unverändert), im Konfigurations-Export und in eigenen Gerätevorlagen (<code>interval_s</code>). REST: <code>interval_s</code> an den Variablen-Endpunkten; wird es beim Ändern weggelassen, bleibt der gespeicherte Wert.</li>
+</ul>
+<h2 id="aufzeichnen-nur-wenn">Aufzeichnen nur wenn<a class="headerlink" href="#aufzeichnen-nur-wenn" title="Permanent link">&para;</a></h2>
+<p>Feld <strong>Aufzeichnen nur wenn</strong> an Verbindung und Variable (auch in <em>Gemeinsam bearbeiten</em>). Die Bedingung nutzt die <a href="../connections/formula/">Formel-Syntax</a>, z. B. <code>status == "printing"</code> (Creality-Drucker) oder <code>[Fronius/PAC] &gt; 50</code>.</p>
+<ul>
+<li>Ist sie nicht erfüllt oder fehlt ein Wert, wird nicht in die Datenbank geschrieben. Live-Werte, Alarme, Zähler und Anomalie-Erkennung laufen weiter; die Variablenliste zeigt „nicht aufgezeichnet: …“.</li>
+<li>Die Bedingung der Variable ersetzt die der Verbindung (<code>1</code> = immer). Leer = immer aufzeichnen.</li>
+<li>Nach einer Pause wird der erste Wert sofort geschrieben, auch bei „nur bei Änderung“.</li>
+<li>CSV-Spalte <code>bedingung</code> (fehlt die Spalte, bleibt der Wert unverändert), Gerätevorlagen <code>write.condition</code>.</li>
+</ul>
 <h2 id="faktor-und-offset">Faktor und Offset<a class="headerlink" href="#faktor-und-offset" title="Permanent link">&para;</a></h2>
 <p>Gespeichert wird <code>Rohwert × Faktor + Offset</code>. Beispiel: Zähler in Wh, gewünscht kWh → Faktor <code>0.001</code>. Bei Structs/JSON gilt der Faktor für jedes Zahlenfeld.</p>
 <blockquote>
@@ -1895,13 +1955,17 @@
 <ul>
 <li>Nach 30 s Ausfall (oder ab 20 000 wartenden Werten) wandert der Puffer auf die Festplatte (<code>/data/puffer/</code>, unter Windows im Datenordner) und übersteht einen Neustart.</li>
 <li>Größe je Datenbank im Reiter <strong>Datenbanken → Puffer bei Ausfall</strong>, Standard <strong>3 GB</strong> (≈ 24 Mio. Werte). Beispiel: 100 Variablen im Sekundentakt = 4,3 Mio. Werte in 12 h ≈ 560 MB.</li>
+<li><strong>Reserve:</strong> Auf dem Datenträger bleibt eine Reserve frei (1 GB, auf kleinen Datenträgern 5 %), weil dort auch die Konfiguration liegt. Reicht der Platz nicht für die eingestellte Größe, werden vorher die ältesten Werte verworfen; Füllstand und Warnung beziehen sich dann auf den tatsächlich verfügbaren Platz. Der Reiter Datenbanken zeigt den freien Platz und einen Hinweis, wenn die eingestellte Größe nicht passt. Unter dem Doppelten der Reserve kommt die Störmeldung „Speicherplatz im Datenordner“.</li>
+<li><strong>Verkleinern:</strong> Ist der Puffer leer, gibt die Datei ihren Platz wieder frei (30 GB in 4,5 s; auch große leere Dateien älterer Versionen). Beim Nachschreiben schrumpft sie bewusst nicht.</li>
+<li><strong>Große Anlagen:</strong> Der Start zählt nicht mehr alle Datensätze (200 Mio. Datensätze/30 GB: 0,01 s statt 18 s). Ist der Puffer voll, werden die ältesten Werte in kleinen Schritten verworfen. Lässt sich der Puffer nicht beschreiben, bleiben die Werte im Speicher (bis 200 000 je Datenbank) und werden später erneut gesichert.</li>
 <li>Ist der Puffer voll, werden die ältesten Werte verworfen. Ab dem eingestellten Füllstand (Standard 80 %) kommt eine <a href="../notifications/">Benachrichtigung</a>.</li>
+<li>Lehnt eine SQL-Datenbank einzelne Werte ab (z. B. CHECK-Constraint, zu kurze Spalte in einer selbst angelegten Tabelle), werden nur diese Datensätze verworfen und als „verworfen“ angezeigt; der Rest wird geschrieben. Lässt sich aus einem Stapel gar nichts schreiben (z. B. Pflichtspalte ohne Standardwert), wird nichts verworfen: Die Daten bleiben im Puffer, und der Fehler wird angezeigt. NaN und ±unendlich werden nicht geschrieben.</li>
 </ul>
 <h2 id="massenanderungen-und-csv">Massenänderungen und CSV<a class="headerlink" href="#massenanderungen-und-csv" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>Mehrere Verbindungen:</strong> <em>Mehrere auswählen</em> → Verbindungen anhaken → <strong>Starten</strong>, <strong>Stoppen</strong>, <strong>Löschen</strong> oder <strong>Bearbeiten …</strong> (Intervall, Measurement, Tags, Schreibmodus, Ziel-Datenbanken). Nur ausgefüllte Felder werden geändert.</li>
-<li><strong>Mehrere Variablen:</strong> links anhaken → <strong>Aktivieren</strong>, <strong>Deaktivieren</strong>, <strong>Löschen</strong> oder <strong>Gemeinsam bearbeiten …</strong> (Faktor, Offset, Measurement, Tags, Schreibmodus, Datentyp …).</li>
-<li><strong>CSV exportieren / importieren:</strong> Variablenliste als CSV (<code>;</code>, öffnet in Excel). Vorhandene Namen werden aktualisiert, neue angelegt. Spalten: <code>name</code>, <code>enabled</code>, <code>scale</code>, <code>offset</code>, <code>measurement</code>, <code>tags</code>, <code>schreiben</code>, <code>totzone</code>, <code>spaetestens_s</code>, <code>einheit</code> und die Parameter des Verbindungstyps. So lassen sich Variablen auch zwischen Verbindungen kopieren.</li>
+<li><strong>Mehrere Variablen:</strong> links anhaken → <strong>Aktivieren</strong>, <strong>Deaktivieren</strong>, <strong>Löschen</strong> oder <strong>Gemeinsam bearbeiten …</strong> (Faktor, Offset, Measurement, Tags, Schreibmodus, Abfrageintervall, Aufzeichnen-Bedingung, Datentyp …).</li>
+<li><strong>CSV exportieren / importieren:</strong> Variablenliste als CSV (<code>;</code>, öffnet in Excel). Vorhandene Namen werden aktualisiert, neue angelegt. Spalten: <code>name</code>, <code>enabled</code>, <code>scale</code>, <code>offset</code>, <code>measurement</code>, <code>tags</code>, <code>schreiben</code>, <code>totzone</code>, <code>spaetestens_s</code>, <code>einheit</code>, <code>intervall_s</code>, <code>bedingung</code> und die Parameter des Verbindungstyps. So lassen sich Variablen auch zwischen Verbindungen kopieren.</li>
 </ul>
 <h2 id="sicherung">Sicherung<a class="headerlink" href="#sicherung" title="Permanent link">&para;</a></h2>
 <p>Reiter <strong>Sicherung</strong>: <em>Export</em> speichert die ganze Konfiguration als JSON (ohne Passwörter, Tokens und HTTP-Header), <em>Import</em> liest sie wieder ein (z. B. vom Docker-Container ins Windows-Programm). Passwörter danach neu eintragen.</p>

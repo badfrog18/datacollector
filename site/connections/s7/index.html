@@ -27,7 +27,7 @@
       
       
       <link rel="icon" href="../../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -57,7 +57,7 @@
       
     
     
-    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -585,6 +585,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#download-in-die-sps" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Download in die SPS
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#tia-portal" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -903,7 +914,7 @@
   <span class="md-ellipsis">
     
   
-    Smart Home: Shelly, Tasmota, Home Assistant, IP-Symcon
+    Smart Home: Shelly, Tasmota, Home Assistant, IP-Symcon, Creality
   
 
     
@@ -1780,6 +1791,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#download-in-die-sps" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Download in die SPS
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#tia-portal" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1858,7 +1880,15 @@
 <ul>
 <li><strong>Symbolisch</strong> (nur S7CommPlus): <code>Datenbaustein.Variable</code>, z. B. <code>PV_Daten.Leistung</code>, <code>Motor.Status.Ein</code>. Structs und Arrays werden in einzelne Felder zerlegt.</li>
 <li><strong>Absolut</strong> (beide Typen): <code>DB1.DBD0</code> (REAL), <code>DB1.DBW4</code> (INT), <code>DB1.DBX6.0</code> (BOOL), <code>DB1.DBB7</code>, <code>MW10</code>, <code>M0.1</code>, <code>E0.0</code>/<code>I0.0</code>, <code>A0.0</code>/<code>Q0.0</code>. Datentyp <code>auto</code> errät aus der Adresse (DBD → REAL, DBW → INT); für DINT, DWORD, UINT usw. den Typ wählen. Absolute Adressen in DBs gehen nur bei <strong>nicht optimierten</strong> Bausteinen.</li>
-<li><strong>Variablen suchen</strong> (S7CommPlus) liest die Symboltabelle der SPS.</li>
+<li><strong>Variablen suchen</strong> (S7CommPlus) liest die Symboltabelle der SPS. Umlaute in Bausteinnamen (z. B. <code>Mischer Fußbodenheizung_DB</code>) werden seit v0.28 richtig angezeigt; vorher übernommene Adressen korrigiert der Collector beim Start selbst.</li>
+</ul>
+<h2 id="download-in-die-sps">Download in die SPS<a class="headerlink" href="#download-in-die-sps" title="Permanent link">&para;</a></h2>
+<p>Der Collector merkt sich die Symboltabelle der SPS. Nach einem Download mit geänderter Bausteinschnittstelle könnte eine symbolische Adresse sonst auf eine verschobene Variable zeigen und <strong>ohne Fehler einen falschen Wert</strong> liefern. Deshalb prüft er alle <em>Programmänderung prüfen alle (s)</em> (Standard 30 s), ob sich die Bausteine geändert haben, und lädt die Symboltabelle dann neu (Meldung im Log). Neue Variablen nach einem Download werden ohne Neustart gefunden. Bis zur nächsten Prüfung können noch alte Adressen gelesen werden.</p>
+<p>Die Prüfung sieht nicht jede Änderung: Wird nur der Code eines FB geladen, der als <strong>Multiinstanz</strong> in einem Instanz-DB steckt, behält der Instanz-DB Name, Nummer und Zeitstempel, die Adressen im inneren FB verschieben sich trotzdem. Dafür gibt es drei weitere Sicherungen:</p>
+<ul>
+<li><strong>Neu laden bei Lesefehlern:</strong> Kommt eine symbolische Variable mit Rohdaten falscher Länge („Datentyp … nicht lesbar“) oder als Lesefehler der SPS zurück, lädt der Collector die Symboltabelle einmal neu und liest nur die betroffenen Variablen erneut (höchstens einmal pro Minute). Ein Tippfehler in der Adresse löst das nicht aus.</li>
+<li><strong>Zyklisch neu laden:</strong> Liegt an der verschobenen Adresse ein Wert gleicher Größe (z. B. REAL statt REAL), gibt es keinen Fehler, nur einen falschen Wert. Deshalb lädt der Collector die Symboltabelle zusätzlich alle <em>Symboltabelle zyklisch neu laden (s)</em> (Standard 900 s, mindestens 60 s, 0 = aus) vollständig neu. Das kostet ein Durchsuchen der SPS (bei der S7-1214C einige Sekunden, Dauer steht im Log).</li>
+<li><strong>Von Hand:</strong> Button <strong>Symbole neu laden</strong> an der Verbindung (oder MCP-Werkzeug <code>reload_symbols</code>). Die Verbindung läuft dabei weiter; neu geladen wird beim nächsten Lesezyklus. Nach einem Download, besonders eines FB mit Multiinstanzen, ist das der schnellste Weg.</li>
 </ul>
 <h2 id="tia-portal">TIA Portal<a class="headerlink" href="#tia-portal" title="Permanent link">&para;</a></h2>
 <ul>
@@ -1922,6 +1952,16 @@
 <td>Timeout (s)</td>
 <td><code>5</code></td>
 <td></td>
+</tr>
+<tr>
+<td>Programmänderung prüfen alle (s)</td>
+<td><code>30</code></td>
+<td>Erkennt einen Download in die SPS und lädt die Symboltabelle neu, damit symbolische Adressen nicht auf eine verschobene Variable zeigen. 0 = aus (nicht empfohlen).</td>
+</tr>
+<tr>
+<td>Symboltabelle zyklisch neu laden (s)</td>
+<td><code>900</code></td>
+<td>Fängt Adressänderungen nach einem Download ab, die die Prüfung auf Programmänderung nicht erkennt (z. B. geänderter FB einer Multiinstanz). Mindestens 60 s, 0 = aus.</td>
 </tr>
 </tbody>
 </table>
@@ -2021,8 +2061,12 @@
 <td>Zertifikat der SPS hat sich geändert. Wenn gewollt, Fingerprint eintragen.</td>
 </tr>
 <tr>
-<td>Symbol nicht gefunden</td>
-<td>Schreibweise prüfen (Groß/Klein), „Erreichbar aus HMI“ im DB aktiv?</td>
+<td>Symbol nicht gefunden / Unbekannte Adresse</td>
+<td>Schreibweise prüfen (Groß/Klein, die Meldung nennt die passende Schreibweise), „Erreichbar aus HMI“ im DB aktiv? Adresse am besten über „Durchsuchen“ übernehmen.</td>
+</tr>
+<tr>
+<td>Datentyp … nicht lesbar (Rohdaten)</td>
+<td>Die Bibliothek kann diesen Datentyp nicht umwandeln oder die Länge passt nicht (z. B. direkt nach einem Download). Der Collector lädt die Symboltabelle dann selbst einmal neu; bleibt der Fehler, <strong>Symbole neu laden</strong> oder andere Variable wählen; es wird nichts in die Datenbank geschrieben.</td>
 </tr>
 <tr>
 <td>Absolute Adresse liefert Fehler</td>

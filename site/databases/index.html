@@ -27,7 +27,7 @@
       
       
       <link rel="icon" href="../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -57,7 +57,7 @@
       
     
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -799,7 +799,7 @@
   <span class="md-ellipsis">
     
   
-    Smart Home: Shelly, Tasmota, Home Assistant, IP-Symcon
+    Smart Home: Shelly, Tasmota, Home Assistant, IP-Symcon, Creality
   
 
     
@@ -1053,6 +1053,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#interne-datenbank-sqlite" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Interne Datenbank (SQLite)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#influxdb-2x" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1136,10 +1147,32 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#auslastung-der-datenbanken" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Auslastung der Datenbanken
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#grafana" class="md-nav__link">
     <span class="md-ellipsis">
       
         Grafana
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#verlauf-bei-geandertem-measurement-sql-zeilenformat" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Verlauf bei geändertem Measurement (SQL, Zeilenformat)
       
     </span>
   </a>
@@ -1808,6 +1841,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#interne-datenbank-sqlite" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Interne Datenbank (SQLite)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#influxdb-2x" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1891,10 +1935,32 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#auslastung-der-datenbanken" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Auslastung der Datenbanken
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#grafana" class="md-nav__link">
     <span class="md-ellipsis">
       
         Grafana
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#verlauf-bei-geandertem-measurement-sql-zeilenformat" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Verlauf bei geändertem Measurement (SQL, Zeilenformat)
       
     </span>
   </a>
@@ -1928,6 +1994,16 @@
 
 <h1 id="datenbanken">Datenbanken<a class="headerlink" href="#datenbanken" title="Permanent link">&para;</a></h1>
 <p>Reiter <strong>Datenbanken → + Neue Datenbank</strong>. Es können beliebig viele Datenbanken angelegt werden; pro Verbindung wird unter <em>Schreiben nach</em> gewählt, wohin geschrieben wird (nichts angehakt = alle aktiven). Jede Datenbank hat ihren eigenen Schreib-Thread und <a href="../writing/#puffer-bei-datenbank-ausfall">Puffer</a> – fällt eine aus, laufen die anderen weiter.</p>
+<h2 id="interne-datenbank-sqlite">Interne Datenbank (SQLite)<a class="headerlink" href="#interne-datenbank-sqlite" title="Permanent link">&para;</a></h2>
+<p>Der Einstieg ohne eigenen Datenbankserver: Die Messwerte liegen in einer Datei im Datenordner (Standard <code>messwerte.db</code> neben <code>collector.db</code>, in Docker im Volume <code>/data</code>). Verlauf, Verbrauch, Dashboard, Berichte, REST-API/MCP und <a href="../retention/">Aufbewahrung</a> funktionieren wie bei den anderen Datenbanken. Gedacht für kleine bis mittlere Anlagen; für viele Variablen im Sekundentakt über Jahre sind InfluxDB, PostgreSQL oder SQL Server besser.</p>
+<ul>
+<li><strong>Neuinstallation:</strong> Gibt es beim ersten Start weder Verbindung noch Datenbank, legt der Collector „Interne Datenbank“ einmalig an (wird sie gelöscht, kommt sie nicht wieder). Mit der Umgebungsvariable <code>INTERNAL_DB=0</code> unterbleibt das; mit <code>INFLUX_URL</code> wird wie bisher nur InfluxDB angelegt. Bestehende Installationen bleiben unverändert, die interne Datenbank lässt sich dort über <strong>+ Neue Datenbank</strong> ergänzen.</li>
+<li><strong>Werte ab Werk:</strong> Höchstgröße <strong>1024 MB</strong> (0 = unbegrenzt), Aufbewahrung eingeschaltet: Rohwerte 30 Tage, dann 5-min-Mittel, ab 365 Tagen Stundenmittel, nie nach Alter löschen. Alles im Formular änderbar.</li>
+<li><strong>Höchstgröße erreicht:</strong> Das Ziel löscht die ältesten Werte, bis wieder 10 % frei sind (die letzte Stunde bleibt) und meldet das im Protokoll.</li>
+<li><strong>Format:</strong> Tabellen <code>serien</code> und <code>werte</code> (Zeit in ms UTC), ca. 26 Byte je Wert (1,3 Mio. Werte ≈ 34 MB). Ein erneut geschriebener Wert (gleiche Reihe, gleicher Zeitpunkt, z. B. aus dem Puffer) ersetzt den alten.</li>
+<li><strong>Dateiname:</strong> nur ein Name im Datenordner (Endung <code>.db</code>, <code>.sqlite</code>, <code>.sqlite3</code>, nicht <code>collector.db</code>); die Datei ist nur für den Collector-Benutzer lesbar.</li>
+<li>Die Messwerte sind <strong>nicht</strong> in der <a href="../backup/">Konfig-Sicherung</a>. Grafana: nur über ein SQLite-Plugin (z. B. <code>frser-sqlite-datasource</code>), keine fertigen Dashboards.</li>
+</ul>
 <h2 id="influxdb-2x">InfluxDB 2.x<a class="headerlink" href="#influxdb-2x" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>Measurement</strong> = Verbindungsname (oder eigenes, pro Verbindung oder Variable), <strong>Tag</strong> <code>connection=&lt;Verbindungsname&gt;</code> plus eigene Tags, <strong>Feld</strong> = Variablenname, Wert × Faktor + Offset.</li>
@@ -2076,6 +2152,7 @@
 <ul>
 <li><em>Anmeldung:</em> SQL-Server-Login, Windows-Benutzer (<code>FIRMA\benutzer</code> + Passwort) oder <strong>Windows (Konto des Programms/Dienstes)</strong> – dann meldet sich der Collector mit dem Konto an, unter dem er läuft (Dienstkonto, gMSA oder bei LocalSystem das Computerkonto <code>FIRMA\SERVER$</code>).</li>
 <li>Benannte Instanz über <em>Instanzname</em> (SQL Browser muss laufen) oder direkt mit Port.</li>
+<li>Geschrieben wird per <strong>Bulk Copy</strong> (BCP, ein Stapel pro Rundlauf statt einer Zeile pro Rundlauf, deutlich schneller bei vielen Werten). Es genügt das Recht <code>INSERT</code>, Trigger und Constraints der Tabelle greifen wie bei einem normalen INSERT, die Tabelle wird nicht gesperrt. Zeilen über ~8 KB (z. B. sehr lange Tags) und leere Texte gehen per INSERT. Lehnt der Server Bulk Copy ab, schreibt der Collector diesen Stapel per INSERT, meldet das einmal im Log und versucht BCP nach 10 Minuten erneut.</li>
 </ul>
 <!-- AUTO:target:mssql -->
 <p><strong>Microsoft SQL Server</strong> – Zeilenformat (eine Zeile pro Wert) oder Spaltenformat (eine Spalte pro Variable), in eine Tabelle oder eine Tabelle je Measurement. Fehlende Tabellen/Spalten werden automatisch angelegt.</p>
@@ -2360,8 +2437,17 @@
 </table>
 <!-- /AUTO -->
 
+<h2 id="auslastung-der-datenbanken">Auslastung der Datenbanken<a class="headerlink" href="#auslastung-der-datenbanken" title="Permanent link">&para;</a></h2>
+<p>Die <a href="../diagnostics/#diagnose-seite">Diagnose-Seite</a> und der Reiter Datenbanken zeigen den belegten Speicher, das Wachstum pro Tag und eine Schätzung, wann die Datenbank voll ist, dazu Schreiblast und Schreibdauer. Abfrage alle 10 Minuten aus den Systemtabellen. Fehlt das Recht (z. B. InfluxDB-Token nur mit Schreibrecht), steht das in der Anzeige; das Schreiben läuft weiter.</p>
+<ul>
+<li>Grenze: interne Datenbank = Höchstgröße bzw. freier Speicher auf dem Datenträger; SQL Server = Express Edition (10 GB, ab SQL Server 2025 50 GB) oder Höchstgröße der Dateien. InfluxDB, PostgreSQL und MariaDB melden nur die Größe, InfluxDB 1.x gar nichts.</li>
+<li>Benachrichtigung „Datenbank fast voll“: siehe <a href="../notifications/">Benachrichtigung</a>.</li>
+</ul>
 <h2 id="grafana">Grafana<a class="headerlink" href="#grafana" title="Permanent link">&para;</a></h2>
 <p>Alle Datenbanken lassen sich direkt in Grafana als Datenquelle einbinden. Bei InfluxDB nach <code>_measurement</code> und <code>connection</code> filtern, bei SQL die Tabellen wie oben abfragen.</p>
+<p>Lese-Abfragen an PostgreSQL, MSSQL und MariaDB brechen nach 30 s ab.</p>
+<h2 id="verlauf-bei-geandertem-measurement-sql-zeilenformat">Verlauf bei geändertem Measurement (SQL, Zeilenformat)<a class="headerlink" href="#verlauf-bei-geandertem-measurement-sql-zeilenformat" title="Permanent link">&para;</a></h2>
+<p>Der Verlauf filtert nach Measurement und nutzt den Index (measurement, feld, zeit). Bei „Eine Tabelle für alle Werte“ erscheinen Werte unter einem <strong>früheren Measurement-Namen</strong> daher nicht mehr automatisch im Verlauf (wie bei InfluxDB). Abrufbar bleiben sie über <code>measurement</code> in der <a href="../api/">API</a> bzw. den <a href="../mcp/">MCP-Werkzeugen</a> (<code>list_stored_variables</code> zeigt, was gespeichert ist).</p>
 
 
 

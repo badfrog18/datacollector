@@ -24,14 +24,14 @@ Runs in the same process (Docker and Windows EXE), no extra container needed.
 | `list_stored_variables` | what the database really holds for the connection, including deleted or renamed variables (`configured: false`) |
 | `get_history` | history with real min/max (with timestamp), mean, first/last value and count (max. 10 variables, 1000 points); `min_max=true` returns `[time, mean, min, max]`; `measurement` for values under an old name |
 | `get_consumption` | consumption per hour/day/week/month/year with total |
-| `list_databases`, `get_alarms`, `get_diagnostics` | databases, alarms, diagnostics |
+| `list_databases`, `get_alarms`, `get_diagnostics` | databases (with `usage`: size, limit, growth, buffer), alarms, diagnostics |
 | `create_connection` ✎ | new connection (stopped by default) |
 | `update_connection` ✎ | only the given fields; changing the address requires the password again |
 | `test_connection`, `browse_connection` ✎ | connection test, search variables |
 | `add_variables` ✎ | up to 200 variables, existing names are skipped. Addresses are checked against the device first (so far S7CommPlus), unknown ones are skipped with the reason; if the device is unreachable they are created with a warning (`check_addresses=false` turns the check off) |
 | `update_variables` ✎ | enable/disable, rename, unit, scale, offset, interval, change address (no deleting; renaming: history stays under the old name) |
 | `reload_symbols` ✎ | reload the symbol table of a running S7CommPlus connection (e.g. after a download) without stopping it |
-| `list_dashboards`, `save_dashboard` ✎ | read dashboards or create/replace one (same checks as in the web UI) |
+| `list_dashboards`, `save_dashboard` ✎ | read dashboards or create/replace one (same checks as in the web UI), know all tile types; tiles keep their `id` when replaced. Uploading images is not possible via MCP |
 
 ✎ = write token only. SQL queries as a source remain admin-only.
 

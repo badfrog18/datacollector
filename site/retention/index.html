@@ -27,7 +27,7 @@
       
       
       <link rel="icon" href="../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -57,7 +57,7 @@
       
     
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -799,7 +799,7 @@
   <span class="md-ellipsis">
     
   
-    Smart Home: Shelly, Tasmota, Home Assistant, IP-Symcon
+    Smart Home: Shelly, Tasmota, Home Assistant, IP-Symcon, Creality
   
 
     
@@ -1275,6 +1275,17 @@
     <span class="md-ellipsis">
       
         Ablauf und Sicherheit
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#index-auf-zeit-sql-bestehende-tabellen" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Index auf zeit (SQL, bestehende Tabellen)
       
     </span>
   </a>
@@ -1779,6 +1790,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#index-auf-zeit-sql-bestehende-tabellen" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Index auf zeit (SQL, bestehende Tabellen)
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1862,6 +1884,14 @@
 <p class="admonition-title">Nicht umkehrbar</p>
 <p>Verdichtete und gelöschte Rohwerte lassen sich nicht wiederherstellen. Vorher die Datenbank sichern, wenn die Rohdaten noch gebraucht werden.</p>
 </div>
+<h2 id="index-auf-zeit-sql-bestehende-tabellen">Index auf <code>zeit</code> (SQL, bestehende Tabellen)<a class="headerlink" href="#index-auf-zeit-sql-bestehende-tabellen" title="Permanent link">&para;</a></h2>
+<p>Neue Tabellen bekommen automatisch einen Index auf <code>zeit</code>, damit Verdichten und Löschen nicht jeden Abschnitt die ganze Tabelle lesen. <strong>Bestehende Tabellen</strong> bekommen ihn nicht automatisch. Einmalig anlegen, bei großen Tabellen dauert das und läuft am besten außerhalb der Hauptzeit:</p>
+<ul>
+<li>PostgreSQL: <code>CREATE INDEX IF NOT EXISTS "iz_&lt;tabelle&gt;" ON "&lt;tabelle&gt;" (zeit);</code></li>
+<li>MariaDB: <code>CREATE INDEX iz_zeit ON `&lt;tabelle&gt;` (zeit);</code></li>
+<li>SQL Server: <code>CREATE INDEX [iz_&lt;tabelle&gt;] ON [&lt;tabelle&gt;] (zeit);</code></li>
+</ul>
+<p>MSSQL schreibt verdichtete Werte per Bulk Copy; scheitert das, wird der Abschnitt zurückgerollt und per INSERT geschrieben.</p>
 
 
 

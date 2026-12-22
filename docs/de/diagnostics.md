@@ -26,6 +26,7 @@ Reiter **Diagnose** (Admin und Bearbeiter), aktualisiert sich alle 5 s:
 
 * **Verbindungen:** Status, Lesedauer (letzte / Ø / max der letzten 60), Abfrageintervall, Zyklen, verbunden seit, Neuverbindungen, Variablen mit Fehler, Test-Knopf. Liegt die Lesedauer nahe am Intervall, wird sie gelb markiert.
 * **Datenbanken:** Schreib- und Eingangsrate (Datensätze/min, Mittel über 5 min), Pufferfüllstand, verworfene Datensätze, letzter Schreibzeitpunkt. Wächst der Puffer, ist die Eingangsrate höher als die Schreibrate.
+* **Auslastung:** je Datenbank belegter Speicher, Wachstum pro Tag, Schätzung „voll in …“, Schreiblast und Schreibdauer, siehe [Datenbanken](databases.md#auslastung-der-datenbanken).
 * **Letzte Fehler** je Verbindung und Datenbank und **letzte Warnungen** aus dem Protokoll.
 * **System:** Version, Laufzeit, Umgebung, freier Speicher im Datenordner.
 

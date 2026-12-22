@@ -16,6 +16,8 @@ Reiter **Benachrichtigung**: Kanäle anlegen und mit *Testen* prüfen.
 
 * Eine **gestartete Verbindung** oder **aktive Datenbank** ist länger als die eingestellte Zeit gestört (Standard 5 min). Kurze Aussetzer, die sich selbst erholen, lösen nichts aus.
 * Ein **Puffer** ist über der Warnschwelle.
+* Eine **Datenbank ist fast voll** (einstellbarer Füllstand im Reiter Benachrichtigung, Standard 90 %, 0 = aus), mit Schätzung und Entwarnung. Gilt bei fester Grenze: SQL Server und freier Speicher bei der internen Datenbank; deren eingestellte Höchstgröße meldet nicht, weil dort planmäßig die ältesten Werte gelöscht werden.
+* **Speicherplatz im Datenordner** ist knapp (weniger als das Doppelte der Puffer-Reserve).
 * Eine **neue Version** ist verfügbar (wenn die Update-Suche an ist).
 * Die **automatische Konfig-Sicherung** ist fehlgeschlagen ([Sicherung](backup.md)).
 * Ein **Grenzwert-Alarm** oder eine **Anomalie** kommt oder geht (siehe unten).

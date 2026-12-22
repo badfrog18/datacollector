@@ -51,6 +51,10 @@ jobs:
             Start-Sleep -Seconds 1
           }
           Get-Content "$env:ProgramData\Datencollector\datacollector.log" -ErrorAction SilentlyContinue | Select-Object -Last 15
+          # Auch bei Erfolg zeigen: Windows startet den Dienst nach einem Fehler neu, das würde ihn sonst verdecken
+          Get-WinEvent -FilterHashtable @{LogName='Application','System'; StartTime=(Get-Date).AddMinutes(-10)} -ErrorAction SilentlyContinue |
+            Where-Object { $_.ProviderName -eq 'Datencollector' -or ($_.LevelDisplayName -eq 'Error' -and $_.Message -match 'Datencollector') } |
+            Select-Object -First 20 | Format-List TimeCreated,ProviderName,Id,Message,@{n='Details'; e={ $_.Properties.Value -join "`n" }}
           $p = Start-Process -FilePath $exe -ArgumentList "--service-remove","--quiet" -Wait -PassThru
           if (-not $ok) { throw "Dienst antwortet nicht auf /health" }
           if (Get-Service Datencollector -ErrorAction SilentlyContinue) { throw "Dienst wurde nicht entfernt" }

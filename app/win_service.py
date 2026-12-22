@@ -10,6 +10,7 @@ erkennt den laufenden Dienst und verbindet sich nur noch zur Bedienung.
 """
 from __future__ import annotations
 
+import logging
 import os
 import subprocess
 import sys
@@ -45,8 +46,17 @@ def run_elevated(args: list[str]) -> bool:
     return ctypes.windll.shell32.ShellExecuteW(None, "runas", exe, params, None, 1) > 32
 
 
+def _event_log(text: str):
+    """Meldung ins Windows-Ereignisprotokoll. Klappt das nicht, läuft der Dienst trotzdem weiter:
+    Eine reine Info-Meldung darf den Start nicht verhindern."""
+    try:
+        import servicemanager
+        servicemanager.LogInfoMsg(text)
+    except Exception:
+        logging.warning("Ereignisprotokoll nicht erreichbar (Meldung: %s)", text, exc_info=True)
+
+
 def _service_class():
-    import servicemanager
     import win32event
     import win32service
     import win32serviceutil
@@ -70,18 +80,26 @@ def _service_class():
             win32event.SetEvent(self.stop_event)
 
         def SvcDoRun(self):
-            servicemanager.LogInfoMsg(f"{SERVICE_NAME} startet")
             os.environ["DC_RUNTIME"] = "windows-service"   # Update-Funktion: Neustart über den Dienst
             from app import win_main
+            # Logdatei zuerst, damit alles Weitere dort steht und nicht nur im Ereignisprotokoll
+            win_main.setup_env_and_logging(service_data_dir())
+            _event_log(f"{SERVICE_NAME} startet")
+            try:
+                self._run(win_main)
+            except Exception:
+                logging.exception("Dienst mit Fehler beendet")
+                raise   # Windows meldet den Fehler und startet den Dienst neu (siehe install)
+            _event_log(f"{SERVICE_NAME} gestoppt")
+
+        def _run(self, win_main):
+            """Server starten und warten, bis Windows den Dienst stoppt."""
             port, host = _args_from_cmdline()
-            ddir = service_data_dir()
-            win_main.setup_env_and_logging(ddir)
             self.server, thread = win_main.run_server(port, host)
             if win_main.wait_ready(f"http://127.0.0.1:{port}", 60):
                 self.net = win_main.start_network_server(port, host)
             win32event.WaitForSingleObject(self.stop_event, win32event.INFINITE)
             thread.join(15)
-            servicemanager.LogInfoMsg(f"{SERVICE_NAME} gestoppt")
 
     return DatacollectorService
 
@@ -176,6 +194,8 @@ def install(port: int = DEFAULT_PORT, host: str = "127.0.0.1", user: str | None 
     # bei Absturz nach 5 s / 5 s / 30 s neu starten
     subprocess.run(["sc.exe", "failure", SERVICE_NAME, "reset=", "86400",
                     "actions=", "restart/5000/restart/5000/restart/30000"], capture_output=True)
+    # Ohne dieses Flag startet Windows nur nach einem Absturz neu, nicht wenn sich der Dienst mit Fehler beendet
+    subprocess.run(["sc.exe", "failureflag", SERVICE_NAME, "1"], capture_output=True)
     win32serviceutil.StartService(SERVICE_NAME)
     return (f"Dienst '{SERVICE_NAME}' installiert und gestartet (Port {port}, {host}, "
             f"Konto: {user or 'LocalSystem'}).\nProgramm: {exe}")

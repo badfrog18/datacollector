@@ -425,9 +425,12 @@ def list_connection_types(type: Annotated[str, Field(description="Type id for fu
 
 @_tool(title="List dashboards")
 def list_dashboards() -> Any:
-    """Dashboards with their tiles. A tile shows variable f of connection c (names) as kind value | gauge | spark
-    (sparkline over range_s seconds); w/h = width 1-4 / height 1-3, min/max = gauge range, lo/hi = warning limits,
-    dec = decimals (-1 = auto). 'target' is the database id for sparklines."""
+    """Dashboards with their tiles. Single-variable tiles show variable f of connection c (names) as kind value |
+    gauge | spark (sparkline over range_s) | lamp (status light) | level (tank) | bars (consumption per period, meter
+    variables, else mean) | heatmap (weekday x hour). multi (several curves), timeline (on/off states with runtime and
+    starts), flow (energy flow, items with role) and image (picture with values at x/y %) use 'items'; alarms shows
+    open alarms. w/h = width 1-4 / height 1-3, min/max = scale, lo/hi = warning limits, dec = decimals (-1 = auto).
+    'target' is the database id for everything read from the database."""
     from . import dashboard as dash_mod
     u = _user()
     return {"items": dash_mod.visible(dash_mod.load(), u["role"]), "max_tiles": dash_mod.MAX_TILES,
@@ -693,10 +696,22 @@ async def update_variables(connection: Annotated[str, Field(description="Connect
     return {"changed": changed, "skipped": skipped, **({"warnings": warnings} if warnings else {})}
 
 
-class DashTile(BaseModel):
+class DashItem(BaseModel):
     c: str = Field(min_length=1, max_length=200, description="Connection name")
     f: str = Field(min_length=1, max_length=200, description="Variable name")
-    kind: str = Field("value", pattern="^(value|gauge|spark)$")
+    label: str = Field("", max_length=40)
+    role: Optional[str] = Field(None, pattern="^(pv|grid|bat|home|ev|soc)$",
+                                description="flow only: pv, grid (+ = import), bat (+ = discharge), home, ev, soc (%)")
+    inv: bool = Field(False, description="flow only: invert sign")
+    x: Optional[float] = Field(None, ge=0, le=100, description="image only: position in % of width")
+    y: Optional[float] = Field(None, ge=0, le=100, description="image only: position in % of height")
+    dec: int = Field(-1, ge=-1, le=6)
+
+
+class DashTile(BaseModel):
+    c: str = Field("", max_length=200, description="Connection name (single-variable kinds)")
+    f: str = Field("", max_length=200, description="Variable name (single-variable kinds)")
+    kind: str = Field("value", pattern="^(value|gauge|spark|lamp|level|bars|heatmap|multi|timeline|flow|image|alarms)$")
     title: str = Field("", max_length=80)
     w: int = Field(1, ge=1, le=4)
     h: int = Field(1, ge=1, le=3)
@@ -705,7 +720,20 @@ class DashTile(BaseModel):
     lo: Optional[float] = Field(None, description="Warning below")
     hi: Optional[float] = Field(None, description="Warning above")
     dec: int = Field(-1, ge=-1, le=6, description="Decimals, -1 = auto")
-    range_s: int = Field(3600, description="Sparkline range: 900, 3600, 21600, 86400 or 604800")
+    range_s: int = Field(3600, description="Range for spark/multi/timeline: 900, 3600, 21600, 43200, 86400, 172800, "
+                                           "259200, 604800 or 2592000")
+    items: list[DashItem] = Field([], max_length=30, description="Variables of multi, timeline, flow, image")
+    period: str = Field("tag", pattern="^(stunde|tag|woche|monat|jahr)$", description="bars: hour/day/week/month/year")
+    count: Optional[int] = Field(None, ge=1, le=60, description="bars: number of bars")
+    compare: bool = Field(False, description="bars: show the previous span of the same length")
+    weeks: int = Field(4, description="heatmap: 1, 2, 4, 8 or 12 weeks")
+    thr: Optional[float] = Field(None, description="lamp/timeline: on above this value (default 0.5)")
+    mode: str = Field("ok", pattern="^(ok|fault|warn)$", description="lamp: colour when on (green/red/yellow)")
+    inv: bool = Field(False, description="lamp: invert")
+    on_lbl: str = Field("", max_length=30)
+    off_lbl: str = Field("", max_length=30)
+    img: str = Field("", max_length=16, description="image: id of an image already uploaded in the web UI")
+    scope: str = Field("dash", pattern="^(dash|all)$", description="alarms: only variables of this dashboard or all")
 
 
 @_tool(write=True, title="Save dashboard")

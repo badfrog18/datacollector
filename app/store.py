@@ -482,7 +482,10 @@ def export_all():
     rp = [{**r, "refs": [list(vnames[v]) for v in r.get("items", []) if v in vnames]}
           for r in (get_setting("reports", {}) or {}).get("items", [])]
     db_ = (get_setting("dashboards", {}) or {}).get("items", [])   # Kacheln verweisen schon über Namen
-    return {"version": 2, "targets": tg, "connections": conns, "notify": nt, "alarms": al, "anomalies": an, "reports": rp, "dashboards": db_}
+    from . import dash_images
+    imgs = dash_images.export({t["img"] for d in db_ for t in d.get("tiles", []) if t.get("img")})
+    return {"version": 2, "targets": tg, "connections": conns, "notify": nt, "alarms": al, "anomalies": an, "reports": rp, "dashboards": db_,
+            **({"dashboard_images": imgs} if imgs else {})}
 
 
 def import_all(data, replace=False):
@@ -569,6 +572,8 @@ def import_all(data, replace=False):
         dashs = data.get("dashboards")
         if isinstance(dashs, list) and dashs and not (get_setting("dashboards", {}) or {}).get("items"):
             from .dashboard import MAX_DASHBOARDS, clean as clean_dash
+            from .dash_images import import_ as import_images
+            import_images(data.get("dashboard_images"))   # vor den Kacheln; Kacheln ohne Bild bleiben trotzdem
             out = []
             for d in dashs[:MAX_DASHBOARDS]:
                 if not isinstance(d, dict):

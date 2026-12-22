@@ -1,6 +1,7 @@
 "use strict";
-// Dashboard: frei anordenbare Kacheln (Wert, Anzeige, Verlaufslinie). Betrachter sehen freigegebene
-// Dashboards, Admin und Bearbeiter können sie anlegen und ändern.
+// Dashboard: frei anordenbare Kacheln (Wert, Anzeige, Verlaufslinie, Statuslampe, Füllstand, Verbrauchsbalken,
+// Heatmap, mehrere Kurven, Zustands-Zeitleiste, Energiefluss, Anlagenbild, offene Alarme). Betrachter sehen
+// freigegebene Dashboards, Admin und Bearbeiter können sie anlegen und ändern.
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
@@ -17,10 +18,22 @@ async function api(path, opts = {}) {
 }
 
 let ME = null, CFG = {items: [], can_edit: false, targets: [], ranges: []}, CUR = null, EDIT = false;
-let LIVE = {}, SPARK = {}, SPARK_INFO = "", VARS = null, LT = null, ST = null, DRAG = null;
+let LIVE = {}, SPARK = {}, EXTRA = {}, SPARK_INFO = "", VARS = null, LT = null, ST = null, DRAG = null;
 
-const KINDS = [["value", "Wert"], ["gauge", "Anzeige (Gauge)"], ["spark", "Verlaufslinie"]];
-const RANGE_LBL = {900: "15 min", 3600: "1 h", 21600: "6 h", 86400: "24 h", 604800: "7 Tage"};
+const KINDS = [["value", "Wert"], ["gauge", "Anzeige (Gauge)"], ["spark", "Verlaufslinie"], ["lamp", "Statuslampe"],
+  ["level", "Füllstand"], ["bars", "Verbrauchsbalken"], ["heatmap", "Heatmap (Wochentag × Stunde)"], ["multi", "Mehrere Kurven"],
+  ["timeline", "Zustands-Zeitleiste"], ["flow", "Energiefluss"], ["image", "Anlagenbild mit Werten"], ["alarms", "Offene Alarme"]];
+const KIND_LBL = Object.fromEntries(KINDS);
+const SINGLE = ["value", "gauge", "spark", "lamp", "level", "bars", "heatmap"];
+const KIND_SIZE = {bars: [2, 2], heatmap: [3, 2], multi: [3, 2], timeline: [3, 2], flow: [2, 3], image: [3, 3], alarms: [2, 2]};
+const MULTI = ["multi", "timeline", "flow", "image"], DBK = ["spark", "multi", "bars", "heatmap", "timeline"];
+const RANGE_LBL = {900: "15 min", 3600: "1 h", 21600: "6 h", 43200: "12 h", 86400: "24 h", 172800: "2 Tage", 259200: "3 Tage",
+  604800: "7 Tage", 2592000: "30 Tage"};
+const PERIODS = [["stunde", "Stunde"], ["tag", "Tag"], ["woche", "Woche"], ["monat", "Monat"], ["jahr", "Jahr"]];
+const BAR_DEFAULT = {stunde: 24, tag: 14, woche: 12, monat: 12, jahr: 5};
+const ROLES = [["pv", "PV-Erzeugung"], ["grid", "Netz (+ Bezug, − Einspeisung)"], ["bat", "Batterie (+ Entladen, − Laden)"],
+  ["home", "Hausverbrauch"], ["ev", "Wallbox / Auto"], ["soc", "Batterie-Ladestand (%)"]];
+const ROLE_SHORT = {pv: "PV", grid: "Netz", bat: "Batterie", home: "Haus", ev: "Auto"};
 const STATE_LBL = {error: "Fehler", stale: "veraltet", stopped: "Verbindung gestoppt", wait: "warte auf Wert",
   missing: "Variable nicht gefunden", disabled: "Variable deaktiviert"};
 
@@ -51,7 +64,7 @@ $("#dSel").onchange = e => select(CFG.items.find(d => d.id === e.target.value));
 
 function select(d) {
   CUR = d;
-  LIVE = {}; SPARK = {}; SPARK_INFO = "";
+  LIVE = {}; SPARK = {}; EXTRA = {}; SPARK_INFO = "";
   renderSelect();
   $("#dEdit").classList.toggle("hidden", !CFG.can_edit || !d);
   if (!d) {
@@ -83,11 +96,11 @@ async function pollLive() {
 
 async function pollSpark() {
   clearTimeout(ST);
-  if (CUR && !document.hidden && CUR.tiles.some(t => t.kind === "spark")) {
+  if (CUR && !document.hidden && CUR.tiles.some(t => DBK.includes(t.kind))) {
     const id = CUR.id;
     try {
       const r = await api(`/api/dashboards/${id}/spark`, {method: "POST", body: {}});
-      if (CUR && CUR.id === id) { SPARK = r.series || {}; SPARK_INFO = r.info || r.error || ""; updateBodies(); }
+      if (CUR && CUR.id === id) { SPARK = r.series || {}; EXTRA = r.extra || {}; SPARK_INFO = r.info || r.error || ""; updateBodies(); }
     } catch (e) { SPARK_INFO = e.message; }
   }
   ST = setTimeout(pollSpark, SPARK_MS);
@@ -116,7 +129,7 @@ function render() {
   }
   g.innerHTML = CUR.tiles.map((t, i) => `<div class="tile k-${t.kind}" data-id="${esc(t.id)}" draggable="${EDIT}"
       style="grid-column:span ${Math.min(t.w, n)};grid-row:span ${t.h}">
-    <div class="ttitle" translate="no" title="${esc(t.c + " · " + t.f)}">${esc(t.title || t.f)}</div>
+    <div class="ttitle"${t.title || t.f ? ' translate="no"' : ""} title="${esc(tileVars(t))}">${esc(t.title || t.f || T(KIND_LBL[t.kind] || ""))}</div>
     <div class="tbody"></div>
     ${EDIT ? `<div class="tedit"><button type="button" data-a="left" title="Nach vorne"${i ? "" : " disabled"}>◀</button><button type="button" data-a="right" title="Nach hinten"${i < CUR.tiles.length - 1 ? "" : " disabled"}>▶</button><button type="button" data-a="edit" title="Kachel bearbeiten">✎</button><button type="button" data-a="del" title="Kachel entfernen">✕</button></div>` : ""}
   </div>`).join("");
@@ -135,7 +148,10 @@ function updateBodies() {
     el.classList.toggle("bad", ["error", "missing"].includes(L.state));
     el.classList.toggle("dim", ["stale", "stopped", "disabled"].includes(L.state));
     const body = $(".tbody", el);
-    const html = t.kind === "gauge" ? gauge(t, L, warn) : t.kind === "spark" ? spark(t, L) : big(t, L) + sub(L);
+    const sz = {w: Math.max(40, body.clientWidth), h: Math.max(30, body.clientHeight)};
+    let html;
+    try { html = (RENDER[t.kind] || ((t, L) => big(t, L) + sub(L)))(t, L, warn, sz); }
+    catch (e) { html = `<div class="tsub st-error">${esc(e.message)}</div>`; }
     if (body.dataset.h !== html) { body.innerHTML = html; body.dataset.h = html; }
   }
 }
@@ -200,7 +216,230 @@ function spark(t, L) {
     <div class="tsub notr"><span>${esc(RANGE_LBL[t.range_s] || "")}</span>${vals.length ? `<span>${esc(fmt(t, Math.min(...vals)))} – ${esc(fmt(t, Math.max(...vals)))}</span>` : ""}</div>`;
 }
 
-window.addEventListener("resize", () => { if (CUR && +$("#dGrid").style.getPropertyValue("--cols") !== cols()) render(); });
+const tileVars = t => (t.items || []).length ? t.items.map(x => x.c + " · " + x.f).join("\n") : t.c ? t.c + " · " + t.f : "";
+const itemLbl = x => x.label || x.f;
+const unitTxt = u => u ? " " + u : "";
+const loading = E => E && E.error ? `<div class="tsub st-error">${esc(E.error)}</div>`
+  : `<div class="tsub">${CUR && CUR.target ? "Lade Daten …" : "Keine Datenbank gewählt"}</div>`;
+const clock = ms => new Date(ms).toLocaleTimeString(DCI18N.locale(), {hour: "2-digit", minute: "2-digit"});
+function axisTime(ms, span) {   // kurze Zeitbeschriftung passend zum Zeitraum
+  const d = new Date(ms);
+  if (span <= 86400e3 * 1.01) return clock(ms);
+  return d.toLocaleDateString(DCI18N.locale(), {day: "2-digit", month: "2-digit"}) + (span <= 3 * 86400e3 ? " " + clock(ms) : "");
+}
+function dur(s) {
+  const h = Math.floor(s / 3600), m = Math.round(s % 3600 / 60);
+  if (h >= 48) return Math.floor(h / 24) + " d " + h % 24 + " h";
+  return h ? h + " h " + String(m).padStart(2, "0") + " min" : s < 60 && s > 0 ? Math.round(s) + " s" : m + " min";
+}
+
+// ---------- Statuslampe ----------
+function isOn(t, v) {
+  let on;
+  if (typeof v === "boolean") on = v;
+  else if (num(v)) on = v > (t.thr ?? 0.5);
+  else if (typeof v === "string") on = ["1", "true", "on", "ein", "an", "ja"].includes(v.trim().toLowerCase());
+  else return null;
+  return t.inv ? !on : on;
+}
+function lamp(t, L) {
+  const on = isOn(t, L.value);
+  const cls = on == null ? "none" : on ? t.mode : "off";
+  const txt = on == null ? "–" : on ? t.on_lbl || T(t.mode === "fault" ? "Störung" : "Ein") : t.off_lbl || T(t.mode === "fault" ? "OK" : "Aus");
+  return `<div class="lamp l-${cls}"><i></i><span class="notr">${esc(txt)}</span></div>${sub(L)}`;
+}
+
+// ---------- Füllstand ----------
+function level(t, L, warn) {
+  const lo = t.min ?? 0, hi = t.max ?? 100, v = L.value;
+  const p = num(v) ? Math.max(0, Math.min(1, (v - lo) / (hi - lo))) : 0;
+  const mark = m => m == null || m <= lo || m >= hi ? "" : `<line class="lmark" x1="2" x2="38" y1="${(96 - (m - lo) / (hi - lo) * 92).toFixed(1)}" y2="${(96 - (m - lo) / (hi - lo) * 92).toFixed(1)}"/>`;
+  return `<div class="lvl${warn ? " lwarn" : ""}"><svg viewBox="0 0 40 100" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+      <rect class="lbg" x="2" y="4" width="36" height="92" rx="6"/>
+      <rect class="lfill" x="2" y="${(96 - p * 92).toFixed(1)}" width="36" height="${(p * 92).toFixed(1)}" rx="${p > 0.06 ? 6 : 0}"/>${mark(t.lo)}${mark(t.hi)}
+    </svg><div>${big(t, L)}<div class="tsub notr"><span>${num(v) && !(lo === 0 && hi === 100 && L.unit === "%") ? Math.round(p * 100) + " %" : ""}</span></div>${sub(L)}</div></div>`;
+}
+
+// ---------- Verbrauchsbalken ----------
+function barLbl(s, per) {
+  const d = new Date(s * 1000), l = DCI18N.locale();
+  if (per === "stunde") return String(d.getHours());
+  if (per === "tag") return d.toLocaleDateString(l, {day: "numeric", month: "numeric"});
+  if (per === "monat") return d.toLocaleDateString(l, {month: "short"});
+  if (per === "jahr") return String(d.getFullYear());
+  const x = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 3), y = new Date(x.getFullYear(), 0, 4);   // ISO-Woche
+  return T("KW") + " " + (1 + Math.round(((x - y) / 86400000 - 3 + (y.getDay() + 6) % 7) / 7));
+}
+function niceMax(v) {   // glatte Skala, damit die Achse nicht 7,38 zeigt
+  if (!(v > 0)) return 1;
+  const e = Math.pow(10, Math.floor(Math.log10(v))), m = v / e;
+  return (m <= 1 ? 1 : m <= 1.5 ? 1.5 : m <= 2 ? 2 : m <= 3 ? 3 : m <= 4 ? 4 : m <= 5 ? 5 : m <= 6 ? 6 : m <= 8 ? 8 : 10) * e;
+}
+function bars(t, L, warn, sz) {
+  const E = EXTRA[t.id];
+  if (!E || E.error || !E.bars) return loading(E);
+  const cur = E.bars, prev = E.prev || [], all = [...cur, ...prev].map(b => b[2]).filter(num);
+  const lo = t.min ?? Math.min(0, ...all), hi = t.max ?? (all.length ? Math.max(lo + 1e-9, niceMax(Math.max(...all))) : 1);
+  const H = Math.max(40, sz.h - 34), W = sz.w, pl = W > 160 ? 36 : 0, pb = H > 60 ? 13 : 0, pw = W - pl, ph = H - pb - 4;
+  const n = cur.length || 1, step = pw / n, bw = Math.max(1, step * (prev.length ? 0.55 : 0.72));
+  const Y = v => 4 + ph - (Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo || 1) * ph, y0 = Y(Math.max(lo, 0));
+  const rect = (v, x, w, cls) => num(v) ? `<rect class="${cls}" x="${x.toFixed(1)}" y="${Math.min(Y(v), y0).toFixed(1)}" width="${w.toFixed(1)}" height="${Math.max(v ? 1 : 0, Math.abs(Y(v) - y0)).toFixed(1)}"/>` : "";
+  const f1 = v => fmt(t, v) + unitTxt(E.unit);
+  const every = Math.max(1, Math.ceil((t.period === "stunde" ? 20 : 36) / step));
+  let g = "";
+  cur.forEach((b, i) => {
+    const x = pl + i * step, pv = prev[i];
+    const tip = `${barLbl(b[0], t.period)}: ${num(b[2]) ? f1(b[2]) : "–"}` + (pv ? `\n${T("davor")}: ${num(pv[2]) ? f1(pv[2]) : "–"}` : "");
+    g += `<g><title>${esc(tip)}</title><rect class="bhit" x="${x.toFixed(1)}" y="0" width="${step.toFixed(1)}" height="${H}"/>` +
+      (pv ? rect(pv[2], x + step * 0.32, bw, "bprev") : "") + rect(b[2], x + step * (prev.length ? 0.1 : 0.14), bw, "bcur" + (t.hi != null && b[2] > t.hi ? " bwarn" : "")) +
+      (pb && (cur.length - 1 - i) % every === 0 ? `<text class="axl" x="${(x + step / 2).toFixed(1)}" y="${H - 2}" text-anchor="middle">${esc(barLbl(b[0], t.period))}</text>` : "") + "</g>";
+  });
+  const grid = [hi, (hi + lo) / 2].map(v => `<line class="axg" x1="${pl}" x2="${W}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}"/>` +
+    (pl ? `<text class="axl" x="${pl - 4}" y="${(Y(v) + 3).toFixed(1)}" text-anchor="end">${esc(fmt({dec: -1}, v))}</text>` : "")).join("");
+  const vals = cur.map(b => b[2]).filter(num), last = cur.length ? cur[cur.length - 1][2] : null;
+  const agg = E.mode === "meter" ? vals.reduce((a, b) => a + b, 0) : vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
+  return `<div class="tval tsmall notr"><span class="num">${esc(fmt(t, last))}</span> <span class="unit">${esc(E.unit || "")}</span></div>
+    <svg class="chart" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true">${grid}${g}</svg>
+    <div class="tsub notr"><span>${E.mode === "meter" ? "Σ" : "Ø"} ${esc(num(agg) ? f1(agg) : "–")}</span>${prev.length ? `<span class="prevkey">${esc(T("davor"))}</span>` : ""}</div>`;
+}
+
+// ---------- Heatmap ----------
+function heatmap(t, L, warn, sz) {
+  const E = EXTRA[t.id];
+  if (!E || E.error || !E.m) return loading(E);
+  const vals = E.m.flat().filter(num);
+  const lo = t.min ?? Math.min(...vals, vals.length ? Infinity : 0), hi = t.max ?? Math.max(...vals, vals.length ? -Infinity : 1);
+  const W = sz.w, H = Math.max(60, sz.h - 16), pl = 22, pb = 12, cw = (W - pl) / 24, ch = (H - pb) / 7;
+  const day = d => new Date(2024, 0, 1 + d).toLocaleDateString(DCI18N.locale(), {weekday: "short"}).slice(0, 2);
+  let g = "";
+  E.m.forEach((row, d) => {
+    g += `<text class="axl" x="0" y="${(d * ch + ch / 2 + 3).toFixed(1)}">${esc(day(d))}</text>`;
+    row.forEach((v, h) => {
+      const p = num(v) ? (hi > lo ? Math.max(0, Math.min(1, (v - lo) / (hi - lo))) : 0.5) : 0;
+      g += `<rect class="${num(v) ? "hc" : "hn"}" x="${(pl + h * cw + .5).toFixed(1)}" y="${(d * ch + .5).toFixed(1)}" width="${Math.max(1, cw - 1).toFixed(1)}" height="${Math.max(1, ch - 1).toFixed(1)}" rx="1.5"${num(v) ? ` style="fill-opacity:${(0.07 + 0.93 * p).toFixed(3)}"` : ""}><title>${esc(day(d) + " " + h + "–" + (h + 1) + " " + T("Uhr") + ": " + (num(v) ? fmt(t, v) + unitTxt(E.unit) : "–"))}</title></rect>`;
+    });
+  });
+  for (const h of [0, 6, 12, 18]) g += `<text class="axl" x="${(pl + h * cw).toFixed(1)}" y="${H - 1}">${h}</text>`;
+  return `<svg class="chart" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true">${g}</svg>
+    <div class="tsub notr"><span>${esc(T(E.mode === "meter" ? "Ø Verbrauch je Stunde" : "Ø Wert je Stunde"))}</span><span>${vals.length ? esc(fmt(t, lo) + " – " + fmt(t, hi) + unitTxt(E.unit)) : ""}</span></div>`;
+}
+
+// ---------- Mehrere Kurven ----------
+function multi(t, L, warn, sz) {
+  const live = L.items || [], end = Date.now(), span = t.range_s * 1000, start = end - span;
+  const ser = t.items.map((x, i) => (SPARK[t.id + ":" + i] || []).filter(p => p[0] >= start));
+  const vals = ser.flat().map(p => p[1]).filter(num);
+  let lo = t.min ?? (vals.length ? Math.min(...vals) : 0), hi = t.max ?? (vals.length ? Math.max(...vals) : 1);
+  if (hi <= lo) { hi = lo + 1; }
+  if (t.min == null && t.max == null) { const m = (hi - lo) * 0.05; lo -= m; hi += m; }
+  const rows = Math.ceil(t.items.length / Math.max(1, Math.floor(sz.w / 130)));
+  const W = sz.w, H = Math.max(40, sz.h - 4 - rows * 17), pl = W > 160 ? 36 : 0, pb = H > 60 ? 13 : 0, ph = H - pb - 4;
+  const X = ms => pl + (ms - start) / span * (W - pl), Y = v => 4 + ph - (Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo) * ph;
+  const paths = ser.map((s, i) => {
+    let d = "", pen = false, last = null;
+    for (const [ms, v] of s) {
+      if (!num(v)) { pen = false; continue; }
+      d += (pen ? "L" : "M") + X(ms).toFixed(1) + "," + Y(v).toFixed(1);
+      pen = true; last = ms;
+    }
+    const lv = (live[i] || {}).value;
+    if (pen && num(lv) && end - last < Math.max(180e3, span / 60)) d += "L" + X(end).toFixed(1) + "," + Y(lv).toFixed(1);   // bis jetzt
+    return `<path class="s${i}" d="${d}"/>`;
+  }).join("");
+  const grid = [hi, (hi + lo) / 2, lo].map(v => `<line class="axg" x1="${pl}" x2="${W}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}"/>` +
+    (pl ? `<text class="axl" x="${pl - 4}" y="${(Y(v) + 3).toFixed(1)}" text-anchor="end">${esc(fmt({dec: -1}, +v.toPrecision(3)))}</text>` : "")).join("");
+  const nT = Math.max(2, Math.floor((W - pl) / 90)), ticks = pb ? Array.from({length: nT}, (_, k) => {
+    const ms = start + span * k / (nT - 1);
+    return `<text class="axl" x="${X(ms).toFixed(1)}" y="${H - 2}" text-anchor="${k === 0 ? "start" : k === nT - 1 ? "end" : "middle"}">${esc(axisTime(ms, span))}</text>`;
+  }).join("") : "";
+  return `<svg class="chart multi" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true">${grid}${ticks}${paths}</svg>
+    <div class="legend notr">${t.items.map((x, i) => { const l = live[i] || {};
+      return `<span class="${l.state && l.state !== "ok" ? "dimmed" : ""}" title="${esc(l.state && l.state !== "ok" ? T(STATE_LBL[l.state] || l.state) : x.c + " · " + x.f)}"><i class="s${i}"></i>${esc(itemLbl(x))} <b>${esc(fmt(t, l.value))}${l.value != null ? esc(unitTxt(l.unit)) : ""}</b></span>`; }).join("")}</div>`;
+}
+
+// ---------- Zustands-Zeitleiste ----------
+function timeline(t, L, warn, sz) {
+  const E = EXTRA[t.id];
+  if (!E || E.error || !E.rows) return loading(E);
+  const span = E.end - E.start, live = L.items || [], n = t.items.length;
+  const wide = sz.w > 260, rh = Math.max(14, Math.min(44, Math.floor((sz.h - 16) / n)));
+  const pct = ms => ((ms - E.start) / span * 100).toFixed(2);
+  const rows = t.items.map((x, i) => {
+    const r = E.rows[i] || {}, l = live[i] || {};
+    const on = isOn({thr: t.thr}, l.value);
+    const seg = (r.seg || []).filter(s => s[2] === 1 || s[2] === 2).map(s =>
+      `<i class="${s[2] === 1 ? "on" : "mix"}" style="left:${pct(s[0])}%;width:max(1px,${((s[1] - s[0]) / span * 100).toFixed(2)}%)${s[2] === 2 ? `;opacity:${Math.max(0.35, s[3]).toFixed(2)}` : ""}" title="${esc(axisTime(s[0], span) + " – " + axisTime(s[1], span))}"></i>`).join("");
+    const gap = (r.seg || []).filter(s => s[2] == null).map(s => `<i class="nodata" style="left:${pct(s[0])}%;width:${((s[1] - s[0]) / span * 100).toFixed(2)}%"></i>`).join("");
+    const stat = r.error ? T(r.error) : r.seg && r.seg.length ? dur(r.on_s) + " · " + (r.approx ? "≈ " : "") + r.starts + "×" : "–";
+    return `<div class="tlrow" style="height:${rh}px"><span class="tllbl" title="${esc(x.c + " · " + x.f)}"><em class="dot ${on == null ? "" : on ? "on" : "off"}"></em>${esc(itemLbl(x))}</span>
+      <span class="tlbar">${gap}${seg}</span>${wide ? `<span class="tlstat" title="${esc(T("Laufzeit und Starts im Zeitraum"))}">${esc(stat)}</span>` : ""}</div>`;
+  }).join("");
+  const nT = Math.max(2, Math.min(7, Math.floor(sz.w * (wide ? 0.5 : 0.65) / 70)));
+  const axis = Array.from({length: nT}, (_, k) => `<span>${esc(axisTime(E.start + span * k / (nT - 1), span))}</span>`).join("");
+  return `<div class="tl notr${wide ? " wide" : ""}">${rows}<div class="tlrow tlaxis"><span class="tllbl"></span><span class="tlax">${axis}</span>${wide ? '<span class="tlstat"></span>' : ""}</div></div>`;
+}
+
+// ---------- Energiefluss ----------
+const FLOW_POS = {pv: [100, 20], grid: [28, 72], home: [172, 72], bat: [62, 126], ev: [138, 126]};
+function flow(t, L) {
+  const items = L.items || [], by = {};
+  t.items.forEach((x, i) => { const l = items[i] || {}; by[x.role] = {...l, value: num(l.value) ? (x.inv ? -l.value : l.value) : null, label: x.label}; });
+  const unit = (Object.entries(by).find(([r, v]) => r !== "soc" && v.unit) || [, {}])[1].unit || "";
+  const v = r => by[r] && by[r].value;
+  if (!by.home) {   // Hausverbrauch aus der Bilanz
+    const src = ["pv", "grid", "bat"].filter(r => by[r]);
+    if (src.length && src.every(r => v(r) != null) && (by.pv || by.grid)) by.home = {value: src.reduce((a, r) => a + v(r), 0) - (v("ev") || 0), calc: true, state: "ok"};
+  }
+  const nodes = Object.keys(FLOW_POS).filter(r => by[r]);
+  const mx = Math.max(1e-9, ...nodes.map(r => Math.abs(v(r) || 0))), hub = [100, 72];
+  let lines = "", circ = "";
+  for (const r of nodes) {
+    const p = FLOW_POS[r], x = v(r), act = num(x) && Math.abs(x) > mx * 0.01 && Math.abs(x) > 1e-6;
+    // Richtung: Erzeugung/Bezug/Entladen fließt zur Mitte, Verbrauch/Einspeisung/Laden von der Mitte weg
+    const toHub = r === "pv" || r === "grid" || r === "bat" ? x > 0 : x < 0;
+    const [a, b] = toHub ? [p, hub] : [hub, p];
+    const w = act ? (1.5 + 3 * Math.sqrt(Math.abs(x) / mx)).toFixed(1) : 1.5;
+    lines += `<path class="fl f-${r}${act ? " act" : ""}" d="M${a[0]},${a[1]}L${b[0]},${b[1]}" style="stroke-width:${w}"/>`;
+    const st = by[r].state && by[r].state !== "ok" ? T(STATE_LBL[by[r].state] || "") : "";
+    const soc = r === "bat" && by.soc && num(by.soc.value) ? ` ${fmt({dec: 0}, by.soc.value)} %` : "";
+    circ += `<g class="fn f-${r}${st ? " st" : ""}"><title>${esc((by[r].label || T(ROLE_SHORT[r])) + (by[r].calc ? " (" + T("berechnet") + ")" : "") + (st ? ": " + st : ""))}</title>
+      <circle cx="${p[0]}" cy="${p[1]}" r="17"/><text class="flbl" x="${p[0]}" y="${p[1] - 3}">${esc((by[r].label || T(ROLE_SHORT[r])).slice(0, 9))}</text>
+      <text class="fval" x="${p[0]}" y="${p[1] + 8}">${esc(num(x) ? fmt(t, Math.abs(x)) : "–")}</text>${soc ? `<text class="fsoc" x="${p[0]}" y="${p[1] + 26}">${esc(soc.trim())}</text>` : ""}</g>`;
+  }
+  return `<svg class="flow" viewBox="0 0 200 152" preserveAspectRatio="xMidYMid meet" role="img">${lines}<circle class="fhub" cx="${hub[0]}" cy="${hub[1]}" r="4"/>${circ}
+    <text class="funit" x="198" y="10" text-anchor="end">${esc(unit)}</text></svg>`;
+}
+
+// ---------- Anlagenbild ----------
+function picture(t, L) {
+  const m = (CFG.images || {})[t.img];
+  if (!m) return `<div class="tsub st-error">Bild nicht gefunden</div>`;
+  const fs = Math.max(m.w, m.h) / 34;
+  const txt = (t.items || []).map((x, i) => {
+    const l = (L.items || [])[i] || {}, bad = l.state && l.state !== "ok";
+    const val = fmt({dec: x.dec}, l.value) + (l.value != null ? unitTxt(l.unit) : "");
+    return `<text class="${bad ? "bad" : ""}" x="${(x.x / 100 * m.w).toFixed(1)}" y="${(x.y / 100 * m.h).toFixed(1)}" font-size="${fs.toFixed(1)}" stroke-width="${(fs / 4).toFixed(1)}"><title>${esc(x.c + " · " + x.f + (bad ? ": " + T(STATE_LBL[l.state] || l.state) : ""))}</title>${x.label ? `<tspan class="plbl">${esc(x.label)} </tspan>` : ""}${esc(val)}</text>`;
+  }).join("");
+  return `<svg class="pic notr" viewBox="0 0 ${m.w} ${m.h}" preserveAspectRatio="xMidYMid meet"><image href="/api/dashboards/images/${encodeURIComponent(t.img)}" width="${m.w}" height="${m.h}"/>${txt}</svg>`;
+}
+
+// ---------- Offene Alarme ----------
+const AL_KIND = {limit: "Grenzwert", anomaly: "Anomalie", fault: "Störung"};
+function alarmList(t, L) {
+  if (!L.alarms) return `<div class="tsub">Lade Daten …</div>`;
+  if (!L.alarms.length) return `<div class="lamp l-ok"><i></i><span>Keine offenen Alarme</span></div>`;
+  return `<ul class="alist">${L.alarms.map(a => `<li class="a-${esc(a.kind)}" title="${esc(a.detail || "")}"><b class="notr">${esc(a.name)}</b>
+    <span><em>${esc(T(AL_KIND[a.kind] || a.kind))}</em>${a.value != null ? ` <span class="notr">${esc(fmt({dec: -1}, a.value) + unitTxt(a.unit))}</span>` : ""}${a.since ? ` <time class="notr">${esc(axisTime(a.since * 1000, Date.now() - a.since * 1000 < 864e5 ? 0 : 2 * 864e5))}</time>` : ""}</span></li>`).join("")}</ul>`;
+}
+
+const RENDER = {gauge, spark, lamp, level, bars, heatmap, multi, timeline, flow, image: picture, alarms: alarmList};
+
+let RT = null;
+window.addEventListener("resize", () => {
+  if (!CUR) return;
+  if (+$("#dGrid").style.getPropertyValue("--cols") !== cols()) return render();
+  clearTimeout(RT); RT = setTimeout(updateBodies, 150);   // Diagramme an neue Kachelgröße anpassen
+});
 
 // ---------- Bearbeiten ----------
 function setEdit(on) {
@@ -293,10 +532,10 @@ function dashDialog(d) {
   d = d || {name: "", shared: true, target: (CFG.targets[0] || {}).id ?? null, tiles: []};
   openDialog(`<h2 class="full">${isNew ? "Neues Dashboard" : "Dashboard-Eigenschaften"}</h2>
     <label class="full">Name<input name="name" maxlength="100" required value="${esc(d.name)}" translate="no"></label>
-    <label class="full">Datenbank für Verlaufslinien<select name="target"><option value="">– keine –</option>
+    <label class="full">Datenbank für Verlauf und Auswertungen<select name="target"><option value="">– keine –</option>
       ${CFG.targets.map(t => `<option value="${t.id}"${t.id === d.target ? " selected" : ""} translate="no">${esc(t.name)}</option>`).join("")}</select></label>
     <label class="inline full"><input type="checkbox" name="shared"${d.shared ? " checked" : ""}> Für Betrachter sichtbar</label>
-    <p class="help full">Aktuelle Werte kommen direkt von den Verbindungen. Nur die Verlaufslinien lesen aus der Datenbank.</p>`,
+    <p class="help full">Aktuelle Werte kommen direkt von den Verbindungen. Verlaufslinien, Kurven, Balken, Heatmap und Zeitleiste lesen aus der Datenbank.</p>`,
   async f => {
     const saved = await save({...d, name: f.name.value, target: f.target.value ? +f.target.value : null, shared: f.shared.checked});
     select(saved);
@@ -319,46 +558,175 @@ $("#dAdd").onclick = () => tileDialog(null);
 function tileDialog(t) {
   const isNew = !t;
   t = t || {kind: "value", c: "", f: "", title: "", w: 1, h: 1, min: null, max: null, lo: null, hi: null, dec: -1, range_s: 3600};
-  const flat = [];
-  const opts = VARS.map(c => `<optgroup label="${esc(c.connection)}">${c.variables.map(v => {
-    flat.push([c.connection, v.name]);
-    return `<option value="${flat.length - 1}"${c.connection === t.c && v.name === t.f ? " selected" : ""}>${esc(v.name)}${v.unit ? " [" + esc(v.unit) + "]" : ""}</option>`;
-  }).join("")}</optgroup>`).join("");
-  const missing = t.c && !flat.some(([c, f]) => c === t.c && f === t.f);
+  const flat = VARS.flatMap(c => c.variables.map(v => [c.connection, v.name]));
+  // Auswahlliste einer Variable; eine gelöschte/umbenannte bleibt als "old" stehen
+  const varOpts = (c0, f0) => {
+    let n = 0;
+    const o = VARS.map(c => `<optgroup label="${esc(c.connection)}">${c.variables.map(v =>
+      `<option value="${n++}"${c.connection === c0 && v.name === f0 ? " selected" : ""}>${esc(v.name)}${v.unit ? " [" + esc(v.unit) + "]" : ""}</option>`).join("")}</optgroup>`).join("");
+    const missing = c0 && !flat.some(([c, f]) => c === c0 && f === f0);
+    return (missing ? `<option value="old" selected>${esc(c0 + " · " + f0)} (?)</option>` : '<option value="">–</option>') + o;
+  };
   const nv = v => v == null ? "" : String(v);
-  const sel = (name, list, cur) => `<select name="${name}">${list.map(([v, l]) => `<option value="${v}"${String(v) === String(cur) ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
+  const optList = (list, cur) => list.map(([v, l]) => `<option value="${v}"${String(v) === String(cur) ? " selected" : ""}>${esc(l)}</option>`).join("");
+  const sel = (name, list, cur) => `<select name="${name}">${optList(list, cur)}</select>`;
+  const only = (...k) => `class="kOnly ${k.map(x => "k-" + x).join(" ")}"`;
+  const onlyF = (...k) => `class="full kOnly ${k.map(x => "k-" + x).join(" ")}"`;
+  const DECS = [[-1, "automatisch"], [0, "0"], [1, "1"], [2, "2"], [3, "3"], [4, "4"], [5, "5"], [6, "6"]];
   const f = openDialog(`<h2 class="full">${isNew ? "Neue Kachel" : "Kachel bearbeiten"}</h2>
-    <label class="full">Variable<select name="v" required translate="no">${missing ? `<option value="old" selected>${esc(t.c + " · " + t.f)} (?)</option>` : '<option value="">–</option>'}${opts}</select></label>
     <label>Darstellung${sel("kind", KINDS, t.kind)}</label>
-    <label>Titel<input name="title" maxlength="80" value="${esc(t.title)}" placeholder="${esc(T("leer = Variablenname"))}" translate="no"></label>
+    <label>Titel<input name="title" maxlength="80" value="${esc(t.title)}" placeholder="${esc(T("leer = automatisch"))}" translate="no"></label>
+    <label ${onlyF(...SINGLE)}>Variable<select name="v" translate="no">${varOpts(t.c, t.f)}</select></label>
+    <div ${onlyF(...MULTI)}><span class="lbl">Variablen</span><div id="tItems"></div><button type="button" id="tAddItem">+ Variable</button></div>
+    <div ${onlyF("image")}>
+      <label>Bild (PNG, JPEG, WebP, GIF oder SVG, höchstens 2 MB)<input type="file" id="tFile" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"></label>
+      <div id="tPic" class="tpic"></div>
+      <p class="help">Bei einer Variable auf 📍 und dann ins Bild tippen, um den Wert dort anzuzeigen.</p></div>
     <label>Breite${sel("w", [[1, "1"], [2, "2"], [3, "3"], [4, "4"]], t.w)}</label>
     <label>Höhe${sel("h", [[1, "1"], [2, "2"], [3, "3"]], t.h)}</label>
-    <label>Nachkommastellen${sel("dec", [[-1, "automatisch"], [0, "0"], [1, "1"], [2, "2"], [3, "3"], [4, "4"], [5, "5"], [6, "6"]], t.dec)}</label>
-    <label class="kOnly k-spark">Zeitraum${sel("range_s", CFG.ranges.map(r => [r, RANGE_LBL[r] || r + " s"]), t.range_s)}</label>
-    <label class="kOnly k-gauge k-spark">Min<input name="min" inputmode="decimal" value="${nv(t.min)}"></label>
-    <label class="kOnly k-gauge k-spark">Max<input name="max" inputmode="decimal" value="${nv(t.max)}"></label>
-    <label>Warnen unter<input name="lo" inputmode="decimal" value="${nv(t.lo)}"></label>
-    <label>Warnen über<input name="hi" inputmode="decimal" value="${nv(t.hi)}"></label>
-    <p class="help full kOnly k-gauge">Anzeige: Skala von Min bis Max (Standard 0 bis 100).</p>
-    <p class="help full kOnly k-spark">Verlaufslinie: Werte aus der Datenbank des Dashboards; Min/Max leer = automatische Skala.</p>
-    <p class="help full">Liegt der Wert außerhalb der Warngrenzen, wird die Kachel farbig markiert.</p>`,
+    <label ${only("spark", "multi", "timeline")}>Zeitraum${sel("range_s", CFG.ranges.map(r => [r, RANGE_LBL[r] || r + " s"]), t.range_s)}</label>
+    <label ${only("bars")}>Raster (ein Balken je)${sel("period", PERIODS, t.period || "tag")}</label>
+    <label ${only("bars")}>Anzahl Balken<input name="count" type="number" min="1" max="60" value="${t.count || BAR_DEFAULT[t.period || "tag"]}"></label>
+    <label class="inline full kOnly k-bars"><input type="checkbox" name="compare"${t.compare ? " checked" : ""}> Mit gleich langem Zeitraum davor vergleichen</label>
+    <label ${only("heatmap")}>Zeitraum${sel("weeks", [[1, "1 Woche"], [2, "2 Wochen"], [4, "4 Wochen"], [8, "8 Wochen"], [12, "12 Wochen"]], t.weeks || 4)}</label>
+    <label ${only("lamp")}>Farbe bei Ein${sel("mode", [["ok", "Grün (Betrieb)"], ["fault", "Rot (Störung)"], ["warn", "Gelb (Hinweis)"]], t.mode || "ok")}</label>
+    <label ${only("lamp")}>Text bei Ein<input name="on_lbl" maxlength="30" value="${esc(t.on_lbl)}" translate="no"></label>
+    <label ${only("lamp")}>Text bei Aus<input name="off_lbl" maxlength="30" value="${esc(t.off_lbl)}" translate="no"></label>
+    <label ${only("lamp", "timeline")}>Ein, wenn Wert größer als<input name="thr" inputmode="decimal" value="${nv(t.thr ?? 0.5)}"></label>
+    <label class="inline kOnly k-lamp"><input type="checkbox" name="inv"${t.inv ? " checked" : ""}> Umkehren (Ein = Aus)</label>
+    <label ${only("alarms")}>Umfang${sel("scope", [["dash", "Nur Variablen dieses Dashboards"], ["all", "Alle Alarme und Störungen"]], t.scope || "dash")}</label>
+    <label ${only("value", "gauge", "spark", "level", "bars", "heatmap", "multi", "flow")}>Nachkommastellen${sel("dec", DECS, t.dec)}</label>
+    <label ${only("gauge", "spark", "level", "bars", "heatmap", "multi")}>Min<input name="min" inputmode="decimal" value="${nv(t.min)}"></label>
+    <label ${only("gauge", "spark", "level", "bars", "heatmap", "multi")}>Max<input name="max" inputmode="decimal" value="${nv(t.max)}"></label>
+    <label ${only("value", "gauge", "spark", "level")}>Warnen unter<input name="lo" inputmode="decimal" value="${nv(t.lo)}"></label>
+    <label ${only("value", "gauge", "spark", "level", "bars")}>Warnen über<input name="hi" inputmode="decimal" value="${nv(t.hi)}"></label>
+    <p ${onlyF("gauge", "level").replace('"full', '"help full')}>Skala von Min bis Max (Standard 0 bis 100).</p>
+    <p ${onlyF("spark", "multi", "bars", "heatmap").replace('"full', '"help full')}>Werte aus der Datenbank des Dashboards; Min/Max leer = automatische Skala.</p>
+    <p ${onlyF("bars", "heatmap").replace('"full', '"help full')}>Bei Zählern der Verbrauch je Zeitraum, bei anderen Variablen der Mittelwert.</p>
+    <p ${onlyF("timeline").replace('"full', '"help full')}>Zeigt aus der Datenbank, wann etwas eingeschaltet war, mit Laufzeit und Anzahl der Starts (≈ = geschätzt, weil kurz hintereinander geschaltet wurde).</p>
+    <p ${onlyF("flow").replace('"full', '"help full')}>Vorzeichen: Netz + = Bezug, Batterie + = Entladen. Passt es nicht, „±“ ankreuzen. Ohne Hausverbrauch wird er aus der Bilanz berechnet. Alle Leistungen in derselben Einheit wählen.</p>
+    <p ${onlyF("value", "gauge", "spark", "level").replace('"full', '"help full')}>Liegt der Wert außerhalb der Warngrenzen, wird die Kachel farbig markiert.</p>`,
   async f => {
-    let c = t.c, fld = t.f;
-    if (f.v.value !== "old") {
+    const n = x => x.trim() === "" ? null : x.trim(), kind = f.kind.value;
+    const tile = {id: t.id, kind, c: "", f: "", title: f.title.value, w: +f.w.value, h: +f.h.value, dec: +f.dec.value, range_s: +f.range_s.value,
+      min: n(f.min.value), max: n(f.max.value), lo: n(f.lo.value), hi: n(f.hi.value)};
+    // ausgeblendete Felder nicht mitspeichern (z. B. Warngrenzen eines vorherigen Kacheltyps)
+    for (const k of ["min", "max", "lo", "hi"]) if (f[k].closest("label").classList.contains("hidden")) tile[k] = null;
+    if (SINGLE.includes(kind)) {
       if (f.v.value === "") throw new Error(T("Variable wählen"));
-      [c, fld] = flat[+f.v.value];
+      [tile.c, tile.f] = f.v.value === "old" ? [t.c, t.f] : flat[+f.v.value];
     }
-    const n = x => x.trim() === "" ? null : x.trim();
-    const tile = {...t, kind: f.kind.value, c, f: fld, title: f.title.value, w: +f.w.value, h: +f.h.value, dec: +f.dec.value,
-      range_s: +f.range_s.value, min: n(f.min.value), max: n(f.max.value), lo: n(f.lo.value), hi: n(f.hi.value)};
+    if (MULTI.includes(kind)) {
+      readItems();
+      tile.items = items.filter(x => x.c);
+    }
+    if (kind === "lamp") Object.assign(tile, {mode: f.mode.value, inv: f.inv.checked, on_lbl: f.on_lbl.value, off_lbl: f.off_lbl.value});
+    if (kind === "lamp" || kind === "timeline") tile.thr = n(f.thr.value);
+    if (kind === "bars") Object.assign(tile, {period: f.period.value, count: +f.count.value || null, compare: f.compare.checked});
+    if (kind === "heatmap") tile.weeks = +f.weeks.value;
+    if (kind === "image") tile.img = img;
+    if (kind === "alarms") tile.scope = f.scope.value;
     const tiles = [...CUR.tiles];
     const i = tiles.findIndex(x => x.id === t.id);
     if (isNew || i < 0) tiles.push(tile); else tiles[i] = tile;
     await save({...CUR, tiles});
     render(); pollLive(); pollSpark();
   });
-  const showKind = () => $$(".kOnly", f).forEach(el => el.classList.toggle("hidden", !el.classList.contains("k-" + f.kind.value)));
+
+  // ----- Variablenliste der Mehrfach-Kacheln -----
+  let items = (t.items || []).map(x => ({...x})), img = t.img || "", place = -1;
+  const box = $("#tItems", f), pic = $("#tPic", f);
+  function readItems() {
+    $$(".titem", box).forEach((r, i) => {
+      const x = items[i], q = s => $(s, r);
+      const v = q(".iv").value;
+      if (v === "") { x.c = ""; x.f = ""; } else if (v !== "old") [x.c, x.f] = flat[+v];
+      x.label = q(".il").value;
+      if (q(".ir")) { x.role = q(".ir").value; x.inv = q(".ii").checked; }
+      if (q(".id")) x.dec = +q(".id").value;
+    });
+  }
+  function drawItems() {
+    const kind = f.kind.value;
+    box.innerHTML = items.map((x, i) => `<div class="titem" data-i="${i}">
+      ${kind === "flow" ? `<select class="ir" aria-label="${esc(T("Rolle"))}">${optList(ROLES, x.role)}</select>` : ""}
+      <select class="iv" translate="no" aria-label="${esc(T("Variable"))}">${varOpts(x.c, x.f)}</select>
+      <input class="il" maxlength="40" value="${esc(x.label)}" placeholder="${esc(T("Beschriftung"))}" translate="no">
+      ${kind === "flow" ? `<label class="inline" title="${esc(T("Vorzeichen umkehren"))}"><input type="checkbox" class="ii"${x.inv ? " checked" : ""}>±</label>` : ""}
+      ${kind === "image" ? `<select class="id" title="${esc(T("Nachkommastellen"))}">${optList([[-1, "auto"], ...DECS.slice(1)], x.dec ?? -1)}</select>
+        <button type="button" data-a="place" class="${place === i ? "primary" : ""}" title="${esc(T("Position im Bild wählen"))}">📍</button>` : ""}
+      <button type="button" data-a="rm" title="${esc(T("Entfernen"))}">✕</button></div>`).join("");
+    drawPic();
+  }
+  function drawPic() {
+    const m = (CFG.images || {})[img];
+    pic.classList.toggle("placing", place >= 0);
+    pic.innerHTML = m ? `<img src="/api/dashboards/images/${encodeURIComponent(img)}" alt="">` + items.map((x, i) =>
+      `<span class="pin${place === i ? " sel" : ""}" style="left:${x.x ?? 50}%;top:${x.y ?? 50}%">${i + 1}</span>`).join("") : "";
+  }
+  box.onclick = e => {
+    const b = e.target.closest("button[data-a]");
+    if (!b) return;
+    readItems();
+    const i = +b.closest(".titem").dataset.i;
+    if (b.dataset.a === "rm") { items.splice(i, 1); place = -1; } else place = place === i ? -1 : i;
+    drawItems();
+  };
+  pic.onclick = e => {
+    const im = $("img", pic);
+    if (place < 0 || !im || !items[place]) return;
+    const r = im.getBoundingClientRect(), p = (a, b) => Math.round(Math.max(0, Math.min(1, a / b)) * 1000) / 10;
+    items[place].x = p(e.clientX - r.left, r.width);
+    items[place].y = p(e.clientY - r.top, r.height);
+    drawPic();
+  };
+  $("#tAddItem", f).onclick = () => {
+    readItems();
+    const free = ROLES.map(r => r[0]).find(r => !items.some(x => x.role === r));
+    items.push({c: "", f: "", label: "", role: free || "pv", x: 50, y: 50, dec: -1});
+    if (f.kind.value === "image") place = items.length - 1;
+    drawItems();
+  };
+  $("#tFile", f).onchange = async e => {
+    const file = e.target.files[0], err = $("#dlgErr");
+    if (!file) return;
+    err.textContent = "";
+    try {
+      if (file.size > 2 * 1024 * 1024) throw new Error("Bild zu groß (höchstens 2 MB)");
+      const r = await fetch("/api/dashboards/images?filename=" + encodeURIComponent(file.name), {method: "POST", body: file,
+        headers: {"Content-Type": "application/octet-stream", "X-DC": "1"}});
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(typeof d.detail === "string" ? d.detail : r.statusText);
+      CFG.images = {...CFG.images, [d.id]: d};
+      img = d.id;
+      readItems(); drawItems();
+    } catch (x) { err.textContent = x.message; e.target.value = ""; }
+  };
+
+  let lastKind = null;
+  const showKind = () => {
+    const kind = f.kind.value;
+    if (lastKind !== null && MULTI.includes(lastKind)) readItems();
+    $$(".kOnly", f).forEach(el => el.classList.toggle("hidden", !el.classList.contains("k-" + kind)));
+    if (MULTI.includes(kind) && !items.length)
+      items = (kind === "flow" ? ["pv", "grid", "bat", "ev"] : kind === "image" ? [] : [null, null]).map(r => ({c: "", f: "", label: "", role: r || "pv", x: 50, y: 50, dec: -1}));
+    if (kind === "flow") {   // jede Rolle nur einmal, wenn vorher eine andere Mehrfach-Kachel gewählt war
+      const seen = new Set(), all = ROLES.map(r => r[0]);
+      items = items.slice(0, all.length);
+      items.forEach(x => { if (!x.role || seen.has(x.role)) x.role = all.find(r => !seen.has(r) && !items.some(y => y.role === r)) || all.find(r => !seen.has(r)); seen.add(x.role); });
+    }
+    if (isNew && lastKind !== null) {   // sinnvolle Startgröße
+      const [w, h] = KIND_SIZE[kind] || [1, 1];
+      f.w.value = w; f.h.value = h;
+      if (kind === "timeline") f.range_s.value = 86400;
+    }
+    if (lastKind !== null && ["bars", "heatmap", "multi"].includes(kind) && !["bars", "heatmap", "multi", "spark"].includes(lastKind)) f.min.value = f.max.value = "";
+    lastKind = kind;
+    place = -1;
+    if (MULTI.includes(kind)) drawItems();
+  };
   f.kind.onchange = showKind;
+  f.period.onchange = () => { f.count.value = BAR_DEFAULT[f.period.value]; };
   showKind();
 }
 

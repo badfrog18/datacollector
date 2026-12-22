@@ -42,6 +42,8 @@ from . import retention
 from . import internal_db
 from . import report as report_mod
 from . import dashboard as dash_mod
+from . import dash_data
+from . import dash_images
 from . import i18n
 from . import meter as meter_mod
 from . import devtemplates
@@ -171,7 +173,7 @@ PUBLIC_PATHS = {"/health", "/metrics", "/api/i18n", "/login", "/api/login", "/ap
 VIEWER_OK = [("GET", r"/ansicht"), ("GET", r"/api/me"), ("PUT", r"/api/me/lang"), ("POST", r"/api/logout"), ("PUT", r"/api/me/password"),
              ("GET", r"/api/views"), ("POST", r"/api/views/\d+/history"),
              ("GET", r"/dashboard"), ("GET", r"/api/dashboards"), ("GET", r"/api/dashboards/[0-9a-f]{8}/live"),
-             ("POST", r"/api/dashboards/[0-9a-f]{8}/spark")]
+             ("POST", r"/api/dashboards/[0-9a-f]{8}/spark"), ("GET", r"/api/dashboards/images/[0-9a-f]{16}")]
 # nur Admin
 ADMIN_ONLY = [("*", r"/api/users.*"), ("*", r"/api/auth/.*"), ("GET", r"/api/audit"),
               ("POST", r"/api/targets.*"), ("PUT", r"/api/targets/.*"), ("DELETE", r"/api/targets/.*"),
@@ -334,6 +336,7 @@ AUDIT_TEXT = [
     (r"/api/reports", "Bericht gespeichert"), (r"/api/reports/[^/]+", "Bericht gelöscht"),
     (r"/api/reports/[^/]+/send", "Bericht gesendet"),
     (r"/api/dashboards", "Dashboard gespeichert"), (r"/api/dashboards/[^/]+", "Dashboard gelöscht"),
+    (r"/api/dashboards/images", "Dashboard-Bild hochgeladen"),
     (r"/api/tokens", "API-Token angelegt"), (r"/api/tokens/\d+", "API-Token widerrufen"),
     (r"/api/connections/\d+/device-template", "Gerätevorlage aus Verbindung gespeichert"),
     (r"/api/device-templates/[^/]+", "Gerätevorlage geändert/gelöscht"),
@@ -2188,8 +2191,10 @@ def _dash_or_404(did: str, request: Request):
 def dashboards_list(request: Request):
     role = _user(request)["role"]
     edit = role in ("admin", "bearbeiter")
-    out = {"items": dash_mod.visible(dash_mod.load(), role), "can_edit": edit,
-           "max_tiles": dash_mod.MAX_TILES, "ranges": list(dash_mod.RANGES)}
+    items = dash_mod.visible(dash_mod.load(), role)
+    out = {"items": items, "can_edit": edit,
+           "max_tiles": dash_mod.MAX_TILES, "ranges": list(dash_mod.RANGES),
+           "images": dash_images.metas(dash_mod.images_used(items))}
     if edit:
         out["targets"] = [{"id": t["id"], "name": t["name"]} for t in store.list_targets() if t["id"] in _history_target_ids()]
     return out
@@ -2200,10 +2205,16 @@ def _dash_save(data: dict) -> dict:
     known = set(dash_mod.var_index())
     old = {x["id"]: x for x in dash_mod.load()}.get(data.get("id"))
     # Kacheln, deren Variable inzwischen gelöscht/umbenannt wurde, dürfen beim Umsortieren bleiben
-    keep = {(t["c"], t["f"]) for t in (old or {}).get("tiles", [])}
+    keep = {cf for t in (old or {}).get("tiles", []) for cf in dash_mod.tile_vars(t)}
     clean = dash_mod.clean(data, _history_target_ids() | ({old["target"]} if old and old.get("target") else set()),
                            known | keep)
-    return dash_mod.upsert(clean)
+    old_imgs = {t.get("img") for t in (old or {}).get("tiles", [])}
+    for t in clean["tiles"]:
+        if t.get("img") and t["img"] not in old_imgs and dash_images.get(t["img"]) is None:
+            raise ValueError("Anlagenbild nicht gefunden – bitte erneut hochladen")
+    saved = dash_mod.upsert(clean)
+    dash_images.gc(dash_mod.images_used())
+    return saved
 
 
 @app.post("/api/dashboards")
@@ -2218,31 +2229,202 @@ def dashboards_save(d: DashboardIn):
 def dashboards_delete(did: str):
     if not dash_mod.delete(did):
         raise HTTPException(404, "Dashboard nicht gefunden")
+    dash_images.gc(dash_mod.images_used())
     return {"ok": True}
+
+
+@app.post("/api/dashboards/images")
+async def dashboards_image_upload(request: Request, filename: str = ""):
+    """Bild für die Kachel „Anlagenbild“ (Rohdaten im Body). Prüft Typ, Größe und bei SVG den Inhalt."""
+    if int(request.headers.get("content-length") or 0) > dash_images.MAX_BYTES:
+        raise HTTPException(413, "Bild zu groß (höchstens 2 MB)")
+    raw = bytearray()
+    async for chunk in request.stream():
+        raw += chunk
+        if len(raw) > dash_images.MAX_BYTES:
+            raise HTTPException(413, "Bild zu groß (höchstens 2 MB)")
+
+    def save():
+        dash_images.gc(dash_mod.images_used())   # Platz schaffen, bevor die Höchstzahl greift
+        return dash_images.save(bytes(raw), filename[:100])
+    try:
+        return await run_in_threadpool(save)
+    except dash_images.ImageError as e:
+        raise HTTPException(400, str(e)) from None
+
+
+@app.get("/api/dashboards/images/{iid}")
+def dashboards_image(iid: str, request: Request):
+    """Bild ausliefern; Betrachter nur, wenn es in einem für sie sichtbaren Dashboard steckt."""
+    role = _user(request)["role"]
+    if role not in ("admin", "bearbeiter") and iid not in dash_mod.images_used(dash_mod.visible(dash_mod.load(), role)):
+        raise HTTPException(404, "Bild nicht gefunden")
+    d = dash_images.get(iid)
+    if not d:
+        raise HTTPException(404, "Bild nicht gefunden")
+    return Response(base64.b64decode(d["data"]), media_type=d["mime"], headers=dash_images.HEADERS)
 
 
 @app.get("/api/dashboards/{did}/live")
 def dashboards_live(did: str, request: Request):
     d = _dash_or_404(did, request)
-    return {"tiles": dash_mod.live(d, manager.status(), _unit_of, time.time()), "now": time.time()}
+    tiles = dash_mod.live(d, manager.status(), _unit_of, time.time())
+    al = [t for t in d.get("tiles", []) if t.get("kind") == "alarms"]
+    if al:
+        feed = _alarm_feed()
+        if _user(request)["role"] not in ("admin", "bearbeiter"):   # Fehlertexte (Adressen) nur für Admin/Bearbeiter
+            feed = [{**a, "detail": None} if a["kind"] == "fault" else a for a in feed]
+        used = {cf for t in d.get("tiles", []) for cf in dash_mod.tile_vars(t)}
+        cnames = {c for c, _ in used}
+        fkeys = {f"fault:c{c['id']}" for c in store.list_connections() if c["name"] in cnames}
+        for t in al:
+            lst = feed if t.get("scope") == "all" else [
+                a for a in feed if (a["connection"], a["variable"]) in used or a["key"] in fkeys]
+            tiles[t["id"]] = {"state": "ok", "alarms": sorted(lst, key=lambda a: -(a.get("since") or 0))[:50]}
+    return {"tiles": tiles, "now": time.time()}
 
 
 @app.post("/api/dashboards/{did}/spark")
 async def dashboards_spark(did: str, request: Request):
+    """Alles, was die Kacheln aus der Datenbank brauchen: Verlaufslinien/Kurven ("series") und Balken, Heatmap,
+    Zeitleiste ("extra"). Die Abfragen laufen nacheinander (belegt also höchstens einen Platz der Grenze für
+    gleichzeitige Abfragen), Balken/Heatmap/Zeitleiste kommen aus dem Zwischenspeicher, solange er gilt."""
     d = _dash_or_404(did, request)
     if not d.get("target") or not store.get_target(d["target"]):
         return {"series": {}, "info": "Keine Datenbank für Verlaufslinien gewählt"}
-    out, errs = {}, []
+    out, errs, extra = {}, [], {}
     now = time.time()
-    for (rng, c, m), lst in (await run_in_threadpool(dash_mod.spark_groups, d)).items():
+    for (rng, c, m, pts), lst in (await run_in_threadpool(dash_mod.spark_groups, d)).items():
         try:
-            data, _ = await _history(d["target"], c, m, sorted({f for _, f in lst}), now - rng, now, dash_mod.SPARK_POINTS)
+            data, _ = await _history(d["target"], c, m, sorted({f for _, f in lst}), now - rng, now, pts)
         except HTTPException as e:
             errs.append(str(e.detail))
             continue
-        for tid, f in lst:
-            out[tid] = data.get(f, [])
-    return {"series": out, **({"error": errs[0]} if errs else {})}
+        for key, f in lst:
+            out[key] = data.get(f, [])
+    idx = await run_in_threadpool(dash_mod.var_index)
+    for t in d.get("tiles", []):
+        if t["kind"] not in ("bars", "heatmap", "timeline"):
+            continue
+        try:
+            extra[t["id"]] = await _dash_extra(d["target"], t, idx, now)
+        except HTTPException as e:
+            extra[t["id"]] = {"error": str(e.detail)}
+            errs.append(str(e.detail))
+    return {"series": out, "extra": extra, **({"error": errs[0]} if errs else {})}
+
+
+async def _dash_extra(target: int, t: dict, idx: dict, now: float) -> dict:
+    """Daten einer Balken-, Heatmap- oder Zeitleisten-Kachel (mit Zwischenspeicher)."""
+    refs = [dash_mod.var_ref(x["c"], x["f"], idx) for x in t["items"]] if t["kind"] == "timeline" \
+        else [dash_mod.var_ref(t["c"], t["f"], idx)]
+    mcfg = [meter_mod.active((r[2].get("meter") or {})) and (r[2].get("meter") or {}) for r in refs if r]
+    key = dash_data.cache_key(target, t, [[r[0], r[1], _unit_of(r[2]), r[2].get("meter")] if r else None for r in refs])
+    # Öffnen mehrere Geräte dasselbe Dashboard gleichzeitig, rechnet nur der erste Aufruf, die anderen warten auf ihn
+    lk = (id(asyncio.get_running_loop()), key)
+    lock = _dash_locks.setdefault(lk, asyncio.Lock())
+    try:
+        async with lock:
+            hit = dash_data.cache_get(key, now)
+            return hit if hit is not None else await _dash_compute(target, t, refs, mcfg, key, now)
+    finally:
+        if not lock.locked():
+            _dash_locks.pop(lk, None)
+
+
+_dash_locks: dict = {}
+
+
+async def _dash_compute(target: int, t: dict, refs: list, mcfg: list, key: str, now: float) -> dict:
+    try:
+        if t["kind"] == "timeline":
+            res = await _dash_timeline(target, t, refs, now)
+        elif refs[0] is None:
+            res = {"error": "Variable nicht gefunden"}
+        elif t["kind"] == "bars":
+            res = await _dash_bars(target, t, refs[0], mcfg[0], now)
+        else:
+            res = await _dash_heatmap(target, t, refs[0], mcfg[0], now)
+    except HTTPException as e:
+        if e.status_code == 400:   # eine langsame/fehlerhafte Kachel soll nicht bei jedem Abruf alle anderen ausbremsen
+            dash_data.cache_put(key, {"error": str(e.detail)}, 120, now)
+        raise
+    if all(refs):
+        dash_data.cache_put(key, res, dash_data.ttl(t), now)
+    return res
+
+
+async def _dash_bars(target, t, ref, mcfg, now):
+    c, m, v = ref
+    per, n, cmp_ = t["period"], t["count"], t["compare"]
+    try:
+        q0, q1 = dash_data.bar_range(per, n, cmp_, mcfg or None, now)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+    if mcfg:
+        bars = (await _consumption(target, c, m, [v["name"]], q0, q1, per)).get(v["name"], [])
+    else:
+        bucket = 3600 if per in ("stunde", "tag", "woche") else 86400
+        data, _ = await _history(target, c, m, [v["name"]], q0, min(q1, now + 60), max(1, (q1 - q0) / bucket))
+        bars = dash_data.mean_bars(data.get(v["name"], []), meter_mod.bounds(q0, q1, per))
+    return {**dash_data.split_bars(bars, n, cmp_), "mode": "meter" if mcfg else "mean", "unit": _unit_of(v)}
+
+
+async def _dash_heatmap(target, t, ref, mcfg, now):
+    c, m, v = ref
+    end = meter_mod.bounds(now, now, "stunde")[0]   # nur volle Stunden, die laufende würde das Mittel drücken
+    start = end - t["weeks"] * 7 * 86400
+    if mcfg:
+        vals, a = [], start
+        while a < end:   # in Stücken: _consumption liefert höchstens 2000 Balken (12 Wochen = 2016 Stunden)
+            b = min(end, a + 4 * 7 * 86400)
+            bars = (await _consumption(target, c, m, [v["name"]], a, b, "stunde")).get(v["name"], [])
+            vals += [(x[0], x[2]) for x in bars]
+            a = b
+    else:
+        data, _ = await _history(target, c, m, [v["name"]], start, end, max(1, (end - start) / 3600))
+        vals = [(p[0] / 1000, p[1]) for p in data.get(v["name"], [])]
+    return {"m": dash_data.heatmap(vals), "mode": "meter" if mcfg else "mean", "unit": _unit_of(v)}
+
+
+def _max_gap(conn: dict, var: dict, bucket: int, target: int) -> float | None:
+    """Ab welcher Lücke (s) in der Datenbank ein Zustand als unbekannt gilt; None = nie (nur bei Änderung, ohne Pflichtwert)."""
+    on_change, _, heartbeat = collector_mod.write_policy(conn, var)
+    if on_change and heartbeat <= 0:
+        return None
+    gap = max(3 * collector_mod.var_interval(conn, var), 2 * heartbeat if on_change else 0, 2 * bucket, 60)
+    if ((store.get_target(target) or {}).get("params") or {}).get("ret_enabled"):
+        gap = max(gap, 2 * 3600)   # verdichtete Werte liegen bis zu einer Stunde auseinander
+    return gap
+
+
+async def _dash_timeline(target, t, refs, now):
+    rng = t["range_s"]
+    # höchstens 5 min, sonst verschwinden bei langen Zeiträumen die einzelnen Starts
+    bucket = max(1, min(300, int(rng / dash_mod.TIMELINE_POINTS)))
+    start = now - rng
+    q0 = (start - max(rng * 0.25, 3600)) // bucket * bucket   # davor: Zustand am Anfang (Aufzeichnung bei Änderung)
+    groups = {}
+    for i, r in enumerate(refs):
+        if r:
+            groups.setdefault((r[0], r[1]), []).append((i, r[2]["name"]))
+    conns = {c["name"]: c for c in store.list_connections()}
+    gaps = [_max_gap(conns[r[0]], r[2], bucket, target) if r else None for r in refs]
+    rows = [{"error": "Variable nicht gefunden"} if r is None else None for r in refs]
+    for (c, m), lst in groups.items():
+        t_ = store.get_target(target)
+        if not t_:
+            raise HTTPException(404, "Datenbank nicht gefunden")
+        tgt = TARGET_TYPES[t_["type"]](t_["params"])
+        try:
+            data = await _db_run(tgt, tgt.history, m, c, sorted({f for _, f in lst}), q0, now, bucket, "stats")
+        except Exception as e:
+            raise _db_http(e) from None
+        finally:
+            tgt.close()
+        for i, f in lst:
+            rows[i] = dash_data.timeline(data.get(f, []), start, now, bucket, t.get("thr", 0.5), gaps[i])
+    return {"rows": rows, "start": start * 1000, "end": now * 1000, "bucket_s": bucket}
 
 
 # ---------- Verbrauchsberichte (CSV/PDF) ----------

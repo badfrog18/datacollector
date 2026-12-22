@@ -297,6 +297,41 @@ def test_dashboards(env):
     assert [x["name"] for x in d["items"]] == ["Heizung neu"] and len(d["items"][0]["tiles"]) == 2
 
 
+def test_dashboards_new_tile_kinds(env):
+    """Alle Kacheltypen über MCP anlegen, unverändert wieder lesen und über die API mit Token abrufen."""
+    from app import dash_images, dashboard
+    c, main, tok, cid = env
+    img = dash_images.save(b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 10"/>')["id"]
+    v = {"c": "SPS", "f": "Leistung"}
+    tiles = [{"kind": k, **v} for k in dashboard.SINGLE] + [
+        {"kind": "bars", **v, "period": "monat", "count": 6, "compare": True},
+        {"kind": "multi", "items": [v, {"c": "SPS", "f": "Zähler", "label": "Z"}], "range_s": 86400},
+        {"kind": "timeline", "items": [v], "range_s": 259200, "thr": 100},
+        {"kind": "flow", "items": [{**v, "role": "pv"}, {"c": "SPS", "f": "Zähler", "role": "grid", "inv": True}]},
+        {"kind": "image", "img": img, "items": [{**v, "x": 10, "y": 90}]},
+        {"kind": "alarms", "scope": "all"}]
+    d, err = call(c, tok["ew"], "save_dashboard", name="Neu", tiles=tiles)
+    assert err is None and d["tiles"] == len(tiles)
+    lst, _ = call(c, tok["er"], "list_dashboards")
+    got = lst["items"][0]["tiles"]
+    assert {t["kind"] for t in got} == set(dashboard.KINDS) == set(lst["kinds"]) and lst["images"][0]["id"] == img
+    for want, t in zip(tiles, got):
+        for k, x in want.items():
+            if k != "items":
+                assert t[k] == x, (want, t)
+        for wi, ti in zip(want.get("items", []), t.get("items", [])):
+            assert wi.items() <= ti.items()
+    # gelesene Kacheln lassen sich unverändert zurückschreiben
+    d2, err = call(c, tok["ew"], "save_dashboard", id=d["id"], name="Neu", tiles=got)
+    assert err is None and call(c, tok["er"], "list_dashboards")[0]["items"][0]["tiles"] == got
+    _, err = call(c, tok["ew"], "save_dashboard", name="X", tiles=[{"kind": "multi"}])
+    assert "Mindestens eine Variable" in err
+    h = {"Authorization": "Bearer " + tok["er"]}
+    assert len(c.get(f"/api/dashboards/{d['id']}/live", headers=h).json()["tiles"]) == len(tiles)
+    assert c.post(f"/api/dashboards/{d['id']}/spark", json={}, headers=h).status_code == 200
+    assert c.get(f"/api/dashboards/images/{img}", headers=h).status_code == 200
+
+
 def test_ui_check_addresses_endpoint(env, monkeypatch):
     c, main, tok, cid = env
     monkeypatch.setattr(main, "check_variables", lambda conn, pl: {1: "Unbekannte Adresse 'x'"})

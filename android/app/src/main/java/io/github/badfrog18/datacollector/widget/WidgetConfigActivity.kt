@@ -107,6 +107,7 @@ class WidgetConfigActivity : ComponentActivity() {
         val preselect = old?.tiles?.map { it.id }?.toSet()
         for (i in 0 until tiles.length()) {
             val t = tiles.optJSONObject(i) ?: continue
+            if (t.str("f").isEmpty()) continue   // Kacheln mit mehreren oder ohne Variablen passen nicht ins Widget
             val label = t.str("title").ifEmpty { t.str("f") }
             val tile = WidgetConfig.Tile(t.str("id"), label, t.optInt("dec", -1))
             val cb = CheckBox(this).apply {

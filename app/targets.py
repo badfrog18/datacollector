@@ -224,11 +224,12 @@ class InfluxTarget(Target):
   |> map(fn: (r) => ({r with _value: float(v: r._value)}))"""
         return q
 
-    def _typed(self, measurement, fields, build, collect):
+    def _typed(self, measurement, fields, build, collect, bools=None):
         """build(fields, numeric) -> Flux; collect(records) sammelt. Erst alle Felder schnell (Pushdown); scheitert
         das an einem Typ, je Feld schnell und nur die betroffenen Felder zusammen langsam. Text-/Bool-Felder werden
         gemerkt (_SLOW_FIELDS), damit nicht jeder Aufruf erneut je Feld probiert. Verbindungsfehler und
-        Zeitüberschreitungen werden nicht wiederholt."""
+        Zeitüberschreitungen werden nicht wiederholt.
+        bools(query, felder) -> erledigte Felder: schneller Weg für reine Bool-Felder statt des langsamen."""
         from influxdb_client.rest import ApiException
         org = (self.params.get("org") or "").strip()
         base = (self.params.get("url", "").strip(), self.params.get("bucket", "").strip(), measurement)
@@ -258,6 +259,14 @@ class InfluxTarget(Target):
                             if len(_SLOW_FIELDS) > 10000:
                                 _SLOW_FIELDS.clear()
                             _SLOW_FIELDS[(*base, f)] = time.time()
+            if slow and bools:
+                self.check_deadline()
+                try:
+                    done = bools(lambda q: [r for t in qa.query(q, org=org) for r in t.records], slow)
+                    slow = [f for f in slow if f not in done]
+                except ApiException as e:   # z. B. Feldtyp wechselt im Zeitraum: langsamer Weg
+                    if e.status in (401, 403, 404):
+                        raise
             if slow:
                 self.check_deadline()
                 run(slow, True)
@@ -283,7 +292,33 @@ class InfluxTarget(Target):
             for rec in recs:
                 ts = int(rec.get_time().timestamp() * 1000)
                 acc.setdefault((rec.get_field(), ts, self._series_key(rec)), {})[rec.values.get("a")] = rec.get_value()
-        self._typed(measurement, fields, build, collect)
+
+        def bools(query, slow):
+            """Bool-Felder: InfluxDB zählt je Raster alle Werte und die mit true (beides in der Speicher-Engine).
+            Der allgemeine Weg liest jeden Einzelwert und bricht bei vielen Werten nach 30 s ab."""
+            src = self._src(measurement, connection, slow, start, end, False)
+            types: dict = {}
+            for r in query(f"union(tables: [{src} |> first() |> map(fn: (r) => ({{r with _value: string(v: r._value), a: \"s\"}})), "
+                           f"{src} |> last() |> map(fn: (r) => ({{r with _value: string(v: r._value), a: \"s\"}}))])"):
+                types.setdefault(r.get_field(), set()).add(r.get_value())
+            cand = [f for f, v in types.items() if v <= {"true", "false"}]
+            if not cand:
+                return []
+            src = self._src(measurement, connection, cand, start, end, False)
+            win = f'aggregateWindow(every: {every}s, fn: count, createEmpty: false, timeSrc: "_start")'
+            cnt: dict = {}
+            for rec in query(f"""union(tables: [{src}
+  |> {win} |> map(fn: (r) => ({{r with a: "n"}})), {src}
+  |> filter(fn: (r) => r._value == true)
+  |> {win} |> map(fn: (r) => ({{r with a: "t"}}))])"""):
+                ts = int(rec.get_time().timestamp() * 1000)
+                cnt.setdefault((rec.get_field(), ts, self._series_key(rec)), {})[rec.values.get("a")] = int(rec.get_value())
+            for k, d in cnt.items():
+                n, t = d.get("n", 0), d.get("t", 0)
+                if n:
+                    acc[k] = {"mean": t / n, "min": float(t == n), "max": float(t > 0), "count": n}
+            return cand
+        self._typed(measurement, fields, build, collect, bools)
         merged: dict = {}   # (feld, ts) -> Liste je Serie
         for (f, ts, _), d in acc.items():
             merged.setdefault((f, ts), []).append(d)

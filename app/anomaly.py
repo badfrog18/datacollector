@@ -52,6 +52,7 @@ LEARN_KEYS = ("vid", "mode", "ref_vid", "ref_min", "on_above", "slot_min", "prof
 
 # ---------------- Regeln prüfen ----------------
 def _is_num(x) -> bool:
+    """Endliche Zahl, auch als Text mit Komma. Bool zählt nicht, obwohl es in Python ein int ist."""
     if isinstance(x, bool):
         return False
     try:
@@ -61,6 +62,7 @@ def _is_num(x) -> bool:
 
 
 def _num(x, what, lo=None, hi=None) -> float:
+    """Eingabe in eine Zahl wandeln und auf lo bis hi prüfen, sonst ValueError mit dem Feldnamen aus what."""
     if not _is_num(x):
         raise ValueError(f"{what}: keine gültige Zahl")
     v = float(str(x).replace(",", "."))
@@ -119,10 +121,12 @@ def clean_rule(r: dict) -> dict:
 
 
 def get_rules() -> list[dict]:
+    """Gespeicherte Regeln (Kopie der Liste, damit Aufrufer sie ändern dürfen)."""
     return list((store.get_setting("anomaly", {}) or {}).get("rules", []))
 
 
 def save_rules(rules: list[dict]):
+    """Alle Regeln ersetzen; geprüft wird vorher mit clean_rule()."""
     store.set_setting("anomaly", {"rules": rules})
 
 
@@ -132,6 +136,8 @@ def learn_fp(rule: dict) -> str:
 
 
 def in_window(rule: dict, minute_of_day: int) -> bool:
+    """Liegt die Minute des Tages im Zeitfenster der Regel? Ohne Zeitfenster immer; Beginn > Ende heißt über
+    Mitternacht."""
     wf, wt = rule.get("window_from"), rule.get("window_to")
     if not wf or not wt:
         return True
@@ -150,6 +156,7 @@ def slot_of(ts: float, slot_s: int):
 
 
 def day_type(profile: str, wday: int) -> int:
+    """Tagestyp eines Wochentags (0 = Montag) im gewählten Profil. Jeder Tagestyp lernt für sich."""
     if profile == "week":
         return wday
     if profile == "workweek":
@@ -158,6 +165,7 @@ def day_type(profile: str, wday: int) -> int:
 
 
 def day_types(profile: str) -> list[int]:
+    """Alle Tagestypen eines Profils, für Lernfortschritt und Anzeige."""
     return {"day": [0], "workweek": [0, 1], "week": list(range(7))}[profile]
 
 
@@ -180,6 +188,7 @@ def robust(samples: list[float]):
 
 
 def _pct(sorted_vals, p):
+    """Perzentil p (0 bis 1) einer schon sortierten Liste, ohne Interpolation."""
     if not sorted_vals:
         return 0.0
     i = min(len(sorted_vals) - 1, max(0, int(round(p * (len(sorted_vals) - 1)))))
@@ -187,6 +196,7 @@ def _pct(sorted_vals, p):
 
 
 def auto_floor(rule: dict, prof: dict, med: float) -> float:
+    """Mindestabweichung, wenn der Benutzer keine angegeben hat (Herleitung im Kopf der Datei)."""
     if rule["mode"] == "cycles":
         return max(2.0, rule["k"] / 2 * math.sqrt(max(med, 0.0)))
     allv = sorted(v for lst in prof.values() for _, v in lst)
@@ -195,19 +205,24 @@ def auto_floor(rule: dict, prof: dict, med: float) -> float:
 
 
 def threshold(rule: dict, prof: dict, med: float, sigma: float) -> float:
+    """Ab dieser Abweichung vom Median gilt ein Raster als auffällig. Nie 0, sonst meldet ein konstantes
+    Profil jedes Rauschen."""
     floor = rule["min_dev"] if rule.get("min_dev") is not None else auto_floor(rule, prof, med)
     return max(rule["k"] * sigma, floor, 1e-9)
 
 
 def _key(dt: int, slot: int) -> str:
+    """Schlüssel eines Rasters im Profil: Tagestyp und Nummer im Tag."""
     return f"{dt}:{slot}"
 
 
 def _round(x: float) -> float:
+    """Auf 6 gültige Stellen runden, hält das gespeicherte Profil klein."""
     return float(f"{x:.6g}")
 
 
 def _on(v, thr: float):
+    """Ist der Wert „ein“? Bool direkt, Zahlen über der Schwelle, Texte wie on/ein. None = nicht erkennbar."""
     if isinstance(v, bool):
         return v
     if isinstance(v, (int, float)) and math.isfinite(v):
@@ -220,6 +235,7 @@ def _on(v, thr: float):
 
 
 def _numval(entry):
+    """Zahl aus dem Werte-Eintrag der Verbindung oder None bei Fehler, Text und NaN."""
     if not entry or entry.get("error"):
         return None
     v = entry.get("value")
@@ -234,6 +250,7 @@ def _numval(entry):
 
 # ---------------- Engine ----------------
 def new_state(rule: dict) -> dict:
+    """Leerer Lernzustand einer Regel. fp hält fest, für welche Einstellungen er gilt."""
     return {"fp": learn_fp(rule), "prof": {}, "active": False, "alerted": 0.0, "came": 0.0,
             "streak": 0, "last": None, "recent": []}
 
@@ -253,6 +270,8 @@ class Engine:
 
     # --- Zustand ---
     def state(self, rule: dict) -> dict:
+        """Zustand einer Regel, beim ersten Zugriff aus der Datenbank. Passt der Fingerabdruck nicht mehr,
+        beginnt das Lernen neu."""
         rid = rule["id"]
         s = self.st.get(rid)
         if s is None:
@@ -267,6 +286,7 @@ class Engine:
         return s
 
     def reset(self, rid: str, forget: bool = False):
+        """Zustand im Speicher verwerfen; mit forget auch das gespeicherte Profil (neu lernen)."""
         with self.lock:
             self.st.pop(rid, None)
             self.cur.pop(rid, None)
@@ -284,6 +304,7 @@ class Engine:
         self.watch = w
 
     def active_ids(self) -> dict:
+        """Regeln mit offenem Alarm und Zeit der letzten Meldung."""
         return {rid: s.get("alerted", 0) for rid, s in self.st.items() if s.get("active")}
 
     # --- Schaltspiele: jeder gelesene Wert (aus den Verbindungs-Threads) ---
@@ -376,6 +397,8 @@ class Engine:
         return c["sv"] / c["n"]
 
     def _finish(self, r, s, c, next_t0, now):
+        """Abgeschlossenes Raster bewerten, danach ins Profil aufnehmen und speichern. Die Reihenfolge ist
+        wichtig: sonst würde ein Ausreißer schon mit sich selbst verglichen."""
         q = self.quantity(r, c, next_t0)
         dt = day_type(r["profile"], c["wday"])
         key = _key(dt, c["slot"])
@@ -408,6 +431,8 @@ class Engine:
         return events
 
     def judge(self, r, s, key, q) -> dict:
+        """Rasterwert q mit dem Gelernten vergleichen. state: nodata, learning, anomal oder ok; calm =
+        deutlich normal, erst dann gibt es Entwarnung."""
         samples = [v for _, v in s["prof"].get(key, [])]
         out = {"q": None if q is None else _round(q), "n": len(samples)}
         if q is None:
@@ -442,6 +467,7 @@ class Engine:
         return int(100 * ok / len(keys))
 
     def snapshot(self, rules, now):
+        """Stand je Regel für die Oberfläche: Status, Lernfortschritt und der Wert des laufenden Rasters."""
         out = {}
         with self.lock:
             for r in rules:
@@ -583,6 +609,7 @@ def fmt(v) -> str:
 
 
 def _what(rule, var_name, unit, ref_name):
+    """Beschreibung der überwachten Größe für die Meldung."""
     if rule["mode"] == "cycles":
         return f"{var_name}: Schaltspiele je {rule['slot_min']} min"
     if rule.get("ref_vid"):
@@ -591,6 +618,7 @@ def _what(rule, var_name, unit, ref_name):
 
 
 def message(kind: str, rule: dict, info: dict, var_name: str, host: str, unit: str = "", ref_name: str = ""):
+    """Titel und Text der Benachrichtigung. kind: come, repeat, go oder window (Zeitfenster vorbei)."""
     what = _what(rule, var_name, unit, ref_name)
     val = f"{fmt(info.get('q'))}, üblich {fmt(info.get('med'))} ± {fmt(info.get('th'))}"
     if kind in ("come", "repeat"):

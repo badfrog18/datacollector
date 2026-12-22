@@ -20,6 +20,7 @@ object Scheduler {
 
     private val net = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
+    // Hintergrundabfragen an die Einstellungen anpassen; darf jederzeit wieder aufgerufen werden.
     fun apply(ctx: Context) {
         val s = Store(ctx)
         val wm = WorkManager.getInstance(ctx)
@@ -38,12 +39,14 @@ object Scheduler {
         }
     }
 
+    // Einmal sofort, unabhängig vom Intervall.
     fun checkAlarmsNow(ctx: Context) {
         WorkManager.getInstance(ctx).enqueueUniqueWork(
             ALARMS_NOW, ExistingWorkPolicy.REPLACE, OneTimeWorkRequestBuilder<AlarmWorker>().setConstraints(net).build()
         )
     }
 
+    // Ohne Netz-Bedingung, damit das Widget auch „offline“ anzeigen kann.
     fun refreshWidgetsNow(ctx: Context) {
         WorkManager.getInstance(ctx).enqueueUniqueWork(
             WIDGETS_NOW, ExistingWorkPolicy.REPLACE, OneTimeWorkRequestBuilder<WidgetWorker>().build()

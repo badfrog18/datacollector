@@ -26,6 +26,10 @@ class Field:
 
 
 class ConnectionPlugin(ABC):
+    """Schnittstelle, die jeder Verbindungstyp erfüllt. Ablauf im Worker: connect(), dann zyklisch read(),
+    bei einer Ausnahme disconnect() und neuer Versuch. browse(), info() und check_variables() sind
+    freiwillig."""
+
     #: eindeutiger Schlüssel, z. B. "s7plus"
     type_id: str = ""
     #: Anzeigename in der WebUI
@@ -43,9 +47,12 @@ class ConnectionPlugin(ABC):
     def __init__(self, params: dict[str, Any]):
         self.params = params
 
+    # Verbindung aufbauen. Bei Misserfolg eine Ausnahme mit verständlichem Text werfen, der Worker versucht es
+    # später erneut.
     @abstractmethod
     def connect(self) -> None: ...
 
+    # Verbindung abbauen. Muss auch nach einem halb gelungenen connect() klappen.
     @abstractmethod
     def disconnect(self) -> None: ...
 
@@ -56,9 +63,12 @@ class ConnectionPlugin(ABC):
         Einzelne fehlerhafte Variablen dürfen als Exception-Objekt zurückkommen."""
 
     def browse(self) -> list[dict]:
+        """Variablen im Gerät suchen (nur bei supports_browse). Je Eintrag name, label, info und params;
+        freiwillig group, unit, scale und meter."""
         raise NotImplementedError
 
     def info(self) -> dict:
+        """Angaben zum Gerät für die Oberfläche, z. B. Modell oder Firmware."""
         return {}
 
     def request_reload(self) -> None:
@@ -118,6 +128,7 @@ class ConnectionPlugin(ABC):
 
     @classmethod
     def describe(cls) -> dict:
+        """Beschreibung für die Oberfläche, die daraus die Formulare baut."""
         return {
             "type_id": cls.type_id,
             "label": cls.label,

@@ -45,6 +45,7 @@ def _behind_nat() -> bool:
 
 
 def explain(err: str) -> str:
+    """Häufige Fehlertexte von xknx in einen Hinweis übersetzen, was zu tun ist."""
     e = err.lower()
     if "no usable knx/ip device" in e:
         return ("Keine KNX-Schnittstelle gefunden. Die automatische Suche per Multicast funktioniert im Docker-Bridge-Netz "
@@ -67,10 +68,12 @@ def dpt_unit(opt: str) -> str:
 
 
 def _ga_ok(ga: str) -> bool:
+    """Sieht der Text wie eine Gruppenadresse aus?"""
     return bool(_GA.match(ga or ""))
 
 
 def _dpt_id(text: str) -> str:
+    """Nummer aus der Auswahl („9.001 Temperatur“ wird zu „9.001“)."""
     return (text or "auto").split()[0]
 
 
@@ -84,6 +87,7 @@ def guess_dpt(payload) -> str:
 
 
 def to_value(v):
+    """Aufzählungen und Sondertypen von xknx in Zahl oder Text wandeln."""
     if isinstance(v, (bool, int, float, str)) or v is None:
         return v
     if isinstance(v, enum.Enum):
@@ -92,6 +96,7 @@ def to_value(v):
 
 
 def decode(payload, dpt: str):
+    """Telegramminhalt mit dem DPT dekodieren; bei „auto“ wird er aus der Länge geschätzt."""
     from xknx.dpt import DPTArray, DPTBase, DPTBinary
     d = dpt if dpt and dpt != "auto" else guess_dpt(payload)
     if not d:
@@ -107,6 +112,9 @@ def decode(payload, dpt: str):
 
 
 class KnxPlugin(ConnectionPlugin):
+    """KNX-Anbindung. Werte kommen als Telegramme vom Bus, read() liefert die zuletzt empfangenen. xknx
+    arbeitet mit asyncio und läuft deshalb in einem eigenen Thread."""
+
     type_id = "knx"
     label = "KNX (KNXnet/IP)"
     description = ("KNX über eine IP-Schnittstelle (Tunneling) oder einen IP-Router (Routing). Liest Gruppenadressen "
@@ -204,6 +212,7 @@ class KnxPlugin(ConnectionPlugin):
         return ep
 
     def connect(self):
+        """Thread starten und warten, bis die Schnittstelle verbunden ist oder ablehnt."""
         cfg = self._config()
         self.error = None
         self.connected.clear()
@@ -216,6 +225,8 @@ class KnxPlugin(ConnectionPlugin):
             raise ConnectionError(f"KNX: {explain(err)}")
 
     def _run(self, cfg, ready):
+        """Thread der Ereignisschleife. ready kommt auch bei einem Fehler, damit connect() nicht bis zur
+        Zeitgrenze wartet."""
         self.loop = asyncio.new_event_loop()
         asyncio.set_event_loop(self.loop)
         try:
@@ -234,6 +245,7 @@ class KnxPlugin(ConnectionPlugin):
             self.loop.close()
 
     async def _start(self, cfg):
+        """xknx aufbauen. rate_limit schont den Bus: höchstens 20 Telegramme pro Sekunde."""
         from xknx import XKNX
         from xknx.core import XknxConnectionState
         self.xknx = XKNX(connection_config=cfg, telegram_received_cb=self._on_telegram,
@@ -243,6 +255,7 @@ class KnxPlugin(ConnectionPlugin):
             self.connected.set()
 
     def _on_state(self, state):
+        """Verbindungswechsel von xknx merken; read() meldet die Störung."""
         from xknx.core import XknxConnectionState
         if state == XknxConnectionState.CONNECTED:
             self.connected.set()
@@ -252,6 +265,7 @@ class KnxPlugin(ConnectionPlugin):
             self.error = f"Verbindung: {state.value}"
 
     def _on_telegram(self, telegram):
+        """Wert zu einer Gruppenadresse merken. Leseanfragen enthalten keinen Wert und werden übergangen."""
         from xknx.telegram import GroupAddress
         from xknx.telegram.apci import GroupValueResponse, GroupValueWrite
         if not isinstance(telegram.destination_address, GroupAddress):
@@ -274,6 +288,7 @@ class KnxPlugin(ConnectionPlugin):
         self.connected.clear()
 
     def _send_reads(self, gas):
+        """Aktuelle Werte auf dem Bus anfragen, weil viele Geräte nur bei Änderung senden."""
         from xknx.telegram import GroupAddress, Telegram
         from xknx.telegram.apci import GroupValueRead
         if not self.xknx or not self.loop:
@@ -284,6 +299,7 @@ class KnxPlugin(ConnectionPlugin):
 
     @staticmethod
     def _norm(ga: str) -> str:
+        """Einheitliche Schreibweise der Gruppenadresse, wie xknx sie liefert."""
         from xknx.telegram import GroupAddress
         return str(GroupAddress(ga.strip()))
 
@@ -356,6 +372,7 @@ class KnxPlugin(ConnectionPlugin):
 def ets_items(entries: list[dict]) -> list[dict]:
     """Einträge aus dem ETS-Import -> Suchergebnis-Format der Oberfläche."""
     def dpt_option(d):
+        """Passender Eintrag der DPT-Auswahl: genau gleich, sonst dieselbe Hauptgruppe, sonst „auto“."""
         if not d:
             return "auto"
         exact = next((o for o in DPTS if o.split()[0] == d), None)

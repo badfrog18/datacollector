@@ -22,6 +22,7 @@ DEFAULT_PORT = 8091
 
 
 def service_data_dir() -> str:
+    """Datenordner des Dienstes unter ProgramData, unabhängig vom angemeldeten Benutzer."""
     d = os.path.join(os.environ.get("ProgramData", r"C:\ProgramData"), "Datencollector")
     os.makedirs(d, exist_ok=True)
     return d
@@ -46,6 +47,7 @@ def run_elevated(args: list[str]) -> bool:
 
 
 def _service_class():
+    """Dienstklasse erst hier bauen, weil es pywin32 nur unter Windows gibt."""
     import servicemanager
     import win32event
     import win32service
@@ -87,6 +89,7 @@ def _service_class():
 
 
 def _args_from_cmdline():
+    """Port und Adresse, mit denen der Dienst eingerichtet wurde."""
     port, host = DEFAULT_PORT, "127.0.0.1"
     a = sys.argv
     if "--port" in a:
@@ -116,6 +119,7 @@ def _grant_logon_as_service(account: str):
 
 
 def _grant_folder(account: str, folder: str):
+    """Dem Dienstkonto Schreibrechte auf den Ordner geben."""
     subprocess.run(["icacls", folder, "/grant", f"{account}:(OI)(CI)M", "/T", "/Q"], capture_output=True)
 
 
@@ -130,6 +134,8 @@ def _lock_down_folder(folder: str):
 
 
 def program_dir() -> str:
+    """Installationsordner der EXE. Nur Administratoren dürfen dort schreiben, sonst könnte jeder Benutzer
+    den Dienst austauschen."""
     return os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "Datencollector")
 
 
@@ -149,6 +155,7 @@ def _install_exe() -> str:
 
 def install(port: int = DEFAULT_PORT, host: str = "127.0.0.1", user: str | None = None,
             password: str | None = None) -> str:
+    """Dienst einrichten; ein vorhandener wird vorher entfernt."""
     import win32service
     import win32serviceutil
     cls = _service_class()
@@ -182,6 +189,7 @@ def install(port: int = DEFAULT_PORT, host: str = "127.0.0.1", user: str | None 
 
 
 def remove() -> str:
+    """Dienst entfernen, die Daten bleiben."""
     import win32serviceutil
     try:
         win32serviceutil.StopService(SERVICE_NAME)

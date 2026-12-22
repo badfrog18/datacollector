@@ -96,6 +96,7 @@ class PairActivity : ComponentActivity() {
             .show()
     }
 
+    // Erst speichern, wenn der Server mit diesem Token geantwortet hat.
     private fun test(p: Pairing) {
         setBusy(true)
         showStatus(getString(R.string.pair_testing, p.url), false)

@@ -22,14 +22,19 @@ MAX_ADDR = 65535
 
 
 class EtsError(ValueError):
+    """Datei kann nicht gelesen werden; der Text wird angezeigt."""
+
     pass
 
 
 class PasswordNeeded(EtsError):
+    """Projekt ist geschützt: Passwort fehlt oder ist falsch."""
+
     pass
 
 
 def _xml(data: bytes):
+    """XML sicher lesen: defusedxml lehnt Entity-Bomben und externe Verweise ab."""
     from defusedxml import ElementTree as ET
     try:
         return ET.fromstring(data)
@@ -38,10 +43,12 @@ def _xml(data: bytes):
 
 
 def _local(tag: str) -> str:
+    """Tag ohne Namensraum; der ändert sich mit jeder ETS-Version."""
     return tag.rsplit("}", 1)[-1]
 
 
 def ga_str(addr: int, style: str = "ThreeLevel") -> str:
+    """Gruppenadresse aus der 16-Bit-Zahl, geschrieben wie im Projekt eingestellt."""
     if style == "TwoLevel":
         return f"{addr >> 11}/{addr & 0x7FF}"
     if style == "Free":
@@ -67,6 +74,8 @@ def dpt_of(text: str) -> str:
 
 
 def _read_member(z: zipfile.ZipFile, name: str) -> bytes:
+    """Datei aus dem Archiv lesen, höchstens MAX_MEMBER. Zweite Prüfung nach dem Lesen, weil die Größenangabe
+    im Archiv gelogen sein kann."""
     info = z.getinfo(name)
     if info.file_size > MAX_MEMBER:
         raise EtsError(f"{name} ist zu groß")
@@ -78,11 +87,14 @@ def _read_member(z: zipfile.ZipFile, name: str) -> bytes:
 
 
 def _check_zip(z: zipfile.ZipFile):
+    """Archiv mit übermäßig vielen Dateien ablehnen."""
     if len(z.infolist()) > MAX_ENTRIES:
         raise EtsError("Zu viele Dateien im Archiv")
 
 
 def _ets6_password(pw: str) -> bytes:
+    """ETS 6 verschlüsselt nicht mit dem Projektpasswort selbst, sondern mit diesem abgeleiteten Schlüssel
+    (Salt und Runden gibt ETS vor)."""
     return base64.b64encode(hashlib.pbkdf2_hmac("sha256", pw.encode("utf-16-le"), b"21.project.ets.knx.org", 65536, 32))
 
 
@@ -113,6 +125,8 @@ def _open_protected(raw: bytes, password: str):
 
 
 def _project_xml(data: bytes, password: str = "") -> tuple[bytes, bytes]:
+    """0.xml und project.xml aus der Projektdatei holen; bei geschützten Projekten liegen sie in einem
+    inneren ZIP."""
     try:
         z = zipfile.ZipFile(io.BytesIO(data))
     except zipfile.BadZipFile as e:
@@ -134,6 +148,7 @@ def _project_xml(data: bytes, password: str = "") -> tuple[bytes, bytes]:
 
 
 def _style(meta: bytes) -> str:
+    """Schreibweise der Gruppenadressen im Projekt, Vorgabe dreistufig."""
     if not meta:
         return "ThreeLevel"
     for el in _xml(meta).iter():
@@ -144,6 +159,8 @@ def _style(meta: bytes) -> str:
 
 
 def _walk_ranges(el, path, out, style, numeric):
+    """Gruppenbereiche rekursiv durchlaufen und Adressen mit ihrem Pfad (Haupt-/Mittelgruppe) sammeln.
+    numeric: Adresse steht als Zahl da (Projektdatei) statt als Text (Export)."""
     for ch in el:
         tag = _local(ch.tag)
         if tag == "GroupRange":
@@ -174,6 +191,8 @@ def _from_xml(data: bytes, style: str, numeric: bool):
 
 
 def _from_csv(data: bytes):
+    """CSV-Export der ETS lesen. Zeichensatz und Trennzeichen hängen von Version und Einstellung ab und
+    werden erkannt."""
     text = None
     for enc in ("utf-8-sig", "utf-16", "cp1252"):
         try:

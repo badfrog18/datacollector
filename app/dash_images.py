@@ -56,18 +56,23 @@ _LEN = re.compile(r"^\s*([0-9]*\.?[0-9]+)\s*(px)?\s*$")
 
 
 class ImageError(ValueError):
+    """Bild wird nicht angenommen; der Text wird angezeigt."""
+
     pass
 
 
 def _local(name: str) -> str:
+    """Name ohne Namensraum, klein geschrieben."""
     return name.rsplit("}", 1)[-1].rsplit(":", 1)[-1].lower()
 
 
 def _ns(name: str) -> str:
+    """Namensraum aus der ElementTree-Schreibweise „{namensraum}name“."""
     return name[1:].split("}", 1)[0] if name.startswith("{") else ""
 
 
 def _css_bad(css: str) -> bool:
+    """Enthält das CSS externe Verweise oder Skript?"""
     # einmal wie geschrieben, einmal ohne Kommentare (split statt Regex: bleibt bei 2 MB „/*/*/*…“ schnell)
     return bool(_CSS_BAD.search(css) or _CSS_BAD.search("".join(p.split("/*", 1)[0] for p in css.split("*/"))))
 
@@ -79,10 +84,13 @@ class _Builder(ET.TreeBuilder):
         self.pis = []
 
     def pi(self, target, data=None):
+        """Verarbeitungsanweisungen nur merken; _svg entscheidet, welche erlaubt sind."""
         self.pis.append(target)
 
 
 def _svg(data: bytes) -> tuple[int, int]:
+    """SVG prüfen und Größe liefern. Erlaubt ist nur, was in den Listen oben steht: SVG kann Skripte
+    enthalten und würde sonst im Browser anderer Benutzer laufen."""
     try:
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError:
@@ -135,6 +143,8 @@ def _svg(data: bytes) -> tuple[int, int]:
 
 
 def _raster(data: bytes) -> tuple[str, int, int]:
+    """Pixelbild prüfen, liefert (MIME-Typ, Breite, Höhe). Der Typ kommt aus dem Inhalt, nicht aus dem
+    Dateinamen."""
     from PIL import Image
     try:
         with Image.open(io.BytesIO(data), formats=("PNG", "JPEG", "WEBP", "GIF")) as im:   # liest nur den Kopf, entpackt nichts
@@ -168,6 +178,7 @@ def validate(data: bytes) -> tuple[str, int, int]:
 
 
 def _keys() -> list[str]:
+    """Schlüssel aller gespeicherten Bilder in den Einstellungen."""
     with store._lock:
         return [r["key"] for r in store.db().execute("SELECT key FROM settings WHERE key LIKE ?", (PREFIX + "%",))]
 
@@ -179,6 +190,8 @@ def _delete(key: str):
 
 
 def save(data: bytes, name: str = "", now: float | None = None, max_total: int | None = MAX_TOTAL) -> dict:
+    """Bild prüfen und speichern. Die ID ist der Hash des Inhalts, dasselbe Bild belegt also nur einmal
+    Platz."""
     mime, w, h = validate(data)
     iid = hashlib.sha256(data).hexdigest()[:16]
     meta = {"id": iid, "mime": mime, "w": w, "h": h, "name": str(name or "")[:100], "size": len(data)}
@@ -196,6 +209,7 @@ def save(data: bytes, name: str = "", now: float | None = None, max_total: int |
 
 
 def get(iid: str) -> dict | None:
+    """Bild mit Inhalt (Base64) oder None; die ID wird geprüft, weil sie aus der Adresse kommt."""
     return store.get_setting(PREFIX + iid) if re.fullmatch(r"[0-9a-f]{16}", iid or "") else None
 
 
@@ -228,6 +242,7 @@ def gc(used: set[str], now: float | None = None):
 
 
 def export(used: set[str]) -> list[dict]:
+    """Verwendete Bilder für Sicherung und Export der Dashboards."""
     return [d for d in (get(i) for i in sorted(used)) if d]
 
 

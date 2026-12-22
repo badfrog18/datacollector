@@ -32,10 +32,12 @@ _saved: dict[int, float] = {}
 
 
 def active(cfg) -> bool:
+    """Ist die Variable als Zähler eingerichtet?"""
     return bool(cfg) and cfg.get("kind") in KINDS
 
 
 def _num(x, default=0.0):
+    """Zahl oder Vorgabe, wenn die Eingabe leer, Text, NaN oder unendlich ist."""
     try:
         v = float(x)
         return v if v == v and abs(v) != float("inf") else default
@@ -48,6 +50,7 @@ def _key(vid):
 
 
 def state(vid) -> dict:
+    """Zustand der Zählerbereinigung (letzter Stand, Korrektur), beim ersten Zugriff aus der Datenbank."""
     with _lock:
         if vid not in _states:
             _states[vid] = store.get_setting(_key(vid), None) or {}
@@ -55,6 +58,7 @@ def state(vid) -> dict:
 
 
 def _save(vid, st, force=False):
+    """Zustand speichern, ohne force höchstens alle SAVE_EVERY_S Sekunden, um den Datenträger zu schonen."""
     now = time.time()
     if force or now - _saved.get(vid, 0) >= SAVE_EVERY_S:
         _saved[vid] = now
@@ -139,6 +143,7 @@ def process(vid: int, cfg: dict, raw, now: float | None = None):
 
 
 def flush():
+    """Alle Zustände sofort speichern (Programmende)."""
     with _lock:
         items = list(_states.items())
     for vid, st in items:
@@ -149,6 +154,7 @@ def flush():
 # ---------------------------------------------------------------- Verbrauch je Zeitraum
 
 def _stichtag(cfg) -> tuple[int, int]:
+    """Beginn des Abrechnungsjahrs als (Monat, Tag), Vorgabe 1. Januar."""
     try:
         m, d = (int(x) for x in str(cfg.get("stichtag") or "01-01").split("-"))
         datetime(2001, m, d)
@@ -158,6 +164,7 @@ def _stichtag(cfg) -> tuple[int, int]:
 
 
 def _floor(dt: datetime, period: str, sd=(1, 1)) -> datetime:
+    """Beginn des Zeitraums, in dem dt liegt. sd = Stichtag, zählt nur beim Jahr."""
     if period == "stunde":
         return dt.replace(minute=0, second=0, microsecond=0)
     day = dt.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -173,6 +180,7 @@ def _floor(dt: datetime, period: str, sd=(1, 1)) -> datetime:
 
 
 def _next(dt: datetime, period: str) -> datetime:
+    """Beginn des folgenden Zeitraums. dt muss selbst ein Beginn sein."""
     if period == "stunde":
         return datetime.fromtimestamp(dt.timestamp() + 3600)   # korrekt auch bei Zeitumstellung
     if period == "tag":
@@ -217,6 +225,7 @@ def consumption(points: list[list], bnds: list[float], now: float | None = None)
     last_before = None
 
     def reading_before(t):
+        """Letzter Zählerstand vor t. Die Grenzen kommen aufsteigend, daher genügt ein Durchlauf."""
         nonlocal j, last_before
         while j < len(pts) and pts[j][0] < t:
             last_before = pts[j][1]
@@ -240,6 +249,7 @@ _OUT = _re.compile(r"(total_?out|e_?out\b|energy_?out|einspeis|export|2[._]8[._]
 
 
 def preset(kind: str, unit: str = "") -> dict:
+    """Vorbelegte Zähler-Einstellungen für gefundene Variablen."""
     return {"kind": kind, "unit": unit, "rollover": 0, "max_per_h": 0, "ignore_zero": True, "stichtag": "01-01"}
 
 

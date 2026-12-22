@@ -59,10 +59,13 @@ LOCATION_KEYS = ("file", "url", "org", "bucket", "host", "port", "instance", "da
 
 
 class RetentionError(Exception):
+    """Ungültige Einstellung oder Verdichtung nicht möglich; der Text wird angezeigt."""
+
     pass
 
 
 def _days(v, default):
+    """Anzahl Tage prüfen, leer ergibt die Vorgabe. Nur ganze Tage."""
     if v is None or v == "":
         return default
     try:
@@ -112,23 +115,28 @@ def fingerprint(t: dict) -> str:
 
 
 def _ok_key(tid):
+    """Einstellung mit dem Fingerabdruck, den der Benutzer bestätigt hat."""
     return f"retention_ok:{int(tid)}"
 
 
 def _state_key(tid):
+    """Einstellung mit dem Stand der Läufe (Wasserstände, Fehler, Summen)."""
     return f"retention_state:{int(tid)}"
 
 
 def _journal_key(tid):
+    """Einstellung: Verweis auf ein offenes Journal nach einem Abbruch."""
     return f"retention_journal:{int(tid)}"
 
 
 def _journal_path(tid):
+    """Datei mit den verdichteten Werten, die noch geschrieben werden müssen."""
     from .targets import buffer_dir
     return os.path.join(buffer_dir(), f"verdichtung_{int(tid)}.json")
 
 
 def confirmed(t: dict) -> bool:
+    """Hat der Benutzer genau diese Einstellungen bestätigt? Ohne Bestätigung wird nichts gelöscht."""
     try:
         return store.get_setting(_ok_key(t["id"])) == fingerprint(t)
     except RetentionError:
@@ -136,6 +144,8 @@ def confirmed(t: dict) -> bool:
 
 
 def confirm(t: dict, fp: str):
+    """Einstellungen nach der Vorschau bestätigen. fp muss zu dem passen, was gespeichert ist, sonst hätte er
+    etwas anderes gesehen."""
     cur = fingerprint(t)
     if not cfg(t["params"])["enabled"]:
         raise RetentionError("Aufbewahrung ist bei diesem Ziel nicht eingeschaltet (erst speichern)")
@@ -155,6 +165,7 @@ def forget(tid):
 
 
 def state(tid) -> dict:
+    """Stand der Läufe eines Ziels; wm = Wasserstände, bis wohin schon verdichtet ist."""
     return store.get_setting(_state_key(tid), None) or {"wm": {}}
 
 
@@ -163,6 +174,7 @@ def _save_state(tid, st):
 
 
 def info(t: dict) -> dict:
+    """Einstellungen, Bestätigung und letzter Lauf für die Oberfläche."""
     try:
         c, err = cfg(t["params"]), None
         fp = fingerprint(t)
@@ -177,6 +189,7 @@ def info(t: dict) -> dict:
 
 
 def last_errors() -> dict[int, str]:
+    """Fehler je Ziel für die Überwachung, nur wo die Aufbewahrung wirklich läuft."""
     out = {}
     for t in store.list_targets():
         if t.get("enabled") and confirmed(t) and cfg(t["params"])["enabled"]:
@@ -187,6 +200,8 @@ def last_errors() -> dict[int, str]:
 
 
 def _meters() -> set[tuple[str, str]]:
+    """(Verbindung, Variable) aller Zähler. Bei ihnen zählt der Höchstwert, ein Mittel würde den Zählerstand
+    verfälschen."""
     from . import meter
     out = set()
     for c in store.list_connections():
@@ -197,6 +212,7 @@ def _meters() -> set[tuple[str, str]]:
 
 
 def _measurements() -> set[str]:
+    """Alle verwendeten Measurements, um bei „eine Tabelle je Measurement“ die Tabellen zu finden."""
     out = set()
     for c in store.list_connections():
         cm = c.get("measurement") or c["name"]
@@ -207,6 +223,7 @@ def _measurements() -> set[str]:
 
 
 def _floor(ts: float, step: int) -> int:
+    """Zeitpunkt auf den Beginn des Rasters abrunden."""
     return int(ts // step * step)
 
 
@@ -235,6 +252,8 @@ class InfluxBackend:
         return '"' + str(x).replace("\\", "\\\\").replace('"', '\\"').replace("${", "\\${") + '"'
 
     def _base(self, a, b):
+        """Anfang jeder Flux-Abfrage. Nur Werte mit Tag connection, also vom Collector: Fremde Daten im
+        selben Bucket bleiben unberührt."""
         return (f'import "types"\ndata = from(bucket: {self._s(self.bucket)})\n'
                 f"  |> range(start: {int(a)}, stop: {int(b)})\n"
                 f'  |> filter(fn: (r) => exists r.connection and r._measurement != "{SELFTEST}")\n')
@@ -243,6 +262,7 @@ class InfluxBackend:
         return self.client.query_api().query(q, org=self.org)
 
     def units(self):
+        """Ein Bucket ist eine Einheit."""
         return [""]
 
     def oldest(self, unit, before):
@@ -251,17 +271,20 @@ class InfluxBackend:
         return min(times).timestamp() if times else None
 
     def _count_windows(self, a, b, iv):
+        """Raster mit mehr als einem Wert zählen. 0 heißt: schon verdichtet oder leer."""
         q = self._base(a, b) + (f"data |> aggregateWindow(every: {iv}s, fn: count, createEmpty: false)\n"
                                 "  |> filter(fn: (r) => r._value > 1) |> group() |> count()")
         return sum(int(r.get_value() or 0) for tb in self._query(q) for r in tb.records)
 
     @staticmethod
     def _tags(rec):
+        """Alle Tags eines Datensatzes, damit der verdichtete Wert in derselben Reihe landet."""
         return {k: str(v) for k, v in rec.values.items()
                 if not k.startswith("_") and k not in ("result", "table") and v is not None}
 
     @staticmethod
     def _safe(*names):
+        """Lassen sich die Namen gefahrlos in ein Lösch-Prädikat schreiben? Sonst wird die Reihe ausgelassen."""
         return all('"' not in n and "\\" not in n for n in names)
 
     def recover(self):
@@ -281,6 +304,7 @@ class InfluxBackend:
         self._clear_journal()
 
     def _clear_journal(self):
+        """Journal löschen, die Werte sind geschrieben."""
         store.set_setting(_journal_key(self.tid), None)
         try:
             os.remove(_journal_path(self.tid))
@@ -292,6 +316,9 @@ class InfluxBackend:
             self.t.write(recs[i:i + 5000])
 
     def compact(self, unit, a, b, iv, meters) -> tuple[int, int] | None:
+        """Einen Zeitabschnitt verdichten. Liefert (Werte vorher, nachher) oder None, wenn nichts zu tun war.
+        InfluxDB kennt keine Transaktion, deshalb sichert ein Journal die verdichteten Werte, bevor die
+        alten gelöscht werden."""
         if not self._count_windows(a, b, iv):
             return None   # schon verdichtet oder leer
         num = ('data |> filter(fn: (r) => types.isType(v: r._value, type: "float") or '
@@ -355,6 +382,7 @@ class InfluxBackend:
         return n_raw, sum(len(r["fields"]) for r in recs)
 
     def purge(self, unit, before) -> int:
+        """Alles vor before löschen, je Measurement und Verbindung, damit fremde Daten im Bucket bleiben."""
         q = self._base(0, before) + 'data |> first() |> keep(columns: ["_measurement", "connection"])'
         pairs = {(r.get_measurement(), str(r.values.get("connection"))) for tb in self._query(q) for r in tb.records}
         api = self.client.delete_api()
@@ -367,6 +395,7 @@ class InfluxBackend:
         return n
 
     def preview(self, cutoffs: dict) -> list[dict]:
+        """Anzahl betroffener Werte je Grenze, ohne etwas zu ändern."""
         out = []
         oldest = self.oldest("", time.time())
         for label, ts in cutoffs.items():
@@ -386,15 +415,19 @@ class SqlBackend:
         self.t.close()
 
     def recover(self):
+        """Nichts nachzuholen: Verdichtet wird in einer Transaktion."""
         pass
 
     def _cur(self):
+        """Verbindung und Cursor mit den nötigen Sitzungseinstellungen."""
         c = self.t._conn()
         cur = c.cursor()
         self.t._prepare_session(cur)
         return c, cur
 
     def units(self):
+        """Vorhandene Tabellen. Für neue Measurements gibt es vielleicht noch keine, deshalb die
+        Probeabfrage."""
         if self.t.split:
             names = {self.t.table_for(m) for m in _measurements()}
         else:
@@ -414,10 +447,12 @@ class SqlBackend:
         return out
 
     def _p(self, ts):
+        """Unix-Sekunden als Zeit-Parameter der jeweiligen Datenbank."""
         return self.t._ts(ts * 1000)
 
     @staticmethod
     def _epoch(v):
+        """Zeitwert der Datenbank in Unix-Sekunden; ohne Zeitzone ist es UTC."""
         if v is None:
             return None
         if v.tzinfo is None:
@@ -434,6 +469,8 @@ class SqlBackend:
             c.rollback()
 
     def compact(self, unit, a, b, iv, meters):
+        """Einen Zeitabschnitt einer Tabelle in einer Transaktion verdichten. Liefert (Zeilen vorher,
+        nachher) oder None, wenn nichts zu tun war."""
         t, ph, q = unit, self.t.paramstyle, self.t.q
         bucket = f"FLOOR({self.t.epoch_sql} / {iv}) * {iv}"
         tg = self.t.tags_group_sql
@@ -527,6 +564,7 @@ class SqlBackend:
 
     @staticmethod
     def _tags(v):
+        """Tags als Text; PostgreSQL liefert JSONB schon als Objekt."""
         if v is None or isinstance(v, str):
             return v
         return json.dumps(v, ensure_ascii=False)
@@ -545,6 +583,7 @@ class SqlBackend:
             cur.close()
 
     def preview(self, cutoffs: dict) -> list[dict]:
+        """Anzahl betroffener Zeilen je Tabelle und Grenze, ohne etwas zu ändern."""
         out = []
         for u in self.units():
             c, cur = self._cur()
@@ -563,6 +602,7 @@ class SqlBackend:
 
 
 def backend(t: dict):
+    """Passende Umsetzung für den Datenbanktyp."""
     from .targets import TARGET_TYPES, InfluxTarget
     tgt = TARGET_TYPES[t["type"]](t["params"])
     if hasattr(tgt, "retention_backend"):   # interne Datenbank (app/internal_db.py)
@@ -664,12 +704,14 @@ _running: int | None = None
 
 
 def wake(tid: int | None = None):
+    """Lauf sofort anstoßen, mit tid für ein bestimmtes Ziel auch ohne Fälligkeit."""
     if tid is not None:
         _force.add(int(tid))
     _wake.set()
 
 
 def _due(t, now) -> bool:
+    """Ist das Ziel dran? Bei Rückstand oder Fehler früher als im normalen Abstand."""
     if not t.get("enabled"):
         return False
     try:
@@ -686,6 +728,7 @@ def _due(t, now) -> bool:
 
 
 def _loop():
+    """Thread: prüft regelmäßig alle Ziele und verdichtet nacheinander, nie zwei gleichzeitig."""
     _wake.wait(START_DELAY_S)
     while not _stop.is_set():
         _wake.clear()

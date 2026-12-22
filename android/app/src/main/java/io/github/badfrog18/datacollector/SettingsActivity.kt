@@ -19,6 +19,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import io.github.badfrog18.datacollector.widget.WidgetWorker
 
+// Einstellungen: gekoppelter Server, Alarm-Abfrage und Trennen. Betrachter dürfen keine Alarme abfragen.
 class SettingsActivity : ComponentActivity() {
     private lateinit var store: Store
     private lateinit var alarms: Switch

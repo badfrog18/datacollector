@@ -65,6 +65,7 @@ class WidgetConfigActivity : ComponentActivity() {
         load()
     }
 
+    // Dashboards vom Server holen und eine bestehende Auswahl vorbelegen.
     private fun load() {
         busy.visibility = View.VISIBLE
         lifecycleScope.launch {
@@ -100,6 +101,7 @@ class WidgetConfigActivity : ComponentActivity() {
         }
     }
 
+    // Kacheln des Dashboards zum Anhaken; ohne frühere Auswahl sind die ersten vorgewählt.
     private fun showTiles(pos: Int, old: WidgetConfig?) {
         tileBox.removeAllViews()
         checks.clear()

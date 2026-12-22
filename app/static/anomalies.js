@@ -9,6 +9,7 @@
   const STATE = {ok: "ok", Alarm: "err", "auffällig": "warn", lernt: "", "kein Wert": "warn"};
   const num = x => x == null ? "–" : Number(x).toLocaleString(window.DCI18N ? DCI18N.locale() : undefined, {maximumFractionDigits: 3});
 
+  // Variablen-Id → {v: Variable, c: Verbindung}. Regeln speichern nur die Id.
   function allVars() {
     const out = new Map();
     for (const c of (typeof CONNS !== "undefined" ? CONNS : [])) for (const v of c.variables) out.set(v.id, {v, c});
@@ -17,6 +18,7 @@
   const unitOf = v => (v && (v.unit || (v.meter && v.meter.kind ? v.meter.unit : ""))) || "";
   const vname = x => x ? `${x.v.name} (${x.c.name})` : "–";
 
+  // Spalte „Was“: Variable, Verhältnis zweier Variablen oder Schaltspiele.
   function what(r, vars) {
     const x = vars.get(r.vid);
     if (r.mode === "cycles") return `<span translate="no">${esc(vname(x))}</span><br><span class="help">Schaltspiele je Raster</span>`;
@@ -24,6 +26,7 @@
     return `<span translate="no">${esc(vname(x))}</span>`;
   }
 
+  // Letzter Wert und was üblich wäre. Beim Verhältnis zweier Variablen gibt es keine Einheit.
   function devHtml(r, s, unit) {
     const l = s.last || {};
     if (l.med == null || l.q == null) return "–";
@@ -31,6 +34,7 @@
     return `<span class="notr">${esc(num(l.q) + u)}</span> <span class="muted"><span>üblich</span> <span class="notr">${esc(num(l.med))} ± ${esc(num(l.th) + u)}</span></span>`;
   }
 
+  // Wird von loadNotify (app.js) mit der Antwort von /api/notify aufgerufen.
   window.renderAnomalies = function (N) {
     const vars = allVars(), st = N.anomaly_state || {};
     const body = $("#anomalyList");
@@ -62,6 +66,7 @@
 
   const opts = (list, sel) => list.map(([k, t]) => `<option value="${k}"${String(k) === String(sel) ? " selected" : ""}>${esc(t)}</option>`).join("");
 
+  // Auswahlliste aller Variablen, nach Verbindung gruppiert.
   function varOptions(sel, empty) {
     const groups = (typeof CONNS !== "undefined" ? CONNS : []).filter(c => c.variables.length).map(c =>
       `<optgroup label="${esc(c.name)}" translate="no">${c.variables.map(v =>
@@ -69,6 +74,7 @@
     return (empty ? `<option value="">${esc(empty)}</option>` : "") + groups;
   }
 
+  // Dialog für eine Regel; ohne r mit Startwerten für eine neue.
   function editAnomaly(r) {
     r = r || {name: "", enabled: true, vid: null, mode: "level", ref_vid: null, ref_min: 0, on_above: 0, slot_min: 60,
       profile: "day", direction: "both", k: 4, min_dev: null, slots: 2, learn_days: 28, min_samples: 5, window_from: "", window_to: ""};
@@ -164,6 +170,7 @@
       <p class="help"><span>Linie: üblicher Wert, Fläche: Bereich ohne Meldung, Punkte: heutige Raster (rot = auffällig).</span>${unit ? ` <span class="notr">[${esc(unit)}]</span>` : ""}</p>`;
   }
 
+  // Gelerntes Profil ansehen, aus der Datenbank anlernen oder verwerfen.
   async function showProfile(r, s) {
     const vars = allVars(), x = vars.get(r.vid);
     const unit = r.mode === "level" && !r.ref_vid && x ? unitOf(x.v) : "";

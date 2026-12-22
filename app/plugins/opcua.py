@@ -21,6 +21,7 @@ MAX_BROWSE = 3000
 
 
 def _cert_dir():
+    """Ordner für das eigene Client-Zertifikat im Datenordner, damit der Server es nur einmal freigeben muss."""
     db = os.environ.get("COLLECTOR_DB", "/data/collector.db")
     d = os.path.join(os.path.dirname(db) or ".", "opcua")
     os.makedirs(d, exist_ok=True)
@@ -79,6 +80,8 @@ def _plain(v):
 
 
 class OpcUaPlugin(ConnectionPlugin):
+    """OPC-UA-Client, fragt zyklisch ab (keine Abonnements)."""
+
     type_id = "opcua"
     label = "OPC UA"
     description = ("OPC-UA-Server, z. B. S7-1500/1200 (FW ≥ 4.4), WinCC, KEPServer, Beckhoff, B&R. "
@@ -142,6 +145,7 @@ class OpcUaPlugin(ConnectionPlugin):
             self.client = None
 
     def _node(self, nid):
+        """Node-Objekt zu einer NodeId, wiederverwendet."""
         n = self._nodes.get(nid)
         if n is None:
             n = self.client.get_node(nid)
@@ -149,6 +153,7 @@ class OpcUaPlugin(ConnectionPlugin):
         return n
 
     def read(self, variables):
+        """Alle Nodes mit einer Anfrage lesen."""
         out, nodes, vids = {}, [], []
         for v in variables:
             nid = (v.get("node_id") or "").strip()
@@ -183,6 +188,7 @@ class OpcUaPlugin(ConnectionPlugin):
         return out
 
     def browse(self):
+        """Adressraum durchlaufen, begrenzt in Tiefe und Anzahl, weil er sehr groß oder zyklisch sein kann."""
         from asyncua import ua
         start = (self.params.get("browse_start") or "").strip()
         root = self.client.get_node(start) if start else self.client.get_objects_node()

@@ -34,6 +34,7 @@ DEFAULT_BUFFER_MB = 3072  # Festplatten-Puffer pro Datenbank
 
 
 def buffer_settings() -> dict:
+    """Größe und Warnschwelle des Festplatten-Puffers; Einstellung vor Umgebungsvariable vor Vorgabe."""
     s = store.get_setting("buffer", {}) or {}
     try:
         mb = float(s.get("max_mb") or os.environ.get("BUFFER_MAX_MB") or DEFAULT_BUFFER_MB)
@@ -43,6 +44,7 @@ def buffer_settings() -> dict:
 
 
 def buffer_dir() -> str:
+    """Ordner der Puffer-Dateien im Datenordner."""
     return os.path.join(os.path.dirname(os.path.abspath(store.DB_PATH)), "puffer")
 
 
@@ -82,6 +84,7 @@ def _bounded_lines(raw, until: float):
 
 
 def _api_msg(e) -> str:
+    """Lesbarer Text aus einer InfluxDB-Fehlerantwort."""
     try:
         return json.loads(e.body).get("message") or str(e.reason)
     except Exception:
@@ -125,6 +128,8 @@ class Target:
         self._rejected = [0, None]   # beim letzten write() aussortierte Datensätze, letzte Meldung
 
     def write(self, records: list[dict]) -> None:
+        """Stapel schreiben. Eine Ausnahme heißt: nichts geschrieben, der Aufrufer behält die Daten im Puffer
+        (Teilerfolg siehe PartialWrite)."""
         raise NotImplementedError
 
     #: time.monotonic(), bis zu der eine Leseabfrage fertig sein muss (None = keine Gesamtfrist); setzt main
@@ -142,6 +147,7 @@ class Target:
         return n, msg
 
     def test(self) -> dict:
+        """Verbindung prüfen; liefert einen Text unter info oder wirft den Fehler."""
         raise NotImplementedError
 
     def close(self):
@@ -172,6 +178,7 @@ class Target:
 
     @classmethod
     def describe(cls):
+        """Beschreibung für die Oberfläche, die daraus das Formular baut."""
         return {"type_id": cls.type_id, "label": cls.label, "description": cls.description,
                 "fields": [f.to_dict() for f in cls.fields]}
 
@@ -230,6 +237,7 @@ class InfluxTarget(Target):
             raise
 
     def close(self):
+        """Verbindung schließen; das nächste write() öffnet eine neue."""
         cli = getattr(self, "_wcli", None)
         self._wcli = self._wapi = None
         if cli is not None:
@@ -309,10 +317,13 @@ class InfluxTarget(Target):
 
     @staticmethod
     def _series_key(rec):
+        """Kennung der Reihe aus allen Tags, damit mean, min, max und count derselben Reihe zusammenfinden."""
         return tuple(sorted((k, str(v)) for k, v in rec.values.items()
                             if k not in ("_time", "_value", "result", "table", "a", "_start", "_stop")))
 
     def history(self, measurement, connection, fields, start, end, bucket_s, agg="mean"):
+        """Verlauf je Feld, auf Raster von bucket_s verdichtet. agg: mean, max oder stats (Mittel, Min, Max,
+        Anzahl)."""
         every = max(1, int(bucket_s))
         fns = ["mean", "min", "max", "count"] if agg == "stats" else ["max" if agg == "max" else "mean"]
 
@@ -376,6 +387,7 @@ class InfluxTarget(Target):
         return out
 
     def extremes(self, measurement, connection, fields, start, end):
+        """Exakte Kennwerte je Feld mit den Zeitpunkten von Minimum und Maximum."""
         fns = ["min", "max", "sum", "count"]
 
         def build(fl, numeric):
@@ -404,6 +416,7 @@ class InfluxTarget(Target):
         return out
 
     def stored_fields(self, measurements, connection, start, end):
+        """Felder mit Werten im Zeitraum und Zeitpunkt des letzten Werts."""
         fs = self._fs
         if not measurements:
             return []
@@ -457,6 +470,8 @@ class InfluxTarget(Target):
         return {"used": int(total)}
 
     def test(self):
+        """Prüft der Reihe nach Erreichbarkeit, Token, Organisation, Bucket und Schreibrecht, damit die
+        Meldung sagt, woran es liegt."""
         from influxdb_client import Point, WritePrecision
         from influxdb_client.client.write_api import SYNCHRONOUS
         from influxdb_client.rest import ApiException
@@ -546,6 +561,8 @@ class SqlTarget(Target):
     max_cols = 400
 
     def __init_subclass__(cls, **kw):
+        """Formularfelder zusammensetzen: gemeinsame für alle SQL-Datenbanken plus fields_extra der
+        Unterklasse."""
         super().__init_subclass__(**kw)
         if cls.default_port:
             cls.fields = [
@@ -585,13 +602,16 @@ class SqlTarget(Target):
 
     @property
     def split(self):
+        """Eine Tabelle je Measurement statt einer für alle?"""
         return self.params.get("split") == SPLIT_MEAS
 
     @property
     def wide(self):
+        """Spaltenformat (je Variable eine Spalte) statt Zeilenformat?"""
         return self.params.get("layout") == LAYOUT_COLS
 
     def table_for(self, measurement: str) -> str:
+        """Tabelle, in der die Werte eines Measurements liegen."""
         if not self.split:
             return self.table
         prefix = (self.params.get("prefix") or "").strip()
@@ -601,6 +621,7 @@ class SqlTarget(Target):
 
     @staticmethod
     def col_for(field: str) -> str:
+        """Spaltenname einer Variable im Spaltenformat; belegte Namen bekommen „v_“ davor."""
         c = sql_name(field, 60)
         return "v_" + c if c in _RESERVED_COLS else c
 
@@ -612,12 +633,15 @@ class SqlTarget(Target):
         raise NotImplementedError
 
     def _create_sql(self, t: str) -> list[str]:
+        """SQL zum Anlegen der Tabelle im Zeilenformat."""
         raise NotImplementedError
 
     def _create_wide_sql(self, t: str) -> list[str]:
+        """SQL zum Anlegen der Tabelle im Spaltenformat."""
         raise NotImplementedError
 
     def _ts(self, ts_ms):
+        """Zeitpunkt als UTC ohne Zeitzone, so stehen die Zeiten in der Tabelle."""
         return dt.datetime.fromtimestamp(ts_ms / 1000, tz=dt.timezone.utc).replace(tzinfo=None)
 
     # --- gemeinsam ---
@@ -633,6 +657,7 @@ class SqlTarget(Target):
     tags_group_sql = "tags"
 
     def _existing_cols(self, cur, t):
+        """Spalten der Tabelle {klein: wirklicher Name}. Fehler, wenn es die Tabelle nicht gibt."""
         cur.execute(f"SELECT * FROM {self.q(t)} WHERE 1=0")
         cur.fetchall()
         names = {d[0].lower(): d[0] for d in cur.description}
@@ -690,6 +715,8 @@ class SqlTarget(Target):
         return self._cols[t]
 
     def close(self):
+        """Verbindung schließen und Wissen über Tabellen vergessen; sie könnten sich bis zum nächsten Mal
+        geändert haben."""
         if self.conn is not None:
             try:
                 self.conn.close()
@@ -765,6 +792,7 @@ class SqlTarget(Target):
             return False
 
     def _write_rows(self, cur, records):
+        """Zeilenformat: je Wert eine Zeile."""
         for t, rows in self._rows(records).items():
             self._ensure_table(t)
             names = "zeit, measurement, verbindung, feld, wert_num, wert_text, tags"
@@ -780,6 +808,7 @@ class SqlTarget(Target):
         cur.executemany(f"INSERT INTO {self.q(t)} ({','.join(self.q(n) for n in names)}) VALUES ({ph})", rows)
 
     def _write_wide(self, cur, records):
+        """Spaltenformat: je Zeitpunkt eine Zeile, fehlende Spalten werden angelegt."""
         # Werte desselben Zeitpunkts (gleiche Verbindung/Tags) zu einer Zeile zusammenfassen
         merged: dict = {}
         for r in records:
@@ -889,6 +918,7 @@ class SqlTarget(Target):
             raise PartialWrite(done, err)
 
     def _write_once(self, records):
+        """Stapel in einer Transaktion schreiben, bei Fehler ist nichts davon gespeichert."""
         try:
             c = self._conn()
             cur = c.cursor()
@@ -904,9 +934,12 @@ class SqlTarget(Target):
     epoch_sql = ""
 
     def _hist_params(self, start, end):
+        """Beginn und Ende als Zeit-Parameter für Leseabfragen."""
         return (self._ts(start * 1000), self._ts(end * 1000))
 
     def history(self, measurement, connection, fields, start, end, bucket_s, agg="mean"):
+        """Verlauf je Feld, auf Raster von bucket_s verdichtet. agg: mean, max oder stats (Mittel, Min, Max,
+        Anzahl)."""
         stats = agg == "stats"
         b = max(1, int(bucket_s))
         ph = self.paramstyle
@@ -1081,12 +1114,14 @@ class SqlTarget(Target):
         self._prepare_session(cur)
 
     def _prepare_session(self, cur):
+        """Einstellungen je Sitzung; nur nötig, wo die Datenbank Zeiten sonst umrechnet."""
         pass
 
     #: Abfrage der Datenbankgröße in Bytes (eine Zeile, eine Spalte)
     size_sql = ""
 
     def size(self):
+        """Belegter Speicher der Datenbank. Fehlt das Recht dazu, kommt SizeUnavailable statt eines Fehlers."""
         c = self._conn()
         cur = c.cursor()
         try:
@@ -1102,11 +1137,13 @@ class SqlTarget(Target):
             self.close()
 
     def _size(self, cur) -> dict:
+        """Größe über size_sql; SQL Server überschreibt das, weil dort auch die Grenze bekannt ist."""
         cur.execute(self.size_sql)
         r = cur.fetchone()
         return {"used": int((r and r[0]) or 0)}
 
     def test(self):
+        """Anmelden und Tabelle anlegen bzw. zählen. Bei Tabellen je Measurement entsteht noch nichts."""
         self.close()
         c = self._conn()
         cur = c.cursor()
@@ -1138,6 +1175,7 @@ BCP_MAX_ROW = 7000  # Bytes (UTF-16); größere Zeilen per INSERT
 
 
 def _bcp_row_ok(row: tuple) -> bool:
+    """Kann Bulk Copy die Zeile senden? Leere Texte und zu lange Zeilen gehen nur per INSERT."""
     size = 0
     for v in row:
         if isinstance(v, str):
@@ -1170,6 +1208,8 @@ _DATA_CODES = {
 
 
 def _data_error(e: Exception) -> bool:
+    """Hat die Datenbank die Daten abgelehnt (Typ, Länge)? Dann hilft kein neuer Versuch, der Stapel wird
+    aufgeteilt."""
     if isinstance(e, _BcpFailed):
         return False
     for x in (e, e.__cause__):
@@ -1184,6 +1224,7 @@ def _data_error(e: Exception) -> bool:
 
 
 def _mssql_conn_error(e: Exception) -> bool:
+    """Verbindung weg? Dann ist nicht Bulk Copy schuld."""
     if type(e).__name__ == "InterfaceError":   # pymssql: Verbindung geschlossen
         return True
     text = str(e)
@@ -1191,6 +1232,7 @@ def _mssql_conn_error(e: Exception) -> bool:
 
 
 def mssql_credentials(p: dict) -> dict:
+    """Anmeldeparameter für pymssql, leer bei integrierter Windows-Anmeldung."""
     auth = p.get("auth") or "SQL-Server-Login"
     if auth.startswith("Windows (Konto"):
         return {}  # integrierte Windows-Anmeldung (SSPI) mit dem Konto, unter dem der Collector läuft
@@ -1202,6 +1244,9 @@ SQL_DESC = ("Zeilenformat (eine Zeile pro Wert) oder Spaltenformat (eine Spalte 
 
 
 class MssqlTarget(SqlTarget):
+    """Microsoft SQL Server. Schreibt per Bulk Copy (deutlich schneller) und weicht auf INSERT aus, wenn das
+    nicht geht."""
+
     type_id = "mssql"
     first_row = ("TOP 1 ", "")
     label = "Microsoft SQL Server"
@@ -1224,6 +1269,7 @@ class MssqlTarget(SqlTarget):
 
     @staticmethod
     def _cut(s, n):
+        """Text auf n Zeichen kürzen, so wie SQL Server zählt."""
         s = _clean(s)
         # NVARCHAR(n) zählt UTF-16-Einheiten: ein Emoji belegt zwei, s[:n] wäre zu lang und der Server
         # lehnte den ganzen Stapel ab (Ziel blockiert)
@@ -1262,6 +1308,7 @@ class MssqlTarget(SqlTarget):
         return [ids[n.lower()] for n in names]
 
     def _insert(self, cur, t, names, rows):
+        """Zeilen per Bulk Copy einfügen, Ausnahmen per INSERT in derselben Transaktion."""
         if not self._bcp or not rows:
             return super()._insert(cur, t, names, rows)
         bulk = getattr(self._conn(), "bulk_copy", None)
@@ -1289,6 +1336,7 @@ class MssqlTarget(SqlTarget):
             raise _BcpFailed(f"{type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}"[:300]) from e
 
     def _write_once(self, records):
+        """Erst mit Bulk Copy, bei Fehler derselbe Stapel noch einmal mit INSERT."""
         bcp_err = None
         if time.time() >= self._bcp_pause_until:
             self._bcp = True
@@ -1373,6 +1421,8 @@ class MssqlTarget(SqlTarget):
 
 
 class MariaDbTarget(SqlTarget):
+    """MariaDB und MySQL."""
+
     type_id = "mariadb"
     label = "MariaDB / MySQL"
     description = SQL_DESC
@@ -1425,6 +1475,8 @@ class MariaDbTarget(SqlTarget):
 
 
 class PostgresTarget(SqlTarget):
+    """PostgreSQL."""
+
     type_id = "postgres"
     label = "PostgreSQL"
     description = SQL_DESC
@@ -1452,6 +1504,7 @@ class PostgresTarget(SqlTarget):
                                **({"sslrootcert": safe_path(p["ssl_ca"])} if p.get("ssl_ca") else {}))
 
     def _ts(self, ts_ms):
+        """Zeitpunkt mit Zeitzone, weil die Spalte TIMESTAMPTZ ist."""
         return dt.datetime.fromtimestamp(ts_ms / 1000, tz=dt.timezone.utc)
 
     epoch_sql = "EXTRACT(EPOCH FROM zeit)"
@@ -1501,6 +1554,9 @@ _FLUSH_LOCKS: dict[int, threading.Lock] = collections.defaultdict(threading.Lock
 
 
 class TargetWorker:
+    """Schreib-Thread eines Ziels mit Puffer. Neue Werte kommen in den Speicher; ist die Datenbank länger
+    weg, wandern sie auf die Festplatte und werden später der Reihe nach nachgeschrieben."""
+
     def __init__(self, cfg: dict):
         self.cfg = cfg
         self.id = cfg["id"]
@@ -1557,6 +1613,7 @@ class TargetWorker:
             self._wake.set()
 
     def _disk_usable(self) -> bool:
+        """Festplatten-Puffer vorhanden und gerade nicht wegen eines Fehlers in Pause?"""
         return self.disk is not None and time.monotonic() >= self._disk_pause
 
     def _trim_memory(self):
@@ -1571,6 +1628,7 @@ class TargetWorker:
         self._count_dropped(over, "Speicherpuffer voll")
 
     def _count_dropped(self, n: int, why: str):
+        """Verworfene Datensätze zählen und höchstens einmal pro Minute melden."""
         self.status["dropped"] += n
         self._drop_log[0] += n
         if time.monotonic() - self._drop_log[1] >= 60 or not self._drop_log[1]:   # sonst je Runde eine Zeile
@@ -1578,6 +1636,8 @@ class TargetWorker:
             self._drop_log = [0, time.monotonic()]
 
     def _to_disk(self, records):
+        """Datensätze auf die Festplatte legen; geht das nicht, zurück in den Speicher an die richtige
+        Stelle."""
         try:
             dropped = self.disk.put(records)
         except Exception as e:   # z. B. Datenträger voll: im Speicher behalten und später erneut versuchen
@@ -1607,6 +1667,7 @@ class TargetWorker:
             self._spill_memory()
 
     def _spill_memory(self):
+        """Den ganzen Speicherpuffer auf die Festplatte auslagern."""
         if self.disk is None:
             return
         with self.lock:
@@ -1620,6 +1681,8 @@ class TargetWorker:
         self._wake.set()
 
     def _run(self):
+        """Alle 2 s oder auf Zuruf schreiben. Beim Beenden kommt der Rest noch in die Datenbank oder auf die
+        Festplatte."""
         while True:
             self._wake.wait(2)
             self._wake.clear()
@@ -1653,6 +1716,8 @@ class TargetWorker:
             self.disk.close()
 
     def flush(self):
+        """Puffer schreiben, die ältesten Daten zuerst. Die Sperre je Ziel verhindert, dass beim Neuladen der
+        alte und der neue Worker gleichzeitig schreiben."""
         with _FLUSH_LOCKS[self.id]:
             if self.disk is not None:
                 self.disk.refresh()
@@ -1665,6 +1730,8 @@ class TargetWorker:
                     break
 
     def _flush_once(self) -> bool:
+        """Einen Stapel schreiben und erst danach aus dem Puffer nehmen. True, wenn gleich weitergemacht
+        werden kann."""
         from_disk = self.disk is not None and len(self.disk) > 0
         if from_disk:
             ids, batch = self.disk.peek(BATCH)
@@ -1736,6 +1803,7 @@ class TargetWorker:
         return True
 
     def _count_rejected(self) -> int:
+        """Von der Datenbank abgelehnte Datensätze zählen und melden."""
         n_rej, why = self.target.take_rejected()
         if n_rej:
             msg = f"{n_rej} Datensätze von der Datenbank abgelehnt und verworfen: {why}"[:400]
@@ -1745,6 +1813,7 @@ class TargetWorker:
         return n_rej
 
     def _note(self, msg):
+        """Fehler für die Diagnose merken; derselbe Fehler hintereinander wird nur gezählt."""
         now = time.time()
         if self.errors and self.errors[-1]["msg"] == msg:
             self.errors[-1].update(last=now, count=self.errors[-1]["count"] + 1)
@@ -1762,6 +1831,7 @@ class TargetWorker:
                 "errors": [dict(e) for e in list(self.errors)]}
 
     def snapshot(self):
+        """Stand für Oberfläche und Überwachung."""
         with self.lock:
             mem = len(self.buffer)
         disk = len(self.disk) if self.disk is not None else 0
@@ -1780,6 +1850,7 @@ _RATE_LOCK = threading.Lock()
 
 
 def _rate_add(dq: collections.deque, n: float):
+    """Ereignis für eine Rate zählen, ältere als das Zeitfenster fallen weg."""
     now = time.time()
     with _RATE_LOCK:
         # pro Sekunde zusammenfassen, damit die Liste klein bleibt
@@ -1792,6 +1863,7 @@ def _rate_add(dq: collections.deque, n: float):
 
 
 def _rate_per_min(dq: collections.deque, digits: int = 1) -> float:
+    """Rate pro Minute über das Zeitfenster."""
     now = time.time()
     with _RATE_LOCK:
         items = [x for x in dq if x[0] >= now - RATE_WINDOW_S]
@@ -1802,11 +1874,15 @@ def _rate_per_min(dq: collections.deque, digits: int = 1) -> float:
 
 
 class TargetManager:
+    """Hält je aktivem Schreibziel einen Worker."""
+
     def __init__(self):
         self.workers: dict[int, TargetWorker] = {}
         self.lock = threading.Lock()
 
     def reload(self):
+        """Worker an die gespeicherten Einstellungen anpassen. Nur geänderte werden neu gestartet; bei
+        gelöschten Zielen verfällt der Puffer."""
         with self.lock:
             all_ids = {t["id"] for t in store.list_targets()}
             cfgs = {t["id"]: t for t in store.list_targets() if t["enabled"] and t["type"] in TARGET_TYPES}
@@ -1835,6 +1911,7 @@ class TargetManager:
             w.add(records)
 
     def status(self):
+        """Stand aller Ziele, auch der ausgeschalteten."""
         from . import usage
         out = {}
         for t in store.list_targets():
@@ -1847,6 +1924,7 @@ class TargetManager:
         return out
 
     def diagnostics(self) -> list[dict]:
+        """Wie status(), dazu Raten, Schreibdauer und Fehlerverlauf."""
         st = self.status()
         out = []
         for tid, s in st.items():

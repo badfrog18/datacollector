@@ -11,6 +11,7 @@
   const done = new WeakMap();   // Textknoten/Attribut -> zuletzt gesetzter Text
   const root = document.documentElement;
 
+  // Sprache wählen: gespeicherte, sonst die erste passende des Browsers.
   function pick(avail) {
     const saved = localStorage.getItem(KEY);
     if (saved && avail[saved]) return saved;
@@ -25,6 +26,8 @@
 
   function esc(s) { return s.replace(/[.*+?^$()|[\]\\]/g, "\\$&"); }
 
+  // Wörterbücher zusammenlegen: Was in der gewählten Sprache fehlt, kommt aus Englisch. Schlüssel mit Platzhaltern
+  // werden zu Suchmustern, die längsten zuerst, damit das genaueste gewinnt.
   function build(dicts) {
     D = Object.assign({}, ...dicts.reverse());
     delete D._name;
@@ -38,6 +41,8 @@
   }
 
   const SUFFIX = [" *", " …", "…", ":", " ↗", " ✓", " ▾", " ▸"];
+  // Übersetzung suchen: genau, dann ohne angehängte Zeichen, dann über die Muster. Eingesetzte Werte werden selbst
+  // wieder übersetzt; depth begrenzt diese Verschachtelung. null = nicht gefunden.
   function look(core, depth) {
     if (Object.prototype.hasOwnProperty.call(D, core)) return D[core];
     if (CACHE.has(core)) return CACHE.get(core);
@@ -67,6 +72,7 @@
     return r;
   }
 
+  // Text übersetzen; Leerraum außen bleibt, Unbekanntes bleibt deutsch.
   function tr(s) {
     if (!D || s == null) return s;
     s = String(s);
@@ -84,6 +90,7 @@
   }
 
   const SKIP = new Set(["SCRIPT", "STYLE", "TEXTAREA", "CODE", "PRE", "NOSCRIPT"]);
+  // Liegt das Element in einem Bereich, der nicht übersetzt werden darf?
   function skipped(el) {
     for (let e = el; e && e !== root; e = e.parentElement) {
       if (SKIP.has(e.tagName) || e.getAttribute("translate") === "no" || e.classList.contains("notr") || e.isContentEditable) return true;
@@ -91,6 +98,8 @@
     return false;
   }
 
+  // „done“ merkt sich das Ergebnis je Knoten, sonst würde die eigene Änderung den Beobachter endlos auslösen.
+  // OPTION ohne value behält den deutschen Text als Wert, weil der Server ihn so erwartet.
   function doText(n) {
     if (done.get(n) === n.data) return;
     const p = n.parentElement;
@@ -120,6 +129,7 @@
     }
   }
 
+  // Element samt Inhalt übersetzen.
   function walk(node) {
     if (node.nodeType === 3) { doText(node); return; }
     if (node.nodeType !== 1 && node.nodeType !== 9 && node.nodeType !== 11) return;
@@ -146,6 +156,7 @@
   window.confirm = m => _confirm(tr(m));
   window.prompt = (m, d) => _prompt(tr(m), d);
 
+  // Später eingefügte Inhalte automatisch übersetzen; der übrige Code muss sich nicht darum kümmern.
   const obs = new MutationObserver(list => {
     if (!D) return;
     for (const m of list) {
@@ -161,8 +172,10 @@
     return r.json();
   }
 
+  // Zahlen- und Datumsformat zur Sprache; Deutsch in österreichischer Schreibweise.
   function locale() { return LANG === "de" ? "de-AT" : LANG; }
 
+  // Sprache umstellen. Neu laden ist nötig, weil die deutschen Originale nach dem Ersetzen weg sind.
   async function setLang(code, opts = {}) {
     if (!CODE_RX.test(code)) return;
     localStorage.setItem(KEY, code);
@@ -189,6 +202,8 @@
     });
   }
 
+  // Start: bis die Texte ersetzt sind, hält die Klasse i18n-wait die Seite verborgen (kein Aufblitzen von
+  // Deutsch).
   async function init() {
     try {
       LANGS = (await getJson("/api/i18n")).languages || {de: "Deutsch"};

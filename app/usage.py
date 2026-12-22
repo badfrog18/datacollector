@@ -34,6 +34,7 @@ _thread: threading.Thread | None = None
 
 
 def _key(tid) -> str:
+    """Einstellung mit den Messungen eines Ziels."""
     return f"usage:{int(tid)}"
 
 
@@ -158,12 +159,14 @@ def refresh(tid):
 
 
 def forget(tid):
+    """Messungen eines gelöschten Ziels entfernen."""
     with _lock:
         _state.pop(int(tid), None)
     store.set_setting(_key(tid), None)
 
 
 def _due(t: dict, now: float) -> bool:
+    """Ist die nächste Messung dran?"""
     from .targets import targets
     if not t.get("enabled"):
         return False
@@ -175,6 +178,7 @@ def _due(t: dict, now: float) -> bool:
 
 
 def _loop():
+    """Thread: misst die fälligen Ziele nacheinander."""
     _wake.wait(START_DELAY_S)
     while not _stop.is_set():
         _wake.clear()

@@ -11,6 +11,8 @@ DTYPES = ["auto", "zahl", "bool", "text"]
 
 
 class _HttpBase(ConnectionPlugin):
+    """Gemeinsames der HTTP-Quellen: Sitzung und Zeitgrenze."""
+
     default_port = 80
     supports_browse = True
 
@@ -60,6 +62,7 @@ class HttpJsonPlugin(_HttpBase):
                  self.params.get("body"))
 
     def _url(self, path):
+        """Adresse einer Variable: leer = Basis-URL, vollständig oder relativ zur Basis-URL."""
         base = self.params["base_url"].strip()
         if not path:
             return base
@@ -84,6 +87,8 @@ class HttpJsonPlugin(_HttpBase):
             self.anon_s = None
 
     def read(self, variables):
+        """Jede Adresse je Zyklus nur einmal abrufen, auch wenn viele Variablen daraus kommen. Ein Fehler
+        wird ebenfalls gemerkt."""
         out, cache = {}, {}
         for v in variables:
             url = self._url((v.get("path") or "").strip())
@@ -128,6 +133,7 @@ class ShellyPlugin(_HttpBase):
     ]
 
     def connect(self):
+        """Gerätegeneration erkennen: Gen1 und Gen2+ haben andere Adressen und Anmeldeverfahren."""
         p = self.params
         gen = p.get("generation") or "automatisch"
         base = f"http://{p['host'].strip()}"
@@ -180,6 +186,8 @@ class TasmotaPlugin(_HttpBase):
     ]
 
     def connect(self):
+        """Status-Adresse zusammensetzen. Tasmota erwartet Benutzer und Passwort im Abfrageteil, deshalb
+        zeigen Fehlermeldungen ihn nie."""
         p = self.params
         q = "cmnd=Status%200"
         if p.get("password"):
@@ -231,6 +239,7 @@ class HomeAssistantPlugin(_HttpBase):
             raise ConnectionError("Keine Home-Assistant-API unter dieser URL")
 
     def _states(self):
+        """Alle Entitäten mit einer Anfrage, schneller als jede einzeln."""
         return {e["entity_id"]: e for e in get_json(self.s, self.base + "/api/states", self.timeout)}
 
     def read(self, variables):
@@ -289,6 +298,7 @@ class IpSymconPlugin(_HttpBase):
         self.rpc("IPS_GetKernelVersion")
 
     def rpc(self, method, *params):
+        """Ein JSON-RPC-Aufruf an IP-Symcon."""
         self._n += 1
         r = self.s.post(self.api, json={"jsonrpc": "2.0", "method": method, "params": list(params), "id": self._n},
                         timeout=self.timeout)
@@ -341,6 +351,7 @@ class IpSymconPlugin(_HttpBase):
         return out
 
     def browse(self):
+        """Variablen mit Pfad und Wert auflisten, optional nur unterhalb von browse_root."""
         root = int(self.params.get("browse_root") or 0)
         ids = self.rpc("IPS_GetVariableList") or []
         if root:
@@ -357,6 +368,7 @@ class IpSymconPlugin(_HttpBase):
         return sorted(items, key=lambda x: x["label"])
 
     def _children(self, oid, depth=0):
+        """Alle Objekte unterhalb einer ID, höchstens zehn Ebenen tief."""
         if depth > 10:
             return []
         out = []
@@ -378,10 +390,12 @@ class TasmotaMeterPlugin(TasmotaPlugin):
     ]
 
     def connect(self):
+        """Status 10 liefert nur die Sensordaten, dort stehen die Zählerwerte des SML-Skripts."""
         super().connect()
         self.url = self.url.replace("cmnd=Status%200", "cmnd=Status%2010")
 
     def _sensors(self):
+        """Sensordaten ohne den Zeitstempel."""
         doc = get_json(self.s, self.url, self.timeout)
         sns = doc.get("StatusSNS") if isinstance(doc, dict) else None
         if not isinstance(sns, dict):
@@ -435,6 +449,7 @@ class AiOnTheEdgePlugin(_HttpBase):
             raise ConnectionError("Keine AI-on-the-Edge-Antwort unter /json")
 
     def read(self, variables):
+        """Fehlerhaft erkannte Ziffern („N“) nicht als Wert übernehmen, sonst springt der Zählerstand."""
         doc = get_json(self.s, self.url, self.timeout)
         skip = (self.params.get("skip_errors") or "ja") == "ja"
         out = {}
@@ -484,6 +499,9 @@ FRONIUS_ENDPOINTS = {
 
 
 class FroniusSolarApiPlugin(_HttpBase):
+    """Fronius-Wechselrichter über die lokale Solar API. Die Variable nennt zuerst den Bereich (powerflow,
+    inverter, meter, storage), dann den Pfad."""
+
     type_id = "fronius_api"
     label = "Fronius (Solar API)"
     description = ("Fronius-Wechselrichter (Symo, Primo, Gen24, Tauro) über die lokale Solar API – ohne Modbus. "
@@ -509,6 +527,7 @@ class FroniusSolarApiPlugin(_HttpBase):
             raise ConnectionError("Keine Fronius Solar API unter dieser Adresse")
 
     def _fetch(self, key):
+        """Einen Bereich abrufen. Fehler meldet Fronius im Dokument, nicht über den HTTP-Status."""
         path = FRONIUS_ENDPOINTS[key][0].format(dev=int(self.params.get("device_id") or 1))
         doc = get_json(self.s, self.base + path, self.timeout)
         if not isinstance(doc, dict):
@@ -519,6 +538,7 @@ class FroniusSolarApiPlugin(_HttpBase):
         return doc.get("Body", {}).get("Data", {})
 
     def read(self, variables):
+        """Nur die benötigten Bereiche abrufen, jeden einmal je Zyklus."""
         cache, out = {}, {}
         for v in variables:
             path = (v.get("json_path") or "").strip()
@@ -549,6 +569,7 @@ class FroniusSolarApiPlugin(_HttpBase):
         return out
 
     def browse(self):
+        """Alle Bereiche durchsuchen; nicht vorhandene (z. B. kein Speicher) werden übergangen."""
         items = []
         for key in FRONIUS_ENDPOINTS:
             try:
@@ -587,6 +608,7 @@ class EvccPlugin(_HttpBase):
         self._state()
 
     def _state(self):
+        """Gesamtzustand von evcc."""
         doc = get_json(self.s, self.url, self.timeout)
         if isinstance(doc, dict) and "result" in doc and isinstance(doc["result"], dict):
             doc = doc["result"]  # ältere evcc-Versionen
@@ -642,6 +664,7 @@ GOE_VALUES = {
 
 
 def _f(x, factor):
+    """Wert mal Faktor, None wenn das Gerät ihn nicht liefert."""
     try:
         return float(x) * factor
     except (TypeError, ValueError):
@@ -649,6 +672,8 @@ def _f(x, factor):
 
 
 class GoePlugin(_HttpBase):
+    """go-e Charger über die lokale API, v2 bevorzugt, ersatzweise v1."""
+
     type_id = "goe"
     label = "go-e Charger"
     description = ("go-eCharger (HOMEfix, HOME+, Gemini) über die lokale HTTP-API. In der go-e-App unter "
@@ -663,6 +688,7 @@ class GoePlugin(_HttpBase):
     ]
 
     def connect(self):
+        """API-Version erkennen: v2 muss in der App erst eingeschaltet werden."""
         import requests
         host = self.params["host"].strip()
         self.base = (host if host.startswith("http") else f"http://{host}").rstrip("/")
@@ -681,6 +707,8 @@ class GoePlugin(_HttpBase):
         return get_json(self.s, self.base + ("/api/status" if self.v2 else "/status"), self.timeout)
 
     def read(self, variables):
+        """Entweder ein vordefinierter Wert (für v1 und v2 passend umgerechnet) oder ein eigener
+        API-Schlüssel."""
         doc = self._doc()
         out = {}
         for v in variables:

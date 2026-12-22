@@ -37,6 +37,7 @@ def check_readonly(sql: str) -> str | None:
 
 
 def _norm_value(v):
+    """Datentypen der Datenbank in Zahl oder Text wandeln."""
     if isinstance(v, decimal.Decimal):
         return float(v)
     if isinstance(v, (bytes, bytearray, memoryview)):
@@ -49,6 +50,7 @@ def _norm_value(v):
 
 
 def sql_fields(default_port: int, extra: list[Field] | None = None) -> list[Field]:
+    """Gemeinsame Verbindungsfelder der SQL-Quellen."""
     return [
         Field("host", "Server", required=True),
         Field("port", "Port", "number", default_port),
@@ -68,6 +70,9 @@ SQL_VARIABLE_FIELDS = [
 
 
 class SqlPlugin(ConnectionPlugin):
+    """SQL-Datenbank als Quelle: je Variable eine lesende Abfrage, die erste Spalte der ersten Zeile ist der
+    Wert."""
+
     variable_fields = SQL_VARIABLE_FIELDS
     supports_browse = True
     #: Abfrage, die (schema, tabelle, spalte, typ) liefert – für "Variablen suchen"
@@ -92,6 +97,8 @@ class SqlPlugin(ConnectionPlugin):
             self.conn = None
 
     def _run(self, sql):
+        """Abfrage ausführen, danach immer Rollback: Es soll nie eine Transaktion offen bleiben oder etwas
+        geändert werden."""
         cur = self.conn.cursor()
         try:
             cur.execute(sql)
@@ -132,11 +139,13 @@ class SqlPlugin(ConnectionPlugin):
         return out
 
     def _is_disconnect(self, e) -> bool:
+        """Ist die Verbindung weg? Dann neu verbinden, statt den Fehler jeder Variable einzeln zuzuordnen."""
         txt = f"{type(e).__name__} {e}".lower()
         return any(k in txt for k in ("operationalerror", "interfaceerror", "connection", "server has gone away",
                                       "lost connection", "closed"))
 
     def browse(self):
+        """Alle Spalten auflisten, mit einer einfachen Abfrage als Vorschlag."""
         cur = self.conn.cursor()
         try:
             cur.execute(self.browse_sql)

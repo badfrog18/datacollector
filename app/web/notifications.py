@@ -225,6 +225,7 @@ async def learn_anomaly(rid: str, q: AnomalyLearn):
     agg = "max" if r["mode"] == "cycles" else "mean"
 
     def fetch(vid):
+        """Werte einer Variable über den ganzen Lernzeitraum holen."""
         conn, meas, field = _var_series(vid)
         tgt = TARGET_TYPES[t["type"]](t["params"])
         try:

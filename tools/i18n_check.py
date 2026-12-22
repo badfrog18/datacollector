@@ -20,6 +20,7 @@ CODE = re.compile(r"^[a-z]{2,3}(-[A-Za-z]{2,4})?$")
 
 
 def load(code):
+    """Sprachdatei als dict."""
     return json.loads((LANG / f"{code}.json").read_text(encoding="utf-8"))
 
 

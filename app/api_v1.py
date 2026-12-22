@@ -284,6 +284,7 @@ def parse_time(v: Optional[str], default: float, now: float | None = None) -> fl
 
 
 def _range(start, end, default_span):
+    """Zeitbereich der Anfrage in Unix-Sekunden; ohne Angabe endet er jetzt und ist default_span lang."""
     now = time.time()
     e = parse_time(end, now, now)
     s = parse_time(start, e - default_span, now)
@@ -306,15 +307,18 @@ def _conn(ref: str) -> dict:
 
 
 def _iso(ts: float) -> str:
+    """Unix-Sekunden als ISO 8601 in UTC mit Millisekunden."""
     return datetime.fromtimestamp(ts, timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 def _history_targets():
+    """Datenbanken, deren Typ Verlaufsabfragen kann."""
     tt = _ctx["target_types"]
     return [t for t in store.list_targets() if tt.get(t["type"]) and tt[t["type"]].supports_history]
 
 
 def _pick_target(c: dict, target: Optional[int]) -> int:
+    """Angegebene Datenbank prüfen, sonst die erste aktive nehmen, in die diese Verbindung schreibt."""
     hist = _history_targets()
     if target is not None:
         if not any(t["id"] == target for t in hist):
@@ -328,6 +332,8 @@ def _pick_target(c: dict, target: Optional[int]) -> int:
 
 
 def _vars(c: dict, names: list[str]) -> list[dict]:
+    """Variablen einer Verbindung zu den Namen aus der Anfrage; ein unbekannter Name ergibt 404 statt einer
+    stillen Lücke."""
     vs = store.list_variables(c["id"])
     if not names:
         raise HTTPException(400, "Pass at least one ?variable=")
@@ -341,6 +347,8 @@ def _vars(c: dict, names: list[str]) -> list[dict]:
 
 
 def _meas(c, v):
+    """Measurement, unter dem die Variable gespeichert wird: eigenes, sonst das der Verbindung, sonst deren
+    Name."""
     return v.get("measurement") or c.get("measurement") or c["name"]
 
 
@@ -413,6 +421,7 @@ def variables(connection: Optional[str] = Query(None, description="Connection id
 
 
 def _values(conns, names=None, vid=None):
+    """Aktuelle Werte aus den laufenden Verbindungen. Noch nie gelesene Variablen fehlen in der Liste."""
     st = _ctx["manager"].status()
     unit_of = _ctx["unit_of"]
     out = []
@@ -470,6 +479,7 @@ def targets_list():
                    usage=db_usage(st.get(t["id"]))) for t in store.list_targets()]
 
 
+# Je Measurement eine Abfrage, weil Variablen einer Verbindung in verschiedenen Measurements liegen können.
 @router.get("/history", dependencies=_LIMITED, response_model=History, summary="Historic values from a database",
             description="Mean per bucket (bucket = (end-start)/points). With agg=minmax also the real lowest/highest "
                         "value and count per bucket plus exact stats over the whole range. "
@@ -518,6 +528,7 @@ async def history(connection: str = Query(description="Connection id or name"),
     return History(target=tid, connection=c["name"], start=s, end=e, bucket_s=bucket, series=series)
 
 
+# Obergrenze für /summary, damit eine einzelne Anfrage die Datenbank nicht zu lange beschäftigt
 SUMMARY_MAX = 200
 
 
@@ -563,6 +574,8 @@ async def summary(connection: str = Query(description="Connection id or name"),
     return Summary(target=tid, connection=c["name"], start=s, end=e, variables=out, without_values=empty)
 
 
+# Zeigt auch Felder, zu denen es keine Variable mehr gibt. Der Abgleich mit der Konfiguration läuft über
+# Measurement und Name, bei SQL im Spaltenformat zusätzlich über den Spaltennamen.
 @router.get("/stored", dependencies=_LIMITED, response_model=Stored, summary="Variables stored in a database for a connection",
             description="What is actually in the database for this connection, including deleted or renamed "
                         "variables (configured=false). Query those with /history?measurement=…. "

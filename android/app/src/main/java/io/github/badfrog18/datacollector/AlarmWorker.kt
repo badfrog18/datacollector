@@ -52,6 +52,7 @@ class AlarmWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         Result.success()
     }
 
+    // Nur neue Alarme melden, bekannte nicht wiederholen; Meldungen beendeter Alarme verschwinden.
     private fun handle(ctx: Context, s: Store, res: JSONObject) {
         val arr = res.optJSONArray("alarms") ?: return
         val known = s.knownAlarms
@@ -69,6 +70,7 @@ class AlarmWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         s.knownAlarms = current
     }
 
+    // Kurze Aussetzer sind normal, daher erst nach der eingestellten Zeit melden und dann nur einmal.
     private fun offline(s: Store, now: Long) {
         val limit = s.offlineAlertMin
         if (limit <= 0 || s.offlineNotified) return
@@ -80,6 +82,7 @@ class AlarmWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         }
     }
 
+    // Token abgelaufen oder widerrufen: einmal melden, nicht bei jeder Abfrage.
     private fun notifyAuthOnce(s: Store, text: String) {
         if (s.authProblemNotified) return
         Notifications.authProblem(applicationContext, text)
@@ -91,6 +94,7 @@ class AlarmWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
     }
 }
 
+// Alarmtexte, getrennt vom Worker und ohne Zustand.
 object AlarmText {
     /** Titel und Text einer Meldung aus einem Eintrag von /api/v1/alarms. */
     fun of(ctx: Context, a: JSONObject): Pair<String, String> {

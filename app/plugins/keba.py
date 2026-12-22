@@ -40,6 +40,9 @@ _GLOBAL = threading.Lock()
 
 
 class KebaUdpPlugin(ConnectionPlugin):
+    """KEBA-Wallbox über UDP. Die Wallbox antwortet immer an Port 7090, deshalb teilen sich alle
+    KEBA-Verbindungen einen Socket."""
+
     type_id = "keba"
     transport = "udp"
     default_port = 7090
@@ -58,6 +61,7 @@ class KebaUdpPlugin(ConnectionPlugin):
     ]
 
     def connect(self):
+        """Gemeinsamen Socket beim ersten Benutzer öffnen und mitzählen, wer ihn verwendet."""
         with _GLOBAL:
             if _SOCK["sock"] is None:
                 s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -76,6 +80,7 @@ class KebaUdpPlugin(ConnectionPlugin):
         self._report(2)
 
     def disconnect(self):
+        """Abmelden; der letzte Benutzer schließt den Socket. _joined verhindert doppeltes Abziehen."""
         if not getattr(self, "_joined", False):
             return
         self._joined = False
@@ -87,6 +92,8 @@ class KebaUdpPlugin(ConnectionPlugin):
                 _SOCK["refs"] = 0
 
     def _report(self, n: int) -> dict:
+        """Bericht n anfordern und auf die passende Antwort warten. Die Sperre hält Antworten verschiedener
+        Wallboxen auseinander."""
         timeout = float(self.params.get("timeout") or 2)
         with _SOCK["lock"]:
             s = _SOCK["sock"]
@@ -120,6 +127,7 @@ class KebaUdpPlugin(ConnectionPlugin):
                     return doc
 
     def read(self, variables):
+        """Nur die Berichte abrufen, aus denen Werte gebraucht werden, jeden einmal."""
         reports, out = {}, {}
         for v in variables:
             f = v.get("field") or "P"

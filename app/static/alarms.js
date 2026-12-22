@@ -5,6 +5,7 @@
   const STATE = {ok: "ok", Alarm: "err", "verzögert": "warn", "kein Wert": "warn"};
   const num = x => Number(x).toLocaleString(window.DCI18N ? DCI18N.locale() : undefined, {maximumFractionDigits: 6});
 
+  // Variablen-Id → {v: Variable, c: Verbindung}. Regeln speichern nur die Id.
   function allVars() {
     const out = new Map();
     for (const c of (typeof CONNS !== "undefined" ? CONNS : [])) for (const v of c.variables) out.set(v.id, {v, c});
@@ -13,6 +14,7 @@
 
   const unitOf = v => (v && (v.unit || (v.meter && v.meter.kind ? v.meter.unit : ""))) || "";
 
+  // Bedingung lesbar, z. B. „< 50 W Hysterese 5 W“.
   function condHtml(r, unit) {
     const u = unit ? " " + unit : "";
     if (r.op === "stale") return `<span>kein neuer Wert seit</span> <span class="notr">${num(r.delay_min)} min</span>`;
@@ -23,6 +25,7 @@
     return h;
   }
 
+  // Wird von loadNotify (app.js) mit der Antwort von /api/notify aufgerufen.
   window.renderAlarms = function (N) {
     const vars = allVars(), st = N.alarm_state || {};
     const body = $("#alarmList");
@@ -50,6 +53,7 @@
     });
   };
 
+  // Dialog für eine Regel; ohne r mit Startwerten für eine neue.
   function editAlarm(r) {
     r = r || {name: "", enabled: true, vid: null, op: "<", limit: "", hyst: 0, delay_min: 5, window_from: "", window_to: ""};
     const groups = (typeof CONNS !== "undefined" ? CONNS : []).filter(c => c.variables.length).map(c =>

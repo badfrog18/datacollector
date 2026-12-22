@@ -45,6 +45,8 @@ _stop = threading.Event()
 
 
 class ReportError(Exception):
+    """Bericht nicht möglich; der Text wird angezeigt."""
+
     pass
 
 
@@ -62,14 +64,17 @@ def get_report(rid: str) -> dict | None:
 
 
 def _state_all() -> dict:
+    """Versandstand aller Berichte."""
     return dict(store.get_setting("report_state", {}) or {})
 
 
 def state(rid: str) -> dict:
+    """Versandstand eines Berichts: zuletzt gesendet, Fehler, nächster Versuch."""
     return dict(_state_all().get(rid) or {})
 
 
 def _set_state(rid: str, **kw):
+    """Versandstand ergänzen; None löscht ein Feld."""
     with _lock:
         st = _state_all()
         cur = dict(st.get(rid) or {})
@@ -79,6 +84,7 @@ def _set_state(rid: str, **kw):
 
 
 def _drop_state(rid: str):
+    """Versandstand eines gelöschten Berichts entfernen."""
     with _lock:
         st = _state_all()
         if st.pop(rid, None) is not None:
@@ -172,6 +178,7 @@ def last_completed(kind: str, now: float | None = None) -> tuple[datetime, datet
 
 
 def period_key(kind: str, start: datetime) -> str:
+    """Kennung eines Zeitraums. Daran erkennt der Versand, was schon gesendet ist."""
     return f"{kind}:{start:%Y-%m-%d}"
 
 
@@ -182,6 +189,8 @@ def send_time(rep: dict, now: float | None = None) -> tuple[float, datetime, dat
 
 
 def due(rep: dict, st: dict, now: float | None = None) -> tuple[datetime, datetime] | None:
+    """Fälliger Zeitraum (Beginn, Ende) oder None: noch nicht so weit, schon gesendet oder Pause nach einem
+    Fehler."""
     if not (rep.get("enabled") and rep.get("send")):
         return None
     now = time.time() if now is None else now
@@ -206,6 +215,7 @@ def _num(v):
 
 
 def _var_index() -> dict[int, dict]:
+    """Alle Variablen nach ID mit dem, was der Bericht braucht."""
     out = {}
     for c in store.list_connections():
         for v in store.list_variables(c["id"]):
@@ -292,10 +302,12 @@ def _tr(lang):
 
 
 def _decimal_comma(lang: str) -> bool:
+    """Dezimalkomma in allen Sprachen außer Englisch."""
     return (lang or "de").split("-")[0] not in ("en",)
 
 
 def fmt_num(v, lang: str, digits: int = 3) -> str:
+    """Zahl für den Bericht, ohne überflüssige Nullen am Ende; None ergibt eine leere Zelle."""
     if v is None:
         return ""
     s = f"{v:.{digits}f}".rstrip("0").rstrip(".") if digits else f"{v:.0f}"
@@ -305,10 +317,12 @@ def fmt_num(v, lang: str, digits: int = 3) -> str:
 
 
 def _fmt_day(d: datetime, lang: str) -> str:
+    """Datum in der Schreibweise der Sprache."""
     return f"{d:%Y-%m-%d}" if (lang or "de").startswith("en") else f"{d:%d.%m.%Y}"
 
 
 def row_label(ts: float, kind: str, lang: str) -> str:
+    """Beschriftung einer Zeile: Uhrzeit, Monat oder Tag, je nach Berichtsart."""
     d = datetime.fromtimestamp(ts)
     if ROWS[kind] == "stunde":
         return f"{d:%H:%M}"
@@ -318,6 +332,7 @@ def row_label(ts: float, kind: str, lang: str) -> str:
 
 
 def period_label(data: dict, lang: str) -> str:
+    """Zeitraum für die Überschrift. Das Ende ist exklusiv, daher eine Sekunde abziehen."""
     a = datetime.fromtimestamp(data["start"])
     b = datetime.fromtimestamp(data["end"]) - timedelta(seconds=1)
     if data["kind"] == "tag":
@@ -330,14 +345,17 @@ def period_label(data: dict, lang: str) -> str:
 
 
 def _col_name(i: dict) -> str:
+    """Eindeutiger Spaltenname; Variablennamen können sich zwischen Verbindungen wiederholen."""
     return f"{i['connection']}/{i['name']}"
 
 
 def _unit(i: dict) -> str:
+    """Einheit in eckigen Klammern, leer wenn es keine gibt."""
     return f" [{i['unit']}]" if i.get("unit") else ""
 
 
 def summary_lines(data: dict, lang: str) -> list[str]:
+    """Kurzfassung für den Text der Benachrichtigung: Zähler mit Summe, andere mit Mittel, Min und Max."""
     t = _tr(lang)
     out = []
     for i in data["items"]:
@@ -391,6 +409,7 @@ def _safe(s: str) -> str:
 
 
 def _pdf_class():
+    """PDF-Klasse mit Fußzeile. Steht in einer Funktion, damit fpdf erst beim ersten Bericht geladen wird."""
     from fpdf import FPDF
 
     class PDF(FPDF):
@@ -405,6 +424,8 @@ def _pdf_class():
 
 
 def to_pdf(data: dict, lang: str = "de", version: str = "") -> bytes:
+    """Bericht als PDF. Eigene Schriften, weil die eingebauten von fpdf nur Latin-1 können (kein Polnisch
+    oder Tschechisch)."""
     from fpdf.fonts import FontFace
     t = _tr(lang)
     items = data["items"]
@@ -479,6 +500,8 @@ def to_pdf(data: dict, lang: str = "de", version: str = "") -> bytes:
 
 
 def _bars(pdf, i, data, lang, t):
+    """Balkendiagramm des Verbrauchs einer Variable, direkt mit PDF-Linien gezeichnet (ohne
+    Grafikbibliothek)."""
     vals = [v if v is not None else 0.0 for v in (i.get("rows") or [])]
     if not vals:
         return
@@ -519,6 +542,7 @@ def _bars(pdf, i, data, lang, t):
 
 
 def filename(data: dict, fmt: str, lang: str) -> str:
+    """Dateiname aus Berichtsname und Zeitraum, nur mit unbedenklichen Zeichen."""
     t = _tr(lang)
     a = datetime.fromtimestamp(data["start"])
     stamp = {"tag": f"{a:%Y-%m-%d}", "woche": f"{a:%G-W%V}", "monat": f"{a:%Y-%m}", "jahr": f"{a:%Y}"}[data["kind"]]
@@ -527,6 +551,7 @@ def filename(data: dict, fmt: str, lang: str) -> str:
 
 
 def render(data: dict, fmt: str, lang: str, version: str = "") -> bytes:
+    """Bericht im gewünschten Format erzeugen."""
     if fmt == "csv":
         return to_csv(data, lang)
     if fmt == "pdf":
@@ -572,6 +597,8 @@ def send(rep: dict, start: datetime, end: datetime, version: str = "") -> dict:
 
 
 def run_due(now: float | None = None, version: str = ""):
+    """Alle fälligen Berichte senden. Schlägt es fehl, folgt ein neuer Versuch mit wachsender Pause; ein
+    Fehler hält die anderen Berichte nicht auf."""
     for rep in get_reports():
         st = state(rep["id"])
         p = due(rep, st, now)

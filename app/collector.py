@@ -20,6 +20,7 @@ VALUE_HOOKS: list = []
 
 
 def _to_field_value(val):
+    """Gelesenen Wert in einen Typ wandeln, den alle Datenbanken speichern können."""
     if isinstance(val, bool):
         return val
     if isinstance(val, (int, float)):
@@ -31,6 +32,7 @@ def _to_field_value(val):
 
 
 def _apply_scale(val, var):
+    """Faktor und Offset der Variable anwenden; Text und Bool bleiben unverändert."""
     if isinstance(val, bool) or not isinstance(val, (int, float)):
         return val
     scale, offset = var.get("scale", 1) or 1, var.get("offset", 0) or 0
@@ -52,6 +54,9 @@ def flatten(prefix, val):
 
 
 class Worker:
+    """Eine laufende Verbindung: eigener Thread, der verbindet, zyklisch liest und Werte weitergibt.
+    Bearbeitet der Benutzer die Verbindung, ersetzt der Manager den Worker durch einen neuen."""
+
     def __init__(self, conn: dict):
         self.conn = conn
         self.cid = conn["id"]
@@ -70,9 +75,12 @@ class Worker:
         self.thread.start()
 
     def stop(self):
+        """Nur das Ende anfordern. Auf den Thread wird nicht gewartet, er kann noch in einem Netzwerk-Timeout
+        stecken."""
         self._stop.set()
 
     def _connect(self):
+        """Plugin neu erzeugen und verbinden. Fehler gehen an _run, das dann mit wachsender Pause wiederholt."""
         cls = REGISTRY[self.conn["type"]]
         self.plugin = cls(self.conn["params"])
         self.state["state"] = "verbinde"
@@ -90,6 +98,7 @@ class Worker:
         log.info("[%s] verbunden", self.conn["name"])
 
     def _disconnect(self):
+        """Verbindung trennen, Fehler dabei sind egal: Die Gegenstelle ist oft schon weg."""
         if self.plugin:
             try:
                 self.plugin.disconnect()
@@ -98,6 +107,8 @@ class Worker:
         self.plugin = None
 
     def _run(self):
+        """Hauptschleife des Threads. Bei Fehlern wird getrennt und neu verbunden, die Pause verdoppelt sich
+        bis 60 s."""
         backoff = 2
         read_backoff = 2
         interval = max(0.1, float(self.conn.get("interval_s") or 5))
@@ -137,6 +148,8 @@ class Worker:
         self.state["state"] = "gestoppt"
 
     def _should_write(self, v, val, now) -> bool:
+        """„Nur bei Änderung schreiben“: True, wenn sich der Wert über das Totband hinaus geändert hat oder
+        der regelmäßige Schreibvorgang (heartbeat) fällig ist."""
         on_change, deadband, heartbeat = write_policy(self.conn, v)
         last = self.last_written.get(v["id"])
         if on_change and last is not None and not changed(last[0], val, deadband) \
@@ -286,6 +299,7 @@ def next_wait(due: dict, interval: float) -> float:
 
 
 def new_hist() -> dict:
+    """Leerer Verlauf für die Diagnose einer Verbindung, feste Länge."""
     return {"errors": collections.deque(maxlen=20), "read_ms": collections.deque(maxlen=60),
             "reconnects": 0, "lost": False, "connected_since": None}
 
@@ -305,6 +319,7 @@ def write_policy(conn: dict, var: dict) -> tuple[bool, float, float]:
     mode = vw.get("mode") if vw.get("mode") in ("immer", "aenderung") else cw.get("mode", "immer")
 
     def num(key, default):
+        """Erste gültige Angabe: Variable vor Verbindung vor Vorgabe."""
         for src in (vw, cw):
             x = src.get(key)
             if x not in (None, ""):
@@ -317,6 +332,7 @@ def write_policy(conn: dict, var: dict) -> tuple[bool, float, float]:
 
 
 def changed(old, new, deadband: float) -> bool:
+    """Hat sich der Wert geändert? Das Totband gilt nur für Zahlen, nicht für Bool und Text."""
     if isinstance(old, dict) or isinstance(new, dict):
         return old != new
     if isinstance(old, (int, float)) and isinstance(new, (int, float)) \
@@ -326,6 +342,8 @@ def changed(old, new, deadband: float) -> bool:
 
 
 class Manager:
+    """Verwaltet die Worker aller Verbindungen: starten, stoppen, Zustand abfragen."""
+
     def __init__(self):
         self.workers: dict[int, Worker] = {}
         self._last_written: dict[int, dict] = {}
@@ -333,11 +351,13 @@ class Manager:
         self.lock = threading.Lock()
 
     def start_all(self):
+        """Beim Programmstart alle aktivierten Verbindungen starten."""
         for c in store.list_connections():
             if c["enabled"]:
                 self.start(c["id"])
 
     def start(self, cid):
+        """Verbindung (neu) starten, mit den aktuell gespeicherten Einstellungen."""
         with self.lock:
             self._stop_locked(cid)
             conn = store.get_connection(cid)
@@ -351,6 +371,7 @@ class Manager:
             w.start()
 
     def _stop_locked(self, cid):
+        """Worker herausnehmen und beenden; der Aufrufer hält die Sperre."""
         w = self.workers.pop(cid, None)
         if w:
             w.stop()
@@ -360,6 +381,8 @@ class Manager:
             self._stop_locked(cid)
 
     def restart_if_running(self, cid):
+        """Nach Änderungen an der Verbindung oder ihren Variablen neu starten. Eine gestoppte bleibt
+        gestoppt."""
         if cid in self.workers:
             self.start(cid)
 
@@ -374,6 +397,7 @@ class Manager:
         return True
 
     def stop_all(self):
+        """Beim Programmende alles stoppen und Zustände sichern, die sonst verloren wären."""
         with self.lock:
             stopped = list(self.workers.values())
             for cid in list(self.workers):
@@ -389,6 +413,7 @@ class Manager:
                     log.warning("[%s] Zustand nicht gesichert: %s", w.conn.get("name"), e)
 
     def status(self):
+        """Zustand und aktuelle Werte aller Verbindungen, auch der gestoppten."""
         out = {}
         for c in store.list_connections():
             w = self.workers.get(c["id"])
@@ -484,6 +509,8 @@ def check_variables(conn: dict, params_list: list[dict]) -> dict[int, str] | Non
 
 
 def browse_connection(conn: dict) -> list[dict]:
+    """Variablen der Gegenstelle auflisten. Nutzt eine eigene Verbindung, damit die laufende Aufzeichnung
+    nicht gestört wird."""
     cls = REGISTRY[conn["type"]]
     plugin = cls(conn["params"])
     plugin.connect()

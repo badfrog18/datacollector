@@ -99,6 +99,7 @@ async def dashboards_image_upload(request: Request, filename: str = ""):
             raise HTTPException(413, "Bild zu groß (höchstens 2 MB)")
 
     def save():
+        """Läuft im Threadpool, weil Prüfen und Speichern bei großen Bildern dauert."""
         dash_images.gc(dash_mod.images_used())   # Platz schaffen, bevor die Höchstzahl greift
         return dash_images.save(bytes(raw), filename[:100])
     try:

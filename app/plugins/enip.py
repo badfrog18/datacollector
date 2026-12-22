@@ -45,6 +45,7 @@ IDENTITY = [  # (Attribut, Name, Datentyp)
 
 
 def parse_attr(text: str) -> tuple[int, int, int] | None:
+    """„@Klasse/Instanz/Attribut“ zerlegen, None wenn es ein normaler Tag-Name ist."""
     m = _ATTR.match(str(text or ""))
     if not m:
         return None
@@ -120,6 +121,7 @@ def symbolic_path(tag: str) -> bytes:
 
 
 def to_python(v):
+    """Werte von pycomm3 in einfache Python-Typen wandeln, Bytes als Hex-Text."""
     if isinstance(v, (bool, int, float, str)) or v is None:
         return v
     if isinstance(v, (bytes, bytearray)):
@@ -132,6 +134,9 @@ def to_python(v):
 
 
 class EnipPlugin(ConnectionPlugin):
+    """EtherNet/IP-Gerät. Je nach Familie anderer Zugriff: Logix über pycomm3, Omron mit eigenem Lesebefehl,
+    sonst nur CIP-Attribute."""
+
     type_id = "enip"
     label = "EtherNet/IP (CIP)"
     description = ("EtherNet/IP für Allen-Bradley ControlLogix/CompactLogix/Micro800 (symbolische Tags, "
@@ -188,6 +193,7 @@ class EnipPlugin(ConnectionPlugin):
         return f"{base}/{route}" if route else base
 
     def _timeout(self) -> float:
+        """Zeitgrenze in s, 0,5 bis 60."""
         try:
             return min(60.0, max(0.5, float(self.params.get("timeout") or 5)))
         except (TypeError, ValueError):
@@ -260,11 +266,14 @@ class EnipPlugin(ConnectionPlugin):
             raise ValueError(f"Datentyp {dt!r} unbekannt")
 
     def _conn_err(self, err: str) -> bool:
+        """Deutet der Fehlertext auf eine verlorene Verbindung hin? pycomm3 liefert keine eigene Fehlerart
+        dafür."""
         e = (err or "").lower()
         return any(k in e for k in ("socket", "connection", "timed out", "timeout", "broken pipe", "not connected",
                                     "forward open", "session"))
 
     def _attr(self, cls_, inst, attr, dtype):
+        """CIP-Attribut lesen (Dienst 0x0E, Get_Attribute_Single)."""
         # mit Route (ControlLogix-Rack): Unconnected Send über die Route, sonst direkt an das Gerät
         routed = bool(str(self.params.get("route") or "").strip())
         tag = self.plc.generic_message(service=0x0E, class_code=cls_, instance=inst, attribute=attr,
@@ -275,6 +284,8 @@ class EnipPlugin(ConnectionPlugin):
         return decode(tag.value, dtype if dtype != "auto" else "")
 
     def _omron(self, tag: str, dtype: str):
+        """Omron-Variable über ihren Namen lesen (Dienst 0x4C). pycomm3 kann das nur für Logix, daher das
+        eigene Paket."""
         from pycomm3.cip_driver import with_forward_open
         from pycomm3.packets.cip import GenericConnectedRequestPacket
         path = symbolic_path(tag)
@@ -300,6 +311,7 @@ class EnipPlugin(ConnectionPlugin):
         return decode_typed(resp.data, dtype)
 
     def read(self, variables):
+        """Logix-Tags gesammelt lesen, alles andere einzeln."""
         from pycomm3.exceptions import CommError
         out: dict = {}
         logix: list[tuple[int, str]] = []

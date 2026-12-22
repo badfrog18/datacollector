@@ -25,6 +25,7 @@ APP_NAME = "Datencollector"
 
 
 def data_dir() -> str:
+    """Datenordner des Benutzers (%LOCALAPPDATA%)."""
     base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
     d = os.path.join(base, APP_NAME)
     os.makedirs(d, exist_ok=True)
@@ -32,6 +33,8 @@ def data_dir() -> str:
 
 
 def setup_env_and_logging(ddir: str):
+    """Pfad der Konfiguration und Protokolldatei setzen. Muss vor dem Import von app.main laufen, das die
+    Umgebung beim Laden liest."""
     os.makedirs(ddir, exist_ok=True)
     os.environ["COLLECTOR_DB"] = os.path.join(ddir, "collector.db")
     handlers = [logging.FileHandler(os.path.join(ddir, "datacollector.log"), encoding="utf-8")]
@@ -51,6 +54,7 @@ def _t(text: str) -> str:
 
 
 def info_box(text: str, title: str = APP_NAME):
+    """Hinweisfenster; ohne Windows-Oberfläche nur Text."""
     text = _t(text)
     try:
         import ctypes
@@ -60,11 +64,13 @@ def info_box(text: str, title: str = APP_NAME):
 
 
 def port_free(port: int) -> bool:
+    """Lauscht auf diesem Port noch niemand?"""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         return s.connect_ex(("127.0.0.1", port)) != 0
 
 
 def message_box(text: str, title: str = APP_NAME):
+    """Fehlerfenster; ohne Windows-Oberfläche nur Text."""
     text = _t(text)
     try:
         import ctypes
@@ -78,10 +84,12 @@ RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
 
 def _exe_cmd():
+    """Befehl für den Autostart, als EXE oder aus dem Quellcode."""
     return f'"{sys.executable}"' if getattr(sys, "frozen", False) else f'"{sys.executable}" -m app.win_main'
 
 
 def autostart_enabled() -> bool:
+    """Steht das Programm im Autostart des Benutzers?"""
     try:
         import winreg
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
@@ -150,6 +158,7 @@ def start_network_server(internal_port: int, internal_host: str = "127.0.0.1"):
 
 
 def wait_ready(url: str, timeout: float = 30) -> bool:
+    """Warten, bis der Webserver antwortet, sonst zeigt das Fenster eine Fehlerseite."""
     end = time.time() + timeout
     while time.time() < end:
         try:
@@ -162,6 +171,7 @@ def wait_ready(url: str, timeout: float = 30) -> bool:
 
 
 def make_icon():
+    """Symbol für den Infobereich, gezeichnet statt als Datei mitgeliefert."""
     from PIL import Image, ImageDraw
     img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
@@ -197,6 +207,7 @@ def gui(url: str, server, ddir: str, minimized: bool):
         os.startfile(ddir)
 
     def quit_app(icon, item):
+        """Wirklich beenden: Das Schließen des Fensters blendet es sonst nur aus."""
         state["quit"] = True
         icon.stop()
         if server is not None:
@@ -204,6 +215,8 @@ def gui(url: str, server, ddir: str, minimized: bool):
         window.destroy()
 
     def install_service(icon, item):
+        """Auf Dienstbetrieb umstellen. Der eigene Server muss vorher weg, sonst schreiben zwei Collector
+        gleichzeitig."""
         if not message_yesno("Den Collector als Windows-Dienst einrichten?\n\n"
                              "Er läuft dann ohne Anmeldung dauerhaft im Hintergrund und startet mit Windows. "
                              "Die bisherige Konfiguration wird übernommen. Dieses Fenster wird dafür beendet "
@@ -223,6 +236,7 @@ def gui(url: str, server, ddir: str, minimized: bool):
                 quit_app(icon, item)
 
     def on_closing():
+        """Fenster nur ausblenden, damit weiter aufgezeichnet wird; beim ersten Mal mit Hinweis."""
         if state["quit"]:
             return True
         window.hide()  # weiter im Tray sammeln
@@ -265,6 +279,7 @@ def gui(url: str, server, ddir: str, minimized: bool):
 
 
 def message_yesno(text: str) -> bool:
+    """Ja/Nein-Frage, im Zweifel Nein."""
     text = _t(text)
     try:
         import ctypes
@@ -274,6 +289,7 @@ def message_yesno(text: str) -> bool:
 
 
 def _wait_for_pid(pid: int, timeout_s: int):
+    """Auf das Ende eines Prozesses warten (Neustart nach einem Update)."""
     try:
         import ctypes
         k = ctypes.windll.kernel32
@@ -296,6 +312,7 @@ def already_running() -> bool:
 
 
 def main():
+    """Kommandozeile auswerten: Fenster, Dienstverwaltung oder Selbsttest."""
     ap = argparse.ArgumentParser(prog=APP_NAME)
     ap.add_argument("--port", type=int, default=int(os.environ.get("DATACOLLECTOR_PORT", "8091")),
                     help="interner Port (nur 127.0.0.1)")

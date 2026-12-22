@@ -30,11 +30,14 @@ def ttl(t: dict) -> float:
 
 
 def cache_key(target: int, t: dict, extra=None) -> str:
+    """Schlüssel aus allen Einstellungen, die das Ergebnis bestimmen. Titel, Größe und Skala gehören nicht
+    dazu, so teilen sich gleiche Kacheln ein Ergebnis."""
     keep = {k: v for k, v in t.items() if k not in ("id", "title", "w", "h", "dec", "lo", "hi", "min", "max")}
     return json.dumps([target, keep, extra], sort_keys=True, default=str)
 
 
 def cache_get(key: str, now: float | None = None):
+    """Zwischengespeichertes Ergebnis oder None, wenn es fehlt oder abgelaufen ist."""
     now = time.time() if now is None else now
     with _LOCK:
         e = _CACHE.get(key)
@@ -44,6 +47,8 @@ def cache_get(key: str, now: float | None = None):
 
 
 def cache_put(key: str, value, life: float, now: float | None = None):
+    """Ergebnis für life Sekunden merken. Ist der Speicher voll, fallen abgelaufene Einträge weg, sonst die
+    ältesten 32."""
     now = time.time() if now is None else now
     with _LOCK:
         if len(_CACHE) >= MAX_CACHE:
@@ -53,6 +58,7 @@ def cache_put(key: str, value, life: float, now: float | None = None):
 
 
 def cache_clear():
+    """Alles verwerfen (nur in Tests gebraucht)."""
     with _LOCK:
         _CACHE.clear()
 

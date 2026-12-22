@@ -38,11 +38,13 @@ _version = "0"
 
 
 def vtuple(v: str):
+    """„v1.2.3“ als (1, 2, 3) zum Vergleichen, None bei anderen Schreibweisen."""
     m = _VER.match((v or "").strip())
     return tuple(int(x) for x in m.groups()) if m else None
 
 
 def env_disabled() -> bool:
+    """Update-Suche per UPDATE_CHECK=0 abgeschaltet? Geht vor der Einstellung in der Oberfläche."""
     return os.environ.get("UPDATE_CHECK", "1").strip().lower() in ("0", "false", "nein", "aus", "no")
 
 
@@ -55,6 +57,7 @@ def set_enabled(on: bool):
 
 
 def kind() -> str:
+    """Art der Installation, davon hängt die Anleitung zum Aktualisieren ab."""
     rt = os.environ.get("DC_RUNTIME", "")
     if rt:
         return rt                                   # docker | linux-service | windows-service
@@ -66,6 +69,7 @@ def kind() -> str:
 
 
 def can_install() -> bool:
+    """Update mit einem Klick gibt es nur für die fertige Windows-EXE."""
     return kind() in ("windows", "windows-service") and getattr(sys, "frozen", False)
 
 
@@ -82,6 +86,7 @@ HOWTO = {
 
 
 def state() -> dict:
+    """Ergebnis der letzten Suche und Stand einer laufenden Installation."""
     last = store.get_setting("update_last", {}) or {}
     latest = last.get("latest")
     newer = bool(latest and vtuple(latest) and vtuple(_version) and vtuple(latest) > vtuple(_version))
@@ -118,6 +123,7 @@ def changelog() -> dict:
 
 
 def _session():
+    """HTTP-Sitzung für GitHub."""
     import requests
     s = requests.Session()
     s.headers.update({"User-Agent": f"datacollector/{_version}", "Accept": "application/vnd.github+json"})
@@ -147,6 +153,7 @@ def check() -> dict:
 
 
 def _maybe_notify(st: dict):
+    """Auf eine neue Version einmal hinweisen, nicht bei jeder Suche."""
     if not st.get("newer"):
         return
     if store.get_setting("update_notified") == st["latest"]:
@@ -163,6 +170,7 @@ def _maybe_notify(st: dict):
 
 
 def _loop():
+    """Regelmäßig suchen, das erste Mal eine Minute nach dem Start."""
     time.sleep(60)
     while True:
         if enabled():
@@ -211,6 +219,7 @@ def _download(sess, url: str, dest: str, limit: int) -> str:
 
 
 def _set(**kw):
+    """Stand der Installation für die Oberfläche setzen."""
     with _lock:
         _state.update(kw)
 
@@ -227,6 +236,8 @@ def install(data_dir: str):
 
 
 def _install(data_dir: str):
+    """Neue EXE laden, Prüfsumme vergleichen, austauschen und neu starten. Ohne passende Prüfsumme passiert
+    nichts."""
     try:
         sess = _session()
         r = sess.get(API, timeout=15)
@@ -264,6 +275,8 @@ def _install(data_dir: str):
 
 
 def _swap_and_restart(new: str, tag: str):
+    """EXE austauschen: laufende umbenennen, neue an ihren Platz kopieren. Schlägt das Kopieren fehl, kommt
+    die alte zurück."""
     import shutil
     target = sys.executable
     old = target + ".old"

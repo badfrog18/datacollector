@@ -24,6 +24,8 @@ HELP = ("z. B. max(0, [Fronius/PAC] - [Zähler/Einspeisung]). Variablen als Name
 
 
 class FormulaPlugin(ConnectionPlugin):
+    """Rechnet statt zu lesen: Die „Geräte“ sind die aktuellen Werte der anderen Verbindungen."""
+
     type_id = "formula"
     label = "Berechnet (Formel)"
     _var_iv: dict = {}   # vid -> eigenes Abfrageintervall der Eingänge (aus _index)
@@ -40,6 +42,7 @@ class FormulaPlugin(ConnectionPlugin):
     ]
 
     def connect(self):
+        """Nichts zu verbinden, nur Zwischenspeicher und Zustände anlegen."""
         self._lock = threading.RLock()         # read() im Worker-Thread, flush() auch aus stop_all()
         self._trees: dict[str, tuple] = {}
         self._tstate: dict[int, dict] = {}     # vid -> {schlüssel: zustand} der Zeitfunktionen
@@ -53,6 +56,7 @@ class FormulaPlugin(ConnectionPlugin):
 
     @staticmethod
     def _skey(vid) -> str:
+        """Einstellung, in der der Zustand von integral/delta/mean einen Neustart übersteht."""
         return f"formula_state:{int(vid)}"
 
     def _time_state(self, vid: int, text: str, tree) -> dict:
@@ -72,6 +76,7 @@ class FormulaPlugin(ConnectionPlugin):
         return self._tstate[vid]
 
     def _save(self, vid: int, force=False):
+        """Zustand speichern, ohne force höchstens alle SAVE_EVERY_S Sekunden."""
         now = time.time()
         if vid not in self._dirty or (not force and now - self._saved.get(vid, 0) < SAVE_EVERY_S):
             return
@@ -84,6 +89,7 @@ class FormulaPlugin(ConnectionPlugin):
             log.warning("Zustand der Formel %s nicht gespeichert: %s", vid, e)
 
     def flush(self):
+        """Alle geänderten Zustände sofort speichern (Stopp oder Programmende)."""
         lock = getattr(self, "_lock", None)
         if lock is None:
             return
@@ -99,6 +105,7 @@ class FormulaPlugin(ConnectionPlugin):
         fx.compile_formula(params.get("formula"))
 
     def _tree(self, text):
+        """Übersetzte Formel, mit Zwischenspeicher."""
         t = self._trees.get(text)
         if t is None:
             t = self._trees[text] = fx.compile_formula(text)
@@ -131,6 +138,7 @@ class FormulaPlugin(ConnectionPlugin):
             return self._read(variables)
 
     def _read(self, variables):
+        """Formeln berechnen. Ein fehlender oder veralteter Wert macht nur die betroffene Formel ungültig."""
         by_name, by_full, values = self._index()
         try:
             max_age = max(0.0, float(self.params.get("max_age_s") or 0))

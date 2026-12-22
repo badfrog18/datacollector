@@ -8,6 +8,7 @@
   let META = null, RANGE = 86400, SELECTED = [], COLOR = {}, PLOTS = [], LAST = null, TIMER = null, ZOOM = null;
   const key = (c, f) => `${c}\u0000${f}`;
 
+  // Beim Öffnen des Reiters: Datenbanken und Variablen laden, bisherige Auswahl behalten.
   window.loadHistory = async function () {
     META = await api("/api/history/series");
     const sel = $("#hTarget");
@@ -29,6 +30,7 @@
   try { CLOSED = new Set(JSON.parse(localStorage.getItem("dc.historyClosed") || "[]")); } catch (e) { CLOSED = new Set(); }
   const saveClosed = () => { try { localStorage.setItem("dc.historyClosed", JSON.stringify([...CLOSED])); } catch (e) { /* kein Speicher */ } };
 
+  // Variablenliste zum Anhaken, nach Verbindung gruppiert.
   function renderVars() {
     const q = $("#hFilter").value.toLowerCase();
     GIDS = [];
@@ -84,6 +86,7 @@
 
   $("#hMode").innerHTML = DCChart.MODES.map(([v, t]) => `<option value="${v}">${t}</option>`).join("");
   const markRange = () => $$("#hRanges button").forEach(x => x.classList.toggle("sel", +x.dataset.r === RANGE));
+  // Linie oder Verbrauch je Stunde/Tag/Monat/Jahr; der Zeitraum springt auf einen passenden Wert.
   function setMode(m, keepRange) {
     MODE = m; $("#hMode").value = m; ZOOM = null;
     if (m && !keepRange) RANGE = DCChart.MODE_RANGE[m];
@@ -111,6 +114,7 @@
     if (e.target.checked) TIMER = setInterval(() => !$("#view-history").classList.contains("hidden") && !ZOOM && refresh(), 15000);
   };
 
+  // Daten holen. Beim Zoomen wird neu abgefragt, damit die Auflösung zum Ausschnitt passt.
   async function refresh() {
     const target = +$("#hTarget").value;
     if (!target || !SELECTED.length) { PLOTS.forEach(p => p.destroy()); PLOTS = []; $("#hCharts").innerHTML = ""; LAST = null; return; }
@@ -136,6 +140,7 @@
     $("#hInfo").textContent = `${n} Punkte · Mittelwert je ${fmtDur(bucket)} · Bereich mit der Maus aufziehen = Zoom, Doppelklick = zurück`;
   }
 
+  // Verbrauch je Zeitraum rechnet der Server aus den Zählerständen.
   async function refreshBars(target, start, end) {
     const groups = {};
     SELECTED.forEach(s => (groups[s.c + "\u0000" + s.m] ||= {c: s.c, m: s.m, f: []}).f.push(s.f));
@@ -155,6 +160,7 @@
 
   const {fmtDur} = DCChart;
 
+  // Geladene Daten zeichnen, ohne neue Abfrage (auch beim Umschalten „getrennt“).
   function draw(d) {
     PLOTS.forEach(p => p.destroy());
     const split = $("#hSplit").checked;
@@ -172,6 +178,7 @@
 
   // ---------- Voreingestellte Ansichten ----------
   let VIEWS = [];
+  // Gespeicherte Ansichten; freigegebene sehen auch Betrachter unter /ansicht.
   async function loadViews() {
     try { VIEWS = await api("/api/views"); } catch { VIEWS = []; }
     const sel = $("#hView"), prev = sel.value;

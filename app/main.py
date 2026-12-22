@@ -117,6 +117,7 @@ except Exception as _e:  # noqa: BLE001
     class _NoMcp:
         """Ersatz, der auf /mcp verständlich mit 503 antwortet."""
         async def __call__(self, scope, receive, send):
+            """Jede Anfrage mit 503 beantworten."""
             await JSONResponse({"detail": "MCP-Server nicht verfügbar"}, status_code=503)(scope, receive, send)
     _mcp_app = _NoMcp()
 # Als Starlette-Route mit ASGI-Objekt: Mit einer Funktion als Endpunkt wäre nur GET erlaubt

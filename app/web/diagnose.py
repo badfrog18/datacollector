@@ -16,6 +16,7 @@ from . import common
 router = APIRouter()
 
 
+# Verbindung, die getestet werden soll; darf auch noch ungespeichert sein.
 class DiagIn(BaseModel):
     type: str = ""
     params: dict[str, Any] | None = None

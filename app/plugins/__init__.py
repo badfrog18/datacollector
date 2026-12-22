@@ -10,6 +10,7 @@ REGISTRY: dict[str, type[ConnectionPlugin]] = {}
 
 
 def load_plugins() -> dict[str, type[ConnectionPlugin]]:
+    """Alle Module des Pakets laden und ihre Plugin-Klassen in REGISTRY eintragen."""
     for mod in pkgutil.iter_modules(__path__):
         if mod.name == "base":
             continue

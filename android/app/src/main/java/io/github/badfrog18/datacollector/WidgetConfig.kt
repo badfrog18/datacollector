@@ -7,6 +7,7 @@ import org.json.JSONObject
 data class WidgetConfig(val dashboard: String, val dashboardName: String, val tiles: List<Tile>) {
     data class Tile(val id: String, val label: String, val dec: Int)
 
+    // Kurze Schlüssel, liegt als JSON-Text in den SharedPreferences.
     fun encode(): String = JSONObject()
         .put("d", dashboard).put("n", dashboardName)
         .put("t", JSONArray(tiles.map { JSONObject().put("id", it.id).put("l", it.label).put("dec", it.dec) }))
@@ -15,6 +16,7 @@ data class WidgetConfig(val dashboard: String, val dashboardName: String, val ti
     companion object {
         const val MAX_TILES = 4
 
+        // Unlesbarer Eintrag = nicht eingerichtet.
         fun decode(s: String?): WidgetConfig? = try {
             if (s == null) null else {
                 val o = JSONObject(s)

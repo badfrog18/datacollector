@@ -64,6 +64,8 @@ class Evaluator:
         self._var_iv: dict[int, float] = {}
 
     def _tree(self, text):
+        """Übersetzte Formel zu einem Bedingungstext, mit Zwischenspeicher: Geprüft wird bei jedem
+        Lesezyklus."""
         t = self._trees.get(text)
         if t is None:
             if len(self._trees) > 200:
@@ -72,6 +74,8 @@ class Evaluator:
         return t
 
     def _global_index(self, now):
+        """Variablennamen aller Verbindungen auf IDs abbilden. Wird für INDEX_TTL_S behalten, damit nicht
+        jede Prüfung die Datenbank fragt."""
         if self._index is None or now - self._index_ts > INDEX_TTL_S:
             from . import store
             by_name: dict[str, list[tuple[int, int]]] = {}
@@ -100,6 +104,9 @@ class Evaluator:
         own = {v["name"]: v["id"] for v in own_vars}
 
         def lookup(name):
+            """Wert einer Variable aus der Bedingung: zuerst in der eigenen Verbindung, dann in allen
+            anderen. Fremde Werte dürfen nicht veraltet sein, sonst gilt die Bedingung als nicht
+            auswertbar."""
             src_cid, vid = cid, own.get(name)
             if vid is None:
                 by_name, by_full = self._global_index(now)

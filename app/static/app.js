@@ -1,8 +1,15 @@
 "use strict";
+// Hauptseite der Oberfläche: Verbindungen, Datenbanken, Benachrichtigung, Sicherungen und Updates. Die Helfer hier
+// oben (`$`, `esc`, `api`, `openDialog` …) nutzen auch alarms.js, history.js, users.js usw. mit. Deutsche Texte
+// sind zugleich die Schlüssel für die Übersetzung in lang/*.json: Ändert sich ein Text, muss er dort mitgeändert
+// werden.
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+// Alles, was aus Eingaben oder vom Gerät kommt, muss vor innerHTML hier durch (Schutz vor eingeschleustem HTML).
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
+// Alle Aufrufe ans Backend. Den Kopf X-DC verlangt der Server als CSRF-Schutz. Abgelaufene Sitzung (401) führt zur
+// Anmeldung, Fehlertexte vom Server kommen als Error zurück.
 async function api(path, opts = {}) {
   const r = await fetch(path, {headers: {"Content-Type": "application/json", "X-DC": "1"}, ...opts,
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined});
@@ -12,6 +19,8 @@ async function api(path, opts = {}) {
   return data;
 }
 
+// Gemeinsamer Zustand der Seite: geladene Stammdaten (PLUGINS, CONNS, TTYPES, TARGETS, DTPL), laufender Status
+// (STATUS, TSTATUS) und die Auswahl in den Listen (SEL, TSEL).
 let PLUGINS = {}, CONNS = [], STATUS = {}, SEL = null, TTYPES = {}, TARGETS = [], TSTATUS = {}, TSEL = null, DTPL = {items: [], builtin: []};
 
 // ---------- Tabs ----------
@@ -28,6 +37,8 @@ $$(".tab[data-view]").forEach(b => b.onclick = () => {
 });
 
 // ---------- Formularfelder aus Plugin-Schema ----------
+// Baut ein Eingabefeld aus der Beschreibung des Plugins (base.Field). Neue Verbindungstypen brauchen dadurch keine
+// eigene Oberfläche.
 function fieldHtml(f, value) {
   const v = value ?? f.default ?? "";
   const help = f.help ? `<span class="help">${esc(f.help)}</span>` : "";
@@ -46,6 +57,7 @@ function fieldHtml(f, value) {
   return `<label>${esc(f.label)}${f.required ? " *" : ""}${input}${help}</label>`;
 }
 
+// Gegenstück zu fieldHtml: Formularwerte passend zum Feldtyp einlesen; leere Zahl wird null.
 function readFields(form, fields) {
   const out = {};
   for (const f of fields) {
@@ -58,9 +70,12 @@ function readFields(form, fields) {
   return out;
 }
 
+// Tags stehen im Formular als Text „schlüssel=wert, …“, gespeichert werden sie als Objekt.
 const tagsToStr = t => Object.entries(t || {}).map(([k, v]) => `${k}=${v}`).join(", ");
 const strToTags = s => Object.fromEntries(s.split(",").map(x => x.trim()).filter(Boolean).map(x => x.split("=").map(y => y.trim())).filter(p => p.length === 2 && p[0]));
 
+// Felder, die jede Verbindung hat, unabhängig vom Plugin. Namen mit „_“, damit sie nie mit Plugin-Feldern
+// kollidieren.
 function commonConnFields(c) {
   return `
   <label>Name *<input name="_name" value="${esc(c.name)}" required></label>
@@ -90,6 +105,7 @@ function writeFields(w, isVar) {
       <span class="help">${isVar ? "Ersetzt die Bedingung der Verbindung. 1 = immer aufzeichnen."
         : "Bedingung in Formel-Syntax, z. B. status == \"printing\" oder [PV/PAC] > 50, mehrere mit and(…) / or(…). Live-Werte, Alarme und Zähler laufen weiter, nur das Schreiben in die Datenbank entfällt. Fehlt ein Wert, wird nicht aufgezeichnet."}</span></label>`;
 }
+// Leere Felder werden weggelassen, damit bei Variablen die Einstellung der Verbindung gilt.
 function readWrite(form) {
   const w = {}, m = form.elements._wmode.value, d = form.elements._wdead.value, b = form.elements._wbeat.value;
   if (m) w.mode = m;
@@ -101,6 +117,7 @@ function readWrite(form) {
 }
 
 // ---------- Verbindungen ----------
+// Stammdaten neu laden und alles neu zeichnen, nach jeder Änderung an Verbindungen oder Variablen.
 async function loadAll() {
   const [plugins, conns, ttypes, tgs] = await Promise.all([api("/api/plugins"), api("/api/connections"), api("/api/target-types"), api("/api/targets")]);
   TTYPES = Object.fromEntries(ttypes.map(t => [t.type_id, t]));
@@ -112,6 +129,8 @@ async function loadAll() {
   if (SEL) renderDetail();
 }
 
+// Text und Farbe zum Zustand einer Verbindung. Verbunden, aber mit Fehlermeldung (z. B. einzelne Variable) =
+// Warnung.
 function stateBadge(st) {
   if (!st || !st.running) return ["gestoppt", ""];
   if (st.state === "verbunden" && !st.error) return ["verbunden", "ok"];
@@ -120,6 +139,7 @@ function stateBadge(st) {
   return [st.state, "warn"];
 }
 
+// MULTI = Mehrfachauswahl ist an, MSEL = Ids der angehakten Verbindungen.
 let MULTI = false, MSEL = new Set();
 function renderList() {
   $("#connList").innerHTML = CONNS.map(c => {
@@ -143,6 +163,7 @@ function renderList() {
 }
 
 $("#connMulti").onclick = e => { e.preventDefault(); MULTI = !MULTI; MSEL.clear(); renderList(); };
+// Eine Aktion auf alle angehakten Verbindungen anwenden.
 async function connBulk(body) {
   if (!MSEL.size) return;
   await api("/api/connections/bulk-update", {method: "POST", body: {ids: [...MSEL], ...body}});
@@ -226,6 +247,7 @@ $("#newConn").onclick = () => {
     });
 };
 
+// Rechte Seite: Einstellungen, Schaltflächen und Variablen der gewählten Verbindung.
 function renderDetail() {
   const c = CONNS.find(x => x.id === SEL);
   const box = $("#connDetail");
@@ -280,10 +302,12 @@ function renderDetail() {
   updateDetailStatus();
 }
 
+// Kurzbeschreibung einer Variable aus ihren Plugin-Feldern für die Liste.
 function varDesc(v, p) {
   return p.variable_fields.map(f => v.params[f.key] !== undefined && v.params[f.key] !== "" ? (f.key === "address" ? esc(v.params[f.key]) : `<span class="muted">${esc(f.key)}=${esc(v.params[f.key])}</span>`) : "").filter(Boolean).join(" ");
 }
 
+// Variablentabelle. Werte und Zeiten trägt updateDetailStatus laufend nach, ohne die Tabelle neu zu bauen.
 function renderVars(c, box) {
   const p = PLUGINS[c.type] || {variable_fields: []};
   $(".vars tbody", box).innerHTML = c.variables.map(v => `<tr data-vid="${v.id}">
@@ -341,6 +365,7 @@ function setupBulk(c, box) {
   };
 }
 
+// Mehrere Variablen gemeinsam ändern: Leere Felder bleiben unverändert, „-“ leert ein Feld.
 function bulkEditDialog(c, ids) {
   const p = PLUGINS[c.type] || {variable_fields: []};
   const unchanged = `<option value="">– unverändert –</option>`;
@@ -392,7 +417,9 @@ const METER_UNIT = {strom_bezug: "kWh", strom_einspeisung: "kWh", wasser: "m³",
 const UNITS = ["W", "kW", "VA", "var", "Wh", "kWh", "MWh", "V", "A", "mA", "Hz", "%", "°C", "K", "bar", "mbar", "hPa",
   "m³", "m³/h", "l", "l/min", "l/h", "kg", "m/s", "km/h", "lx", "ppm", "s", "min", "h", "rpm", "dBm", "W/m²", "€", "ct/kWh"];
 const unitList = id => `<datalist id="${id}">${UNITS.map(u => `<option value="${esc(u)}">`).join("")}</datalist>`;
+// Einheit einer Variable; ältere Zähler haben sie nur in der Zähler-Einstellung.
 const unitOf = v => (v && (v.unit || (v.meter && v.meter.kind ? v.meter.unit : ""))) || "";
+// Formularteil „Zähler“; aufgeklappt, wenn die Variable schon ein Zähler ist.
 function meterFields(m, vid) {
   m = m || {};
   const on = !!m.kind;
@@ -410,6 +437,7 @@ function meterFields(m, vid) {
       <span class="help">Der nächste Wert gilt wieder unverändert, z. B. nach einer falsch erkannten Zählertausch-Meldung.</span></div>` : ""}
   </div></details>`;
 }
+// Zählerart gewählt: passende Einheit vorschlagen, aber eine eingetragene nie überschreiben.
 function meterWire(form, vid) {
   const k = form.elements._mkind, u = form.elements._unit;
   k.onchange = () => { if (!u.value && METER_UNIT[k.value]) u.value = METER_UNIT[k.value]; };
@@ -427,6 +455,7 @@ function readMeter(form) {
           ignore_zero: e._mzero.checked, stichtag: e._mday.value.trim() || "01-01"};
 }
 
+// Dialog zum Anlegen (ohne v) und Bearbeiten einer Variable.
 function editVar(c, v) {
   const p = PLUGINS[c.type];
   v = v || {name: "", enabled: true, measurement: "", tags: {}, scale: 1, offset: 0, params: {}, meter: {}, unit: ""};
@@ -461,6 +490,8 @@ function editVar(c, v) {
   meterWire($("#dlgForm"), v.id);
 }
 
+// ETS-Projekt hochladen. Ist es geschützt, nach dem Passwort fragen und noch einmal senden. setTimeout, weil sich
+// der Passwort-Dialog erst schließen muss, bevor es weitergeht.
 async function etsImport(c, box, file, pw) {
   flash(box, `Lese ${file.name} …`);
   const r = await fetch(`/api/connections/${c.id}/ets-import?filename=${encodeURIComponent(file.name)}`,
@@ -476,6 +507,7 @@ async function etsImport(c, box, file, pw) {
   showFound(c, box, r.items, `${r.items.length} Gruppenadressen aus ${file.name}. Gewünschte anhaken und übernehmen.`);
 }
 
+// Variablen direkt aus dem Gerät lesen (nur Plugins mit Suchfunktion).
 async function doBrowse(c, box, btn) {
   btn.disabled = true; flash(box, "Suche Variablen im Gerät …");
   const r = await api(`/api/connections/${c.id}/browse`, {method: "POST"}).catch(err => ({ok: false, error: err.message}));
@@ -484,6 +516,8 @@ async function doBrowse(c, box, btn) {
   showFound(c, box, r.items, `${r.items.length} Variablen gefunden.`);
 }
 
+// Auswahlliste für gefundene Variablen, gemeinsam für Gerätesuche, ETS-Import und Vorlagen. Gruppen („A › B“)
+// lassen sich zuklappen und als Ganzes anhaken; schon angelegte Variablen sind gesperrt.
 function showFound(c, box, items, msg) {
   flash(box, msg);
   const card = $(".browse", box); card.classList.remove("hidden");
@@ -549,14 +583,17 @@ function showFound(c, box, items, msg) {
   };
 }
 
+// Gefundenen Eintrag in eine Variable umwandeln; im Namen bleiben nur Buchstaben, Ziffern und _ . [ ] -
 const foundToVar = i => ({name: i.name.replace(/[^\p{L}\p{N}_.\[\]-]/gu, "_"), enabled: true, measurement: "", tags: {},
   scale: i.scale ?? 1, offset: i.offset ?? 0, params: i.params, unit: i.unit || "", ...(i.meter ? {meter: i.meter} : {}), ...(i.write ? {write: i.write} : {}), ...(i.interval_s ? {interval_s: i.interval_s} : {})});
 
 // ---------- Eigene Gerätevorlagen ----------
+// Modbus TCP und RTU teilen sich Vorlagen, weil die Register gleich sind.
 const tplFamily = t => (t === "modbus_tcp" || t === "modbus_rtu") ? "modbus" : t;
 const tplsFor = type => DTPL.items.filter(t => t.family === tplFamily(type));
 async function loadTemplates() { try { DTPL = await api("/api/device-templates"); } catch (e) { DTPL = {items: [], builtin: []}; } }
 
+// Variablen dieser Verbindung (alle oder nur die angehakten) als eigene Vorlage speichern.
 function saveTemplateDialog(c, box) {
   const ids = $$(".vsel:checked", box).map(i => +i.closest("tr").dataset.vid);
   if (!c.variables.length) return flash(box, "Keine Variablen für die Vorlage");
@@ -573,6 +610,7 @@ function saveTemplateDialog(c, box) {
     });
 }
 
+// Vorlage wählen; ihre Variablen landen in derselben Auswahlliste wie bei der Gerätesuche.
 function applyTemplateDialog(c, box) {
   const own = tplsFor(c.type);
   if (!own.length) return flash(box, "Keine passende eigene Gerätevorlage. Unter „Gerätevorlagen“ importieren oder hier „Als Vorlage speichern“.");
@@ -591,6 +629,7 @@ function applyTemplateDialog(c, box) {
     });
 }
 
+// Eigene Vorlagen umbenennen, löschen, als JSON aus- und einlesen.
 function manageTemplates() {
   const row = t => `<tr data-tid="${esc(t.id)}"><td><b translate="no">${esc(t.name)}</b>${t.description ? `<br><span class="help">${esc(t.description)}</span>` : ""}</td>
     <td>${esc(PLUGINS[t.type]?.label || t.type)}</td><td>${t.count}</td>
@@ -638,6 +677,8 @@ function manageTemplates() {
     });
 }
 // ---------- Info: Änderungen der laufenden Version (CHANGELOG.md, offline) ----------
+// Fett, Code und https-Links. Zuerst wird maskiert, danach kommen nur eigene Tags dazu. Codestellen werden vorher
+// herausgenommen, damit Sternchen darin stehen bleiben.
 function mdInline(s) {
   const code = [];
   s = esc(s).replace(/(`+) ?(.+?) ?\1/g, (_, q, c) => `\u0000${code.push(c) - 1}\u0000`);
@@ -645,6 +686,8 @@ function mdInline(s) {
        .replace(/\[([^\]]+)\]\((https:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
   return s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${code[i]}</code>`);
 }
+// Kleiner Markdown-Umsetzer für das, was CHANGELOG.md nutzt (Überschriften, Listen, Absätze); spart eine
+// Bibliothek.
 function mdRender(md) {
   let out = "", depth = [];          // depth = Einrückung je offener Liste
   const close = to => { while (depth.length > to) { out += "</li></ul>"; depth.pop(); } };
@@ -684,9 +727,12 @@ $("#infoClose").onclick = () => $("#infoDlg").close();
 $("#infoUpdGo").onclick = e => { e.preventDefault(); $("#infoDlg").close(); $(".tab[data-view=backup]").click(); };
 $("#tplManage").onclick = e => { e.preventDefault(); manageTemplates(); };
 
+// Kurze Rückmeldung im Ergebnisfeld der Verbindung.
 function flash(box, msg) { const el = $(".result", box); if (el) el.textContent = msg; }
 
 // ---------- Dialog ----------
+// Gemeinsamer Dialog für alle Formulare. onSubmit darf einen Error werfen: Der Text erscheint im Dialog und dieser
+// bleibt offen. onOpen verdrahtet Felder vor dem Anzeigen.
 function openDialog(html, onSubmit, onOpen) {
   const dlg = $("#dlg"), form = $("#dlgForm");
   form.innerHTML = html + `<p class="error full" id="dlgErr"></p><div class="full row"><button value="ok" class="primary">Speichern</button><button value="cancel" formnovalidate>Abbrechen</button></div>`;
@@ -700,6 +746,7 @@ function openDialog(html, onSubmit, onOpen) {
 }
 
 // ---------- Status ----------
+// Zelle „Wert“ einer Variable: Fehler, Einheit und Hinweise (Zählerstand, nicht aufgezeichnet).
 function fmtVal(x, vr) {
   if (!x) return "–";
   if (x.error) return `<span class="verr" title="${esc(x.error)}">Fehler: ${esc(x.error.length > 50 ? x.error.slice(0, 50) + "…" : x.error)}</span>`;
@@ -713,6 +760,7 @@ function fmtVal(x, vr) {
   return out;
 }
 
+// Läuft alle 2 s. Fehler werden übergangen, der nächste Durchlauf versucht es wieder.
 async function refreshStatus() {
   try {
     const s = await api("/api/status");
@@ -731,6 +779,7 @@ async function refreshStatus() {
   } catch (e) { /* ignore */ }
 }
 
+// Nur Werte und Zustand nachtragen; Formulareingaben bleiben dabei erhalten.
 function updateDetailStatus() {
   const box = $("#connDetail"), st = STATUS[SEL];
   if (!st || !$(".state", box)) return;
@@ -765,6 +814,7 @@ async function loadTargets() {
   renderTarget();
 }
 
+// ok ist null, solange noch nichts geschrieben wurde: „wartet“.
 function targetBadge(st) {
   if (!st || !st.enabled) return ["inaktiv", ""];
   if (st.ok === true) return ["OK", "ok"];
@@ -786,6 +836,7 @@ function renderTargetList() {
   if (box) box.innerHTML = st && st.usage ? `<span class="lbl">Belegter Speicher</span>${DCDiag.usageCell(st.usage)}` : "";
 }
 
+// Einstellung des Festplatten-Puffers.
 async function loadBuffer() {
   const f = $("#bufferForm"); if (!f) return;
   const b = await api("/api/buffer");
@@ -804,6 +855,7 @@ async function loadBuffer() {
   };
 }
 
+// Formular eines Schreibziels, die Felder liefert der Zieltyp vom Server.
 function targetFormHtml(t) {
   const tt = TTYPES[t.type];
   return `<label>Name *<input name="_name" value="${esc(t.name)}" required></label>
@@ -817,6 +869,7 @@ function readTarget(form, type) {
           params: readFields(form, TTYPES[type].fields)};
 }
 
+// Prüft die Werte im Formular, ohne sie zu speichern.
 async function testTarget(form, type, id, out) {
   out.textContent = "Teste …";
   const r = await api(`/api/targets/test${id ? "?id=" + id : ""}`, {method: "POST", body: readTarget(form, type)})
@@ -850,6 +903,7 @@ function renderTarget() {
 
 // Aufbewahrung/Verdichtung: Status, Vorschau, Bestätigung (läuft erst nach Bestätigung)
 const fmtTs = x => x ? new Date(x * 1000).toLocaleString(DCI18N.locale()) : "–";
+// TSEL wird nach dem Laden noch einmal geprüft: Inzwischen kann eine andere Datenbank gewählt sein.
 async function renderRetention(id) {
   const box = $("#tRet");
   if (!box || TSEL !== id) return;
@@ -925,6 +979,7 @@ $("#newTarget").onclick = () => {
 
 // ---------- Benachrichtigung ----------
 let NOTIFY = null;
+// Reiter „Benachrichtigung“: Einstellungen, Kanäle und Zustand; Alarme und Anomalien zeichnen eigene Dateien.
 async function loadNotify() {
   NOTIFY = await api("/api/notify");
   const f = $("#notifyForm");
@@ -969,6 +1024,8 @@ $("#notifyForm").onsubmit = async e => {
   } catch (err) { $("#notifyResult").textContent = "Fehler: " + err.message; }
 };
 
+// Kanal anlegen/bearbeiten. Beim Wechsel des Typs werden die passenden Felder gezeigt und ein nicht selbst
+// vergebener Name mitgezogen.
 function editChannel(c) {
   const types = NOTIFY.channel_types;
   c = c || {name: "", type: "email", enabled: true, params: {}};
@@ -1015,6 +1072,7 @@ $("#importBtn").onclick = async () => {
 // ---------- Sicherungen (nur Admin) ----------
 const BK_KIND = {auto: "automatisch", manuell: "manuell", "vor-wiederherstellung": "vor Wiederherstellung", upload: "hochgeladen"};
 const bkMsg = s => { $("#bkResult").textContent = DCI18N.t(s); };
+// Einstellungen und Liste der Sicherungen auf diesem Gerät.
 async function loadBackups() {
   let b;
   try { b = await api("/api/backups"); } catch (e) { bkMsg(e.message); return; }
@@ -1080,6 +1138,7 @@ $("#bkUpload").onchange = async e => {
 // ---------- Zusätzliches Sicherungsziel ----------
 let RB = null;
 const rbMsg = s => { $("#rbResult").textContent = DCI18N.t(s); };
+// Felder des gewählten Ziels; gespeicherte Werte nur, wenn der Typ gleich geblieben ist.
 function rbRenderFields() {
   const f = $("#rbForm"), typ = f.elements._type.value, c = RB.cfg;
   const params = c.type === typ ? c.params : {};
@@ -1100,6 +1159,7 @@ async function loadRemoteBackup() {
   if (st.last_error) parts.push(DCI18N.t("Fehler:") + " " + st.last_error);
   $("#rbState").textContent = parts.join(" — ");
 }
+// Formular in das Format der API umsetzen, für Speichern und Testen gleich.
 function rbBody() {
   const f = $("#rbForm"), typ = f.elements._type.value;
   return {enabled: f.elements._enabled.checked, type: typ, keep: parseInt(f.elements._keep.value, 10) || 30,
@@ -1128,6 +1188,8 @@ $("#rbSync").onclick = async () => {
 
 // ---------- Angemeldeter Benutzer ----------
 let ME = null;
+// Angemeldeten Benutzer holen und die Oberfläche nach Rolle zuschneiden. Das dient nur der Übersicht, die Rechte
+// prüft der Server. Betrachter kommen auf ihre eigene Seite.
 async function loadMe() {
   ME = await api("/api/me");
   if (ME.role === "betrachter") { location.href = "/ansicht"; return false; }
@@ -1153,6 +1215,7 @@ $("#noAuthGo").onclick = e => { e.preventDefault(); $(".tab[data-view=users]").c
 
 // ---------- Updates (nur Admin) ----------
 const KIND = {docker: "Docker/Unraid", "linux-service": "Linux-Dienst", windows: "Windows-Programm", "windows-service": "Windows-Dienst", python: "Python"};
+// Stand der Updatesuche im Reiter und als Hinweis oben anzeigen.
 function showUpdate(u) {
   const when = u.checked_at ? new Date(u.checked_at * 1000).toLocaleString(DCI18N.locale()) : "noch nie";
   $("#updInfo").textContent = `Installiert: ${u.current} (${KIND[u.kind] || u.kind}) · Neueste: ${u.latest || "?"} · zuletzt gesucht: ${when}`
@@ -1175,6 +1238,7 @@ $("#updBannerGo").onclick = e => { e.preventDefault(); $(".tab[data-view=backup]
 $("#updInstall").onclick = async () => {
   if (!confirm("Neue Version laden, Prüfsumme prüfen und das Programm neu starten?")) return;
   try { showUpdate(await api("/api/update/install", {method: "POST"})); } catch (e) { $("#updResult").textContent = e.message; return; }
+  // Während des Neustarts antwortet der Server nicht; sobald die neue Version läuft, Seite neu laden.
   const t = setInterval(async () => {
     try { const u = await api("/api/update"); showUpdate(u); if (u.status === "error") clearInterval(t);
           if (!u.newer && u.status !== "restarting") { clearInterval(t); location.reload(); } }
@@ -1182,4 +1246,5 @@ $("#updInstall").onclick = async () => {
   }, 2000);
 };
 
+// Start: erst die Rolle klären, dann Daten laden und den Status laufend abfragen.
 loadMe().then(ok => { if (ok) { loadAll().then(refreshStatus); setInterval(refreshStatus, 2000); if (ME.role === "admin") loadUpdate(); } });

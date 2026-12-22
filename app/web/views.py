@@ -79,6 +79,7 @@ def _meter_pub(connection, field):
     return {"kind": m.get("kind"), "unit": dbquery.unit_of(v)} if meter_mod.active(m) else {}
 
 
+# Betrachter dürfen nur den Zeitraum wählen, nicht die Variablen.
 class ViewRange(BaseModel):
     start: float = PField(allow_inf_nan=False)
     end: float = PField(allow_inf_nan=False)

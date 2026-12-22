@@ -49,10 +49,12 @@ def _num(x, lo=None, hi=None):
 
 
 def _text(x, n):
+    """Text ohne Rand, auf n Zeichen gekürzt."""
     return str(x or "").strip()[:n]
 
 
 def _int(x, default, lo, hi):
+    """Ganze Zahl im Bereich lo bis hi, bei unlesbarer Eingabe die Vorgabe."""
     try:
         v = int(x)
     except (TypeError, ValueError):
@@ -61,6 +63,7 @@ def _int(x, default, lo, hi):
 
 
 def _bool(x) -> bool:
+    """Ja/Nein aus JSON oder Text. Alles Unbekannte gilt als Nein."""
     return x is True or (isinstance(x, str) and x.strip().lower() in ("1", "true", "on", "ja"))
 
 
@@ -105,6 +108,8 @@ def _items(t: dict, kind: str, known) -> list[dict]:
 
 
 def clean_tile(t: dict, known: set[tuple[str, str]] | None = None) -> dict:
+    """Kachel aus Oberfläche, Import oder MCP prüfen und auf bekannte Felder reduzieren. known: vorhandene
+    Variablen als (Verbindung, Name); None lässt auch unbekannte zu."""
     if not isinstance(t, dict):
         raise ValueError("Ungültige Kachel")
     kind = t.get("kind") or "value"
@@ -177,6 +182,7 @@ def tile_vars(t: dict) -> list[tuple[str, str]]:
 
 
 def images_used(items: list[dict] | None = None) -> set[str]:
+    """IDs aller Bilder, die in Dashboards vorkommen; der Rest darf aufgeräumt werden."""
     return {t["img"] for d in (load() if items is None else items) for t in d.get("tiles", []) if t.get("img")}
 
 
@@ -228,6 +234,7 @@ def visible(items: list[dict], role: str) -> list[dict]:
 
 
 def upsert(d: dict) -> dict:
+    """Dashboard anlegen oder ersetzen. Namen sind eindeutig, Groß-/Kleinschreibung zählt nicht."""
     items = load()
     for x in items:
         if x["id"] != d["id"] and x["name"].lower() == d["name"].lower():
@@ -244,6 +251,7 @@ def upsert(d: dict) -> dict:
 
 
 def delete(did: str) -> bool:
+    """Dashboard löschen, False wenn es keines mit dieser ID gibt."""
     items = load()
     rest = [x for x in items if x["id"] != did]
     if len(rest) == len(items):
@@ -262,6 +270,7 @@ def var_index() -> dict[tuple[str, str], tuple[dict, dict]]:
 
 
 def _live_one(idx, status, unit_of, now, c_name, f_name) -> dict:
+    """Aktueller Wert einer Variable mit Zustand: missing, stopped, disabled, error, wait, stale oder ok."""
     cv = idx.get((c_name, f_name))
     if not cv:
         return {"state": "missing"}
@@ -303,6 +312,8 @@ def live(d: dict, status: dict, unit_of, now: float) -> dict:
 
 
 def _meas(c: dict, v: dict) -> str:
+    """Measurement, unter dem die Variable gespeichert wird: eigenes, sonst das der Verbindung, sonst deren
+    Name."""
     return v.get("measurement") or c.get("measurement") or c["name"]
 
 

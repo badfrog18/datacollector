@@ -81,6 +81,7 @@ class WidgetWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
         fun widgetIds(ctx: Context): IntArray =
             AppWidgetManager.getInstance(ctx).getAppWidgetIds(ComponentName(ctx, ValuesWidget::class.java))
 
+        // Aus dem gespeicherten Stand zeichnen, ohne Netzabfrage.
         fun renderAll(ctx: Context) {
             val mgr = AppWidgetManager.getInstance(ctx)
             val s = Store(ctx)
@@ -121,6 +122,7 @@ class WidgetWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
             return rv
         }
 
+        // Text einer Zeile; ⏱ = veraltet, ⚠ = Fehler beim Lesen.
         private fun valueText(ctx: Context, e: JSONObject?, t: WidgetConfig.Tile): String {
             if (e == null) return "–"
             val state = e.optString("state")

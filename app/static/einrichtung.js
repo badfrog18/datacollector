@@ -1,4 +1,6 @@
 "use strict";
+// Ersteinrichtung: ersten Admin anlegen. Den Code gibt der Server beim Start aus, damit das nicht irgendwer im
+// Netz macht.
 const f = document.getElementById("setupForm");
 f.onsubmit = async e => {
   e.preventDefault();

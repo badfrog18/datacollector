@@ -8,6 +8,8 @@ NUMERIC_HINT = "nur Spalten mit Zahlen-/Bool-Typ"
 
 
 class MssqlPlugin(SqlPlugin):
+    """Microsoft SQL Server als Quelle."""
+
     type_id = "mssql"
     label = "Microsoft SQL Server"
     description = "Liest Werte per SQL-Abfrage aus MSSQL (Treiber: pymssql/FreeTDS)."
@@ -43,6 +45,8 @@ class MssqlPlugin(SqlPlugin):
 
 
 class MariaDbPlugin(SqlPlugin):
+    """MariaDB/MySQL als Quelle, die Sitzung ist nur lesend."""
+
     type_id = "mariadb"
     label = "MariaDB / MySQL"
     description = "Liest Werte per SQL-Abfrage aus MariaDB oder MySQL (Treiber: PyMySQL)."
@@ -70,11 +74,14 @@ class MariaDbPlugin(SqlPlugin):
         return "`" + str(name).replace("`", "``") + "`"
 
     def _run(self, sql):
+        """ping() vorher erkennt eine vom Server geschlossene Verbindung, dann verbindet der Worker neu."""
         self.conn.ping(reconnect=False)
         return super()._run(sql)
 
 
 class PostgresPlugin(SqlPlugin):
+    """PostgreSQL als Quelle; Zeitgrenze und Nur-Lesen setzt schon der Verbindungsaufbau."""
+
     type_id = "postgres"
     label = "PostgreSQL"
     description = "Liest Werte per SQL-Abfrage aus PostgreSQL (Treiber: psycopg 3)."

@@ -1937,7 +1937,7 @@ async def history_consumption(q: ConsumptionQuery):
     return {"bars": await _consumption(q.target, q.connection, q.measurement, q.fields, q.start, q.end, q.period)}
 
 
-async def _history(target_id, connection, measurement, fields, start, end, points):
+async def _history(target_id, connection, measurement, fields, start, end, points, agg="mean"):
     t = store.get_target(target_id)
     if not t:
         raise HTTPException(404, "Datenbank nicht gefunden")
@@ -1948,12 +1948,27 @@ async def _history(target_id, connection, measurement, fields, start, end, point
     bucket = max(1, int(span / points))
     tgt = TARGET_TYPES[t["type"]](t["params"])
     try:
-        data = await run_in_threadpool(tgt.history, measurement, connection, fields, start, end, bucket)
+        data = await run_in_threadpool(tgt.history, measurement, connection, fields, start, end, bucket, agg)
     except Exception as e:
         raise HTTPException(400, f"{type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}"[:500])
     finally:
         tgt.close()
     return data, bucket
+
+
+async def _stored_fields(target_id, connection, measurements, start, end):
+    """Felder, die zu einer Verbindung in der Datenbank liegen (auch gelöschte/umbenannte Variablen)."""
+    t = store.get_target(target_id)
+    if not t:
+        raise HTTPException(404, "Datenbank nicht gefunden")
+    _check_range(start, end)
+    tgt = TARGET_TYPES[t["type"]](t["params"])
+    try:
+        return await run_in_threadpool(tgt.stored_fields, measurements, connection, start, end)
+    except Exception as e:
+        raise HTTPException(400, f"{type(e).__name__}: {diag.redact(str(e).splitlines()[0] if str(e) else '')}"[:500])
+    finally:
+        tgt.close()
 
 
 @app.post("/api/history")
@@ -2706,7 +2721,7 @@ def _alarm_feed() -> list[dict]:
     return out
 
 
-api_v1.bind(manager=manager, history=_history, consumption=_consumption, unit_of=_unit_of,
+api_v1.bind(manager=manager, history=_history, stored_fields=_stored_fields, consumption=_consumption, unit_of=_unit_of,
             target_types=TARGET_TYPES, version=VERSION, alarm_feed=_alarm_feed)
 app.include_router(api_v1.router)
 try:   # MCP-Server (/mcp); fehlt das Paket, läuft der Rest trotzdem

@@ -104,8 +104,10 @@ def test_history_and_consumption(env, monkeypatch):
     store.create_target({"name": "Influx", "type": "influxdb", "enabled": True, "params": {"url": "http://x", "bucket": "b"}})
     calls = []
 
-    async def fake_hist(tid, conn, meas, fields, s, e, points):
+    async def fake_hist(tid, conn, meas, fields, s, e, points, agg="mean"):
         calls.append((tid, conn, meas, fields, round(e - s)))
+        if agg == "stats":
+            return {f: [[int(s * 1000), 1.0, 0.5, 9.0, 4]] for f in fields}, 60
         return {f: [[int(s * 1000), 1.0]] for f in fields}, 60
 
     async def fake_cons(tid, conn, meas, fields, s, e, period):
@@ -118,7 +120,14 @@ def test_history_and_consumption(env, monkeypatch):
     assert r.status_code == 200, r.text
     j = r.json()
     assert j["bucket_s"] == 60 and j["series"]["Leistung"]["unit"] == "W" and len(j["series"]["Zähler"]["points"]) == 1
-    assert calls[0][2] == "SPS" and calls[0][4] == 7200
+    assert calls[0][2] == "SPS" and calls[0][4] == 7200 and j["series"]["Leistung"]["stats"] is None
+    j = c.get("/api/v1/history?connection=SPS&variable=Leistung&agg=minmax", headers=h).json()
+    assert j["series"]["Leistung"]["points"][0][2:] == [0.5, 9.0, 4]
+    assert j["series"]["Leistung"]["stats"]["max"] == 9.0 and j["series"]["Leistung"]["stats"]["n"] == 4
+    assert c.get("/api/v1/history?connection=SPS&variable=Leistung&agg=x", headers=h).status_code == 422
+    r = c.get("/api/v1/summary?connection=SPS&start=-14d", headers=h)
+    assert r.status_code == 200 and {v["variable"] for v in r.json()["variables"]} == {"Leistung", "Zähler"}
+    assert c.get("/api/v1/summary?connection=Nix", headers=h).status_code == 404
     assert c.get("/api/v1/history?connection=SPS&variable=Nix", headers=h).status_code == 404
     assert c.get("/api/v1/history?connection=SPS&variable=Leistung&start=quatsch", headers=h).status_code == 400
     assert c.get("/api/v1/history?connection=SPS&variable=Leistung&start=-1h&end=-2h", headers=h).status_code == 400

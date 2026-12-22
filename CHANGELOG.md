@@ -4,6 +4,16 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+### Neu
+- **Datenbanken per MCP und REST-API auswerten, nur lesend** (z. B. „Schau dir die Wärmepumpe der letzten 2 Wochen an“):
+  - MCP `get_summary` bzw. `GET /api/v1/summary`: alle Variablen einer Verbindung in einem Aufruf mit exaktem Min/Max (mit Zeitpunkt), Mittel und Anzahl im Zeitraum (Standard 7 Tage, max. 200 Variablen).
+  - MCP `list_stored_variables` bzw. `GET /api/v1/stored`: was zu einer Verbindung wirklich in der Datenbank liegt, auch gelöschte oder umbenannte Variablen (`configured: false`). Diese lassen sich mit `get_history(measurement=…)` bzw. `/api/v1/history?measurement=…` abfragen, auch für eine Verbindung, die es nicht mehr gibt (alter Name + Measurement).
+  - `/api/v1/history?agg=minmax`: je Zeitraster zusätzlich echtes Minimum, Maximum und Anzahl sowie `stats` über den ganzen Zeitraum. Ohne `agg` bleibt die Antwort wie bisher.
+- Alle neuen Werkzeuge lesen nur (Lese-Token genügt) und ändern oder löschen nichts in den Datenbanken. Abfragen sind parametrisiert (SQL) bzw. maskiert (Flux).
+
+### Geändert
+- **MCP `get_history`:** Min/Max in `stats` sind jetzt die echten Extremwerte aller gespeicherten Werte (bisher aus den Mittelwerten je Raster, kurze Spitzen gingen dabei verloren), dazu `min_time`/`max_time` und `n` = Anzahl gespeicherter Werte. Neu `min_max=true` liefert Punkte als `[Zeit, Mittel, Min, Max]`.
+
 ### Abhängigkeiten
 - Dependabot #63–#68 gebündelt: `uvicorn[standard]` 0.56 → 0.58, `bacpypes3` 0.1 → 0.2 (weiter MIT; BACnet-Tests mit lokalem Testgerät grün). GitHub Actions: `upload-artifact` v4 → v7.0.2, `upload-pages-artifact` 5.0.1, `action-gh-release` v2 → v3.0.6, `build-push-action` v6 → v7.4.0 (alle nur Umstieg auf Node 24, keine genutzten Eingaben entfallen), weiter auf Commit-SHAs gepinnt.
 

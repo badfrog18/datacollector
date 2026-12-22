@@ -45,8 +45,10 @@ _user_var: contextvars.ContextVar[dict | None] = contextvars.ContextVar("dc_mcp_
 
 INSTRUCTIONS = """Datencollector: collects values from PLCs, inverters, meters, heat pumps etc. (connections with
 variables) and writes them to databases (InfluxDB/SQL). Use list_connections / list_variables to find names, then
-get_current_values, get_history (time series, with min/max/mean) or get_consumption (energy/water per day/month from
-meter readings). get_alarms and get_diagnostics explain problems. Names are case-sensitive; connection and variable
+get_current_values, get_summary (all variables of a connection over a time range, exact min/max/mean), get_history
+(time series of up to 10 variables, min_max=true shows short peaks) or get_consumption (energy/water per day/month from
+meter readings). list_stored_variables shows data of deleted or renamed variables that is still in the database.
+All data tools only read; there is no tool that changes or deletes data in the databases. get_alarms and get_diagnostics explain problems. Names are case-sensitive; connection and variable
 names are often German (e.g. Leistung = power, Zähler = meter, Wärmepumpe = heat pump).
 Times: ISO 8601 (without zone = local time of the collector), 'now' or relative like -24h, -7d.
 Configuration tools (create_connection, update_connection, test_connection, browse_connection, add_variables,
@@ -278,20 +280,60 @@ async def get_history(connection: Annotated[str, Field(description="Connection n
                       variables: Annotated[list[str], Field(min_length=1, max_length=10, description="Variable names, max. 10")],
                       start: Annotated[str, Field(description="Start: ISO 8601, unix seconds, 'now' or relative like -24h, -7d")] = "-24h",
                       end: Annotated[str, Field(description="End, same formats")] = "now",
-                      points: Annotated[int, Field(ge=10, le=1000, description="Approx. points per variable (mean per bucket, meters: max)")] = 200,
-                      summary_only: Annotated[bool, Field(description="Only min/max/mean/first/last, no points")] = False,
+                      points: Annotated[int, Field(ge=10, le=1000, description="Approx. points per variable (one bucket each)")] = 200,
+                      summary_only: Annotated[bool, Field(description="Only the stats, no points")] = False,
+                      min_max: Annotated[bool, Field(description="Points as [time, mean, min, max] instead of [time, mean] "
+                                                                 "(shows short peaks that the mean hides)")] = False,
+                      measurement: Annotated[Optional[str], Field(max_length=200, description="Only for deleted/renamed variables "
+                                                                  "from list_stored_variables: query stored names in this measurement")] = None,
                       target: Annotated[Optional[int], Field(description="Database id (default: first database with history)")] = None) -> Any:
-    """Time series from the database with min/max/mean per variable. Points are [ISO time, value]."""
+    """Time series from the database. stats per variable are exact over the whole range (min/max of all stored values
+    with the bucket time they occurred in, mean, count n), first/last are bucket means. Points are [ISO time, mean]."""
     r = await api_v1.history(connection=connection, variable=list(variables), start=start, end=end,
-                             points=points, target=target)
+                             points=points, target=target, agg="minmax", measurement=measurement)
     out = {"database": _target_names().get(r.target, r.target), "connection": r.connection,
            "start": api_v1._iso(r.start), "end": api_v1._iso(r.end), "bucket_s": r.bucket_s, "series": {}}
     for name, s in r.series.items():
-        e = {"unit": s.unit, "stats": _stats(s.points)}
+        st = s.stats.model_dump(exclude_none=True) if s.stats else {"n": 0}
+        if st.get("n"):
+            st["first"], st["last"] = s.points[0][1], s.points[-1][1]
+        e = {"unit": s.unit, "stats": st}
         if not summary_only:
-            e["points"] = [[api_v1._iso(p[0] / 1000), p[1]] for p in s.points]
+            e["points"] = [[api_v1._iso(p[0] / 1000), *((p[1], p[2], p[3]) if min_max else (p[1],))] for p in s.points]
         out["series"][name] = e
     return out
+
+
+@_tool(title="Summary of a connection")
+async def get_summary(connection: Annotated[str, Field(description="Connection name or id")],
+                      start: Annotated[str, Field(description="Start: ISO 8601, unix seconds, 'now' or relative like -24h, -14d")] = "-7d",
+                      end: Annotated[str, Field(description="End, same formats")] = "now",
+                      target: Annotated[Optional[int], Field(description="Database id (default: first database with history)")] = None) -> Any:
+    """Overview of ALL variables of one connection in one call: exact min/max (with time)/mean/count per variable over
+    the range. Good first step (e.g. 'look at the heat pump of the last 2 weeks'), then get_history for details."""
+    r = await api_v1.summary(connection=connection, start=start, end=end, target=target)
+    return {"database": _target_names().get(r.target, r.target), "connection": r.connection,
+            "start": api_v1._iso(r.start), "end": api_v1._iso(r.end),
+            "variables": {v.variable: {"unit": v.unit, **({} if v.enabled else {"disabled": True}),
+                                       **v.stats.model_dump(exclude_none=True)} for v in r.variables},
+            "without_values": r.without_values}
+
+
+@_tool(title="Stored variables")
+async def list_stored_variables(connection: Annotated[str, Field(description="Connection name or id; for a connection that "
+                                                                             "no longer exists its old name plus measurement")],
+                                start: Annotated[str, Field(description="Search from (default -365d)")] = "-365d",
+                                end: Annotated[str, Field(description="Search until")] = "now",
+                                measurement: Annotated[Optional[str], Field(max_length=200, description="Additional measurement to search")] = None,
+                                target: Annotated[Optional[int], Field(description="Database id (default: first database with history)")] = None) -> Any:
+    """What the database actually holds for a connection, including deleted or renamed variables (configured=false).
+    Query those with get_history(measurement=…, variables=[stored name])."""
+    r = await api_v1.stored(connection=connection, start=start, end=end, target=target, measurement=measurement)
+    items = [f.model_dump(exclude_none=True, exclude_defaults=False) for f in r.fields]
+    for it in items:
+        if not it.get("text"):
+            it.pop("text", None)
+    return {"database": _target_names().get(r.target, r.target), "connection": r.connection, **_limit(items, MAX_LIST)}
 
 
 @_tool(title="Consumption")

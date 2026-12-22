@@ -97,7 +97,13 @@ class Target:
 
     def history(self, measurement: str, connection: str, fields: list[str], start: float, end: float,
                 bucket_s: int, agg: str = "mean") -> dict[str, list[list]]:
-        """-> {feld: [[ts_ms, mittelwert], ...]}; agg="max" = höchster Wert je Raster (Zählerstände)"""
+        """-> {feld: [[ts_ms, mittelwert], ...]}; agg="max" = höchster Wert je Raster (Zählerstände);
+        agg="stats" = [[ts_ms, mittel, min, max, anzahl], ...] (echte Spitzen je Raster, nur lesend)"""
+        raise NotImplementedError
+
+    def stored_fields(self, measurements: list[str], connection: str, start: float, end: float) -> list[dict]:
+        """Was in der Datenbank zu dieser Verbindung liegt (auch gelöschte/umbenannte Variablen), nur lesend.
+        -> [{"measurement", "field", "count"?, "last_ms"?}]"""
         raise NotImplementedError
 
     @classmethod
@@ -155,31 +161,73 @@ class InfluxTarget(Target):
 
     supports_history = True
 
-    def history(self, measurement, connection, fields, start, end, bucket_s, agg="mean"):
-        fn = "max" if agg == "max" else "mean"
+    @staticmethod
+    def _fs(x):
+        # auch ${ entschärfen: Flux wertet ${…} in Zeichenketten sonst als Ausdruck aus
+        return '"' + str(x).replace("\\", "\\\\").replace('"', '\\"').replace("${", "\\${") + '"'
 
-        def fs(x):
-            # auch ${ entschärfen: Flux wertet ${…} in Zeichenketten sonst als Ausdruck aus
-            return '"' + str(x).replace("\\", "\\\\").replace('"', '\\"').replace("${", "\\${") + '"'
+    def history(self, measurement, connection, fields, start, end, bucket_s, agg="mean"):
+        fs = self._fs
         flt = " or ".join(f"r._field == {fs(f)}" for f in fields)
-        q = f"""
-from(bucket: {fs(self.params['bucket'].strip())})
+        every = max(1, int(bucket_s))
+        base = f"""from(bucket: {fs(self.params['bucket'].strip())})
   |> range(start: {int(start)}, stop: {int(end) + 1})
   |> filter(fn: (r) => r._measurement == {fs(measurement)} and r.connection == {fs(connection)})
   |> filter(fn: (r) => {flt})
   |> filter(fn: (r) => types.isType(v: r._value, type: "float") or types.isType(v: r._value, type: "int") or types.isType(v: r._value, type: "bool"))
-  |> map(fn: (r) => ({{r with _value: float(v: r._value)}}))
-  |> aggregateWindow(every: {max(1, int(bucket_s))}s, fn: {fn}, createEmpty: false, timeSrc: "_start")
-  |> keep(columns: ["_time", "_field", "_value"])"""
-        q = 'import "types"\n' + q
+  |> map(fn: (r) => ({{r with _value: float(v: r._value)}}))"""
+        if agg == "stats":
+            def win(fn):
+                return (f"data |> aggregateWindow(every: {every}s, fn: {fn}, createEmpty: false, timeSrc: \"_start\")"
+                        f" |> map(fn: (r) => ({{_time: r._time, _field: r._field, _value: float(v: r._value), a: \"{fn}\"}}))")
+            q = (f'import "types"\ndata = {base}\n'
+                 f'union(tables: [{win("mean")}, {win("min")}, {win("max")}, {win("count")}])')
+        else:
+            fn = "max" if agg == "max" else "mean"
+            q = (f'import "types"\n{base}\n'
+                 f'  |> aggregateWindow(every: {every}s, fn: {fn}, createEmpty: false, timeSrc: "_start")\n'
+                 f'  |> keep(columns: ["_time", "_field", "_value"])')
         out = {f: [] for f in fields}
-        with self._client() as c:
+        acc: dict = {}
+        idx = {"mean": 1, "min": 2, "max": 3, "count": 4}
+        with self._client(timeout=30000) as c:
             for table in c.query_api().query(q, org=(self.params.get("org") or "").strip()):
                 for rec in table.records:
-                    out.setdefault(rec.get_field(), []).append([int(rec.get_time().timestamp() * 1000), rec.get_value()])
+                    ts = int(rec.get_time().timestamp() * 1000)
+                    if agg == "stats":
+                        row = acc.setdefault((rec.get_field(), ts), [ts, None, None, None, 0])
+                        v = rec.get_value()
+                        row[idx[rec.values.get("a")]] = int(v) if rec.values.get("a") == "count" else v
+                    else:
+                        out.setdefault(rec.get_field(), []).append([ts, rec.get_value()])
+        for (f, _), row in acc.items():
+            if row[1] is not None:
+                out.setdefault(f, []).append(row)
         for v in out.values():
             v.sort()
         return out
+
+    def stored_fields(self, measurements, connection, start, end):
+        fs = self._fs
+        if not measurements:
+            return []
+        mf = " or ".join(f"r._measurement == {fs(m)}" for m in measurements)
+        q = f"""from(bucket: {fs(self.params['bucket'].strip())})
+  |> range(start: {int(start)}, stop: {int(end) + 1})
+  |> filter(fn: (r) => ({mf}) and r.connection == {fs(connection)})
+  |> keep(columns: ["_time", "_measurement", "_field", "_value"])
+  |> group(columns: ["_measurement", "_field"])
+  |> last()
+  |> keep(columns: ["_time", "_measurement", "_field"])"""
+        out = {}
+        with self._client(timeout=30000) as c:
+            for table in c.query_api().query(q, org=(self.params.get("org") or "").strip()):
+                for rec in table.records:
+                    k = (rec.get_measurement(), rec.get_field())
+                    ts = int(rec.get_time().timestamp() * 1000)
+                    if k not in out or out[k] < ts:
+                        out[k] = ts
+        return [{"measurement": m, "field": f, "last_ms": ts} for (m, f), ts in sorted(out.items())]
 
     def test(self):
         from influxdb_client import Point, WritePrecision
@@ -632,12 +680,23 @@ class SqlTarget(Target):
         return (self._ts(start * 1000), self._ts(end * 1000))
 
     def history(self, measurement, connection, fields, start, end, bucket_s, agg="mean"):
-        fn = "MAX" if agg == "max" else "AVG"
+        stats = agg == "stats"
         b = max(1, int(bucket_s))
         ph = self.paramstyle
         bucket = f"FLOOR({self.epoch_sql} / {b}) * {b}"
         t = self.table_for(measurement)
         t0, t1 = self._hist_params(start, end)
+
+        def sel(col):
+            if stats:
+                return f"AVG({col}), MIN({col}), MAX({col}), COUNT({col})"
+            return f"{'MAX' if agg == 'max' else 'AVG'}({col})"
+
+        def row(ts, *v):
+            r = [int(float(ts)) * 1000, float(v[0])]
+            if stats:
+                r += [float(v[1]), float(v[2]), int(v[3])]
+            return r
         out = {f: [] for f in fields}
         c = self._conn()
         cur = c.cursor()
@@ -645,11 +704,11 @@ class SqlTarget(Target):
             self._prepare_session(cur)
             if not self.wide:
                 fl = ",".join([ph] * len(fields))
-                cur.execute(f"SELECT feld, {bucket} AS t, {fn}(wert_num) FROM {self.q(t)} "
+                cur.execute(f"SELECT feld, {bucket} AS t, {sel('wert_num')} FROM {self.q(t)} "
                             f"WHERE verbindung = {ph} AND feld IN ({fl}) AND zeit >= {ph} AND zeit <= {ph} AND wert_num IS NOT NULL "
                             f"GROUP BY feld, {bucket} ORDER BY 2", (connection, *fields, t0, t1))
-                for feld, ts, avg in cur.fetchall():
-                    out.setdefault(feld, []).append([int(float(ts)) * 1000, float(avg)])
+                for feld, ts, *v in cur.fetchall():
+                    out.setdefault(feld, []).append(row(ts, *v))
             else:
                 cols = self._existing_cols(cur, t)
                 for f in fields:
@@ -657,10 +716,10 @@ class SqlTarget(Target):
                     if not cn:
                         continue
                     try:
-                        cur.execute(f"SELECT {bucket} AS t, {fn}({self.q(cn)}) FROM {self.q(t)} "
+                        cur.execute(f"SELECT {bucket} AS t, {sel(self.q(cn))} FROM {self.q(t)} "
                                     f"WHERE verbindung = {ph} AND zeit >= {ph} AND zeit <= {ph} AND {self.q(cn)} IS NOT NULL "
                                     f"GROUP BY {bucket} ORDER BY 1", (connection, t0, t1))
-                        out[f] = [[int(float(ts)) * 1000, float(avg)] for ts, avg in cur.fetchall()]
+                        out[f] = [row(ts, *v) for ts, *v in cur.fetchall()]
                     except Exception:   # z. B. Textspalte
                         c.rollback()
                         self._prepare_session(cur)
@@ -668,6 +727,60 @@ class SqlTarget(Target):
             cur.close()
             c.rollback()
         return out
+
+    def stored_fields(self, measurements, connection, start, end):
+        """Zeilenformat: Felder mit Zahlenwerten dieser Verbindung je Tabelle; Spaltenformat: Spalten mit Werten.
+        Gleiche Tabelle für mehrere Measurements (eine Tabelle für alles) wird nur einmal abgefragt."""
+        ph = self.paramstyle
+        t0, t1 = self._hist_params(start, end)
+        tables: dict[str, list[str]] = {}
+        for m in measurements:
+            tables.setdefault(self.table_for(m), []).append(m)
+        out = []
+        c = self._conn()
+        cur = c.cursor()
+        try:
+            self._prepare_session(cur)
+            for t, ms in tables.items():
+                try:
+                    cols = self._existing_cols(cur, t)
+                except Exception:   # Tabelle gibt es (noch) nicht
+                    c.rollback()
+                    self._prepare_session(cur)
+                    continue
+                if not self.wide:
+                    ml = ",".join([ph] * len(ms))
+                    cur.execute(f"SELECT measurement, feld, COUNT(wert_num), MAX(zeit) FROM {self.q(t)} "
+                                f"WHERE measurement IN ({ml}) AND verbindung = {ph} AND zeit >= {ph} AND zeit <= {ph} "
+                                f"GROUP BY measurement, feld ORDER BY measurement, feld", (*ms, connection, t0, t1))
+                    for m, feld, n, last in cur.fetchall()[:5000]:
+                        out.append({"measurement": m, "field": feld, "count": int(n or 0),
+                                    "last_ms": self._ms(last), **({} if n else {"text": True})})
+                else:
+                    names = [cn for k, cn in cols.items() if k not in _RESERVED_COLS]
+                    if not names:
+                        continue
+                    cur.execute(f"SELECT {', '.join(f'COUNT({self.q(cn)})' for cn in names)} FROM {self.q(t)} "
+                                f"WHERE verbindung = {ph} AND zeit >= {ph} AND zeit <= {ph}", (connection, t0, t1))
+                    counts = cur.fetchone() or ()
+                    text = self._text_cols.get(t, set())
+                    for cn, n in zip(names, counts):
+                        if n:
+                            out.append({"measurement": ms[0], "field": cn, "count": int(n),
+                                        **({"text": True} if cn.lower() in text else {})})
+        finally:
+            cur.close()
+            c.rollback()
+        return out
+
+    @staticmethod
+    def _ms(v):
+        """Spalte zeit (naiv UTC bzw. mit Zone) -> ms seit 1970."""
+        if not isinstance(v, dt.datetime):
+            return None
+        if v.tzinfo is None:
+            v = v.replace(tzinfo=dt.timezone.utc)
+        return int(v.timestamp() * 1000)
 
     def _prepare_session(self, cur):
         pass

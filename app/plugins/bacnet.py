@@ -147,10 +147,15 @@ def _err_text(e: BaseException) -> str:
 
 
 class _Fail(Exception):
+    """Fehlerantwort des Geräts auf eine Anfrage, die Verbindung selbst ist in Ordnung."""
+
     pass
 
 
 class BacnetPlugin(ConnectionPlugin):
+    """BACnet/IP-Gerät. BACpypes3 arbeitet mit asyncio, deshalb läuft es in einem eigenen Thread mit eigener
+    Ereignisschleife; read() wartet dort auf das Ergebnis."""
+
     type_id = "bacnet"
     transport = "udp"
     default_port = 47808
@@ -221,6 +226,7 @@ class BacnetPlugin(ConnectionPlugin):
 
     @staticmethod
     async def _guard(coro, t):
+        """Anfrage mit Zeitgrenze ausführen und BACnet-Fehler in normale Ausnahmen umwandeln."""
         from bacpypes3.apdu import ErrorRejectAbortNack
         try:
             return await asyncio.wait_for(coro, t)
@@ -263,6 +269,8 @@ class BacnetPlugin(ConnectionPlugin):
             raise
 
     def _local_address(self) -> str:
+        """Eigene Adresse für den UDP-Socket. BACnet braucht die richtige Netzwerkkarte, daher wird sie
+        notfalls ermittelt."""
         p = self.params
         try:
             lport = int(float(p.get("local_port") or 0))
@@ -291,6 +299,7 @@ class BacnetPlugin(ConnectionPlugin):
         return f"{lip}:{lport}"
 
     def _run(self, ready: threading.Event, err: list):
+        """Thread der Ereignisschleife. ready meldet, dass gestartet wurde, err nimmt einen Startfehler auf."""
         from bacpypes3.app import Application
         self.loop = asyncio.new_event_loop()
         asyncio.set_event_loop(self.loop)
@@ -345,6 +354,7 @@ class BacnetPlugin(ConnectionPlugin):
         self.app = None
 
     def _who_is(self) -> int:
+        """Geräte-Instanz erfragen, wenn sie nicht eingetragen ist."""
         from bacpypes3.pdu import Address
         addr = Address(self.addr)
         t = self._timeout()
@@ -421,6 +431,7 @@ class BacnetPlugin(ConnectionPlugin):
         return out
 
     def _single(self, obj, prop, idx):
+        """Eine Eigenschaft lesen, Fehler kommen als Rückgabe. Für Geräte ohne ReadPropertyMultiple."""
         try:
             return self._call(self.app.read_property(self.addr, obj, prop,
                                                      None if idx in (None, "") else int(idx)))
@@ -442,6 +453,7 @@ class BacnetPlugin(ConnectionPlugin):
                 raise ValueError("Array-Index muss eine Zahl ≥ 0 sein") from None
 
     def read(self, variables):
+        """Alle Variablen gesammelt lesen; ungültige Adressen betreffen nur die jeweilige Variable."""
         out, todo = {}, []
         for v in variables:
             try:
@@ -485,6 +497,7 @@ class BacnetPlugin(ConnectionPlugin):
             return out
 
     def browse(self):
+        """Objektliste des Geräts mit Name, Beschreibung, Einheit und aktuellem Wert."""
         objs = [o for o in self._object_list() if str(o[0]) in BROWSE_TYPES][:MAX_BROWSE]
         refs = []
         for o in objs:

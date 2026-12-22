@@ -8,6 +8,7 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "
 const T = s => window.DCI18N ? DCI18N.t(s) : s;
 const LIVE_MS = 5000, SPARK_MS = 60000;
 
+// Wie in app.js: X-DC ist der CSRF-Schutz, 401 führt zur Anmeldung.
 async function api(path, opts = {}) {
   const r = await fetch(path, {headers: {"Content-Type": "application/json", "X-DC": "1"}, ...opts,
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined});
@@ -62,6 +63,7 @@ function renderSelect() {
 }
 $("#dSel").onchange = e => select(CFG.items.find(d => d.id === e.target.value));
 
+// Dashboard wechseln: alte Werte verwerfen, damit nichts vom vorherigen stehen bleibt.
 function select(d) {
   CUR = d;
   LIVE = {}; SPARK = {}; EXTRA = {}; SPARK_INFO = "";
@@ -94,6 +96,8 @@ async function pollLive() {
   LT = setTimeout(pollLive, LIVE_MS);
 }
 
+// Verlaufsdaten aus der Datenbank, seltener als die Live-Werte. Nur abfragen, wenn die Seite sichtbar ist und eine
+// Kachel sie braucht. CUR.id wird danach geprüft: Das Dashboard kann inzwischen gewechselt haben.
 async function pollSpark() {
   clearTimeout(ST);
   if (CUR && !document.hidden && CUR.tiles.some(t => DBK.includes(t.kind))) {
@@ -113,11 +117,13 @@ function setInfo(msg) {
 }
 
 // ---------- Darstellung ----------
+// Spaltenzahl aus der Breite, mindestens 2 (Handy), höchstens 8.
 function cols() {
   const w = $("#dGrid").clientWidth || window.innerWidth;
   return Math.max(2, Math.min(8, Math.floor(w / 170)));
 }
 
+// Kachelrahmen neu aufbauen; den Inhalt füllt danach updateBodies.
 function render() {
   const g = $("#dGrid"), n = cols();
   g.style.setProperty("--cols", n);
@@ -137,6 +143,7 @@ function render() {
   setInfo("");
 }
 
+// Nur die Inhalte der Kacheln erneuern, der Rahmen bleibt stehen.
 function updateBodies() {
   if (!CUR) return;
   for (const t of CUR.tiles) {
@@ -157,8 +164,10 @@ function updateBodies() {
 }
 
 const num = v => typeof v === "number" && isFinite(v);
+// Wert außerhalb der Warngrenzen der Kachel?
 function isWarn(t, v) { return num(v) && ((t.lo != null && v < t.lo) || (t.hi != null && v > t.hi)); }
 
+// Zahl für die Anzeige. Ohne feste Nachkommastellen (dec = -1) richten sie sich nach der Größe des Werts.
 function fmt(t, v) {
   if (v == null) return "–";
   if (typeof v === "boolean") return T(v ? "Ein" : "Aus");
@@ -168,6 +177,7 @@ function fmt(t, v) {
   return v.toLocaleString(DCI18N.locale(), {minimumFractionDigits: t.dec >= 0 ? d : 0, maximumFractionDigits: d});
 }
 
+// Bausteine, die mehrere Kacheln verwenden: großer Wert (big), Zeile darunter mit Zeit oder Zustand (sub).
 function big(t, L) {
   return `<div class="tval notr"><span class="num">${esc(fmt(t, L.value))}</span>${L.unit && L.value != null ? ` <span class="unit">${esc(L.unit)}</span>` : ""}</div>`;
 }
@@ -178,6 +188,7 @@ function sub(L) {
   return `<div class="tsub notr">${esc(new Date(L.ts * 1000).toLocaleTimeString(DCI18N.locale()))}</div>`;
 }
 
+// Halbkreis-Anzeige: Der Anteil zwischen Min und Max wird zum Winkel von 180° bis 0°.
 function gauge(t, L, warn) {
   const lo = t.min ?? 0, hi = t.max ?? 100, v = L.value;
   const p = num(v) ? Math.max(0, Math.min(1, (v - lo) / (hi - lo))) : 0;
@@ -194,6 +205,7 @@ function gauge(t, L, warn) {
     </svg>${big(t, L)}${sub(L)}`;
 }
 
+// Verlaufslinie. Fehlende Werte unterbrechen die Linie, damit ein Ausfall sichtbar bleibt.
 function spark(t, L) {
   const pts = (SPARK[t.id] || []).filter(p => p[1] == null || num(p[1]));
   const end = Date.now(), start = end - t.range_s * 1000;
@@ -227,6 +239,7 @@ function axisTime(ms, span) {   // kurze Zeitbeschriftung passend zum Zeitraum
   if (span <= 86400e3 * 1.01) return clock(ms);
   return d.toLocaleDateString(DCI18N.locale(), {day: "2-digit", month: "2-digit"}) + (span <= 3 * 86400e3 ? " " + clock(ms) : "");
 }
+// Dauer kurz, z. B. „2 d 3 h“ oder „1 h 05 min“.
 function dur(s) {
   const h = Math.floor(s / 3600), m = Math.round(s % 3600 / 60);
   if (h >= 48) return Math.floor(h / 24) + " d " + h % 24 + " h";
@@ -242,6 +255,7 @@ function isOn(t, v) {
   else return null;
   return t.inv ? !on : on;
 }
+// Statuslampe; ohne Wert neutral statt „aus“.
 function lamp(t, L) {
   const on = isOn(t, L.value);
   const cls = on == null ? "none" : on ? t.mode : "off";
@@ -275,6 +289,7 @@ function niceMax(v) {   // glatte Skala, damit die Achse nicht 7,38 zeigt
   const e = Math.pow(10, Math.floor(Math.log10(v))), m = v / e;
   return (m <= 1 ? 1 : m <= 1.5 ? 1.5 : m <= 2 ? 2 : m <= 3 ? 3 : m <= 4 ? 4 : m <= 5 ? 5 : m <= 6 ? 6 : m <= 8 ? 8 : 10) * e;
 }
+// Verbrauch je Zeitraum, auf Wunsch mit dem vorherigen Zeitraum dahinter.
 function bars(t, L, warn, sz) {
   const E = EXTRA[t.id];
   if (!E || E.error || !E.bars) return loading(E);
@@ -381,6 +396,8 @@ function timeline(t, L, warn, sz) {
 
 // ---------- Energiefluss ----------
 const FLOW_POS = {pv: [100, 20], grid: [28, 72], home: [172, 72], bat: [62, 126], ev: [138, 126]};
+// Energiefluss. Vorzeichen: Netz + = Bezug, Batterie + = Entladen; „inv“ dreht es für Geräte, die anders zählen.
+// Die Linienbreite wächst mit der Wurzel der Leistung, damit kleine Flüsse sichtbar bleiben.
 function flow(t, L) {
   const items = L.items || [], by = {};
   t.items.forEach((x, i) => { const l = items[i] || {}; by[x.role] = {...l, value: num(l.value) ? (x.inv ? -l.value : l.value) : null, label: x.label}; });
@@ -414,6 +431,7 @@ function flow(t, L) {
 }
 
 // ---------- Anlagenbild ----------
+// Werte liegen als Text im Bild. Die Position ist in Prozent gespeichert, passt also bei jeder Größe.
 function picture(t, L) {
   const m = (CFG.images || {})[t.img];
   if (!m) return `<div class="tsub st-error">Bild nicht gefunden</div>`;
@@ -428,6 +446,7 @@ function picture(t, L) {
 
 // ---------- Offene Alarme ----------
 const AL_KIND = {limit: "Grenzwert", anomaly: "Anomalie", fault: "Störung"};
+// Offene Alarme und Störungen als Liste.
 function alarmList(t, L) {
   if (!L.alarms) return `<div class="tsub">Lade Daten …</div>`;
   if (!L.alarms.length) return `<div class="lamp l-ok"><i></i><span>Keine offenen Alarme</span></div>`;
@@ -435,6 +454,7 @@ function alarmList(t, L) {
     <span><em>${esc(T(AL_KIND[a.kind] || a.kind))}</em>${a.value != null ? ` <span class="notr">${esc(fmt({dec: -1}, a.value) + unitTxt(a.unit))}</span>` : ""}${a.since ? ` <time class="notr">${esc(axisTime(a.since * 1000, Date.now() - a.since * 1000 < 864e5 ? 0 : 2 * 864e5))}</time>` : ""}</span></li>`).join("")}</ul>`;
 }
 
+// Kacheltyp → Zeichenfunktion.
 const RENDER = {gauge, spark, lamp, level, bars, heatmap, multi, timeline, flow, image: picture, alarms: alarmList};
 
 let RT = null;
@@ -445,6 +465,7 @@ window.addEventListener("resize", () => {
 });
 
 // ---------- Bearbeiten ----------
+// Bearbeiten ein-/ausschalten; solange lässt sich das Dashboard nicht wechseln.
 function setEdit(on) {
   EDIT = on && !!CUR;
   $("#dEditBar").classList.toggle("hidden", !EDIT);
@@ -456,12 +477,14 @@ function setEdit(on) {
 $("#dEdit").onclick = async () => { await loadVars(); setEdit(true); };
 $("#dDone").onclick = () => setEdit(false);
 
+// Variablenliste erst beim Bearbeiten laden, Betrachter brauchen sie nicht.
 async function loadVars() {
   if (VARS) return;
   const r = await api("/api/history/series");
   VARS = r.connections || [];
 }
 
+// Dashboard speichern und den vom Server geprüften Stand übernehmen.
 async function save(d) {
   const saved = await api("/api/dashboards", {method: "POST", body: d});
   const i = CFG.items.findIndex(x => x.id === saved.id);
@@ -471,6 +494,7 @@ async function save(d) {
   return saved;
 }
 
+// Kacheln sofort speichern (kein eigener Speichern-Knopf beim Verschieben und Löschen).
 async function saveTiles(tiles) {
   try { await save({...CUR, tiles}); render(); pollLive(); pollSpark(); }
   catch (e) { setInfo("Fehler: " + e.message); }
@@ -517,6 +541,7 @@ $("#dGrid").addEventListener("drop", e => {
   saveTiles(tiles);
 });
 
+// Gemeinsamer Dialog; wirft onOk einen Error, erscheint der Text im Dialog und dieser bleibt offen.
 function openDialog(html, onOk) {
   const dlg = $("#dlg"), f = $("#dlgForm");
   f.innerHTML = html + `<p class="error full" id="dlgErr"></p>
@@ -530,6 +555,7 @@ function openDialog(html, onOk) {
   return f;
 }
 
+// Dashboard anlegen (ohne d) oder Eigenschaften ändern.
 function dashDialog(d) {
   const isNew = !d;
   d = d || {name: "", shared: true, target: (CFG.targets[0] || {}).id ?? null, tiles: []};
@@ -558,6 +584,8 @@ $("#dDel").onclick = async () => {
 };
 $("#dAdd").onclick = () => tileDialog(null);
 
+// Kachel anlegen (ohne t) oder bearbeiten. Ein Formular für alle Typen: Felder mit Klasse „k-<typ>“ sind nur bei
+// diesem Typ sichtbar.
 function tileDialog(t) {
   const isNew = !t;
   t = t || {kind: "value", c: "", f: "", title: "", w: 1, h: 1, min: null, max: null, lo: null, hi: null, dec: -1, range_s: 3600};
@@ -639,6 +667,7 @@ function tileDialog(t) {
   // ----- Variablenliste der Mehrfach-Kacheln -----
   let items = (t.items || []).map(x => ({...x})), img = t.img || "", place = -1;
   const box = $("#tItems", f), pic = $("#tPic", f);
+  // Eingaben der Liste nach items übernehmen, immer bevor sie neu gezeichnet wird (sonst gingen sie verloren).
   function readItems() {
     $$(".titem", box).forEach((r, i) => {
       const x = items[i], q = s => $(s, r);
@@ -649,6 +678,7 @@ function tileDialog(t) {
       if (q(".id")) x.dec = +q(".id").value;
     });
   }
+  // Liste neu zeichnen; Rolle und Vorzeichen nur beim Energiefluss, Position nur beim Anlagenbild.
   function drawItems() {
     const kind = f.kind.value;
     box.innerHTML = items.map((x, i) => `<div class="titem" data-i="${i}">
@@ -661,6 +691,7 @@ function tileDialog(t) {
       <button type="button" data-a="rm" title="${esc(T("Entfernen"))}">✕</button></div>`).join("");
     drawPic();
   }
+  // Bild mit nummerierten Marken; ein Klick ins Bild setzt die gewählte Marke.
   function drawPic() {
     const m = (CFG.images || {})[img];
     pic.classList.toggle("placing", place >= 0);
@@ -707,6 +738,7 @@ function tileDialog(t) {
   };
 
   let lastKind = null;
+  // Typ gewechselt: passende Felder zeigen und, wo nötig, Startwerte setzen.
   const showKind = () => {
     const kind = f.kind.value;
     if (lastKind !== null && MULTI.includes(lastKind)) readItems();

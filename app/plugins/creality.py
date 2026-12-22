@@ -136,6 +136,9 @@ def value_of(state: dict, key: str):
 
 
 class CrealityPlugin(ConnectionPlugin):
+    """Creality-Drucker. Er schickt Änderungen von selbst: Ein Empfangs-Thread hält den letzten Stand, read()
+    liest nur daraus."""
+
     type_id = "creality"
     label = "Creality 3D-Drucker (K1/K2)"
     description = ("Creality-Drucker mit Creality OS (K2 Pro, K2 Plus, K2, K1, K1C, K1 Max, Hi, Ender-3 V3) über die "
@@ -181,12 +184,15 @@ class CrealityPlugin(ConnectionPlugin):
 
     @property
     def stale_s(self) -> float:
+        """So lange darf der Drucker schweigen, bevor die Verbindung als gestört gilt (15 s bis 1 h)."""
         try:
             return min(max(float(self.params.get("stale_s") or 30), 15.0), 3600.0)
         except (TypeError, ValueError):
             return 30.0
 
     def _url(self) -> str:
+        """WebSocket-Adresse aus der Eingabe. Nur Adresse oder Hostname sind erlaubt, damit nichts anderes in
+        die URL gelangt."""
         host = str(self.params.get("host") or "").strip()
         if not host:
             raise ValueError("IP-Adresse fehlt")
@@ -256,6 +262,8 @@ class CrealityPlugin(ConnectionPlugin):
             log.debug("Creality: Senden fehlgeschlagen: %s", e)
 
     def _loop(self):
+        """Empfangs-Thread. Kommt länger nichts, fragt er den vollen Stand ab, um eine tote Verbindung zu
+        erkennen."""
         from websockets.exceptions import ConnectionClosed
         last_probe = time.monotonic()
         while not self._stop.is_set():
@@ -281,6 +289,7 @@ class CrealityPlugin(ConnectionPlugin):
             log.info("Creality %s: %s", self.params.get("host"), self.error or "Empfang beendet")
 
     def _handle(self, raw) -> None:
+        """Nachricht in den Stand übernehmen; auf Herzschläge antworten, sonst trennt der Drucker."""
         if isinstance(raw, (bytes, bytearray)):
             raw = raw.decode("utf-8", "replace")
         self.last_rx = time.monotonic()
@@ -321,6 +330,8 @@ class CrealityPlugin(ConnectionPlugin):
         return {k: str(v)[:100] for k, v in out.items()}
 
     def _snapshot(self) -> dict:
+        """Kopie des Stands, oder ConnectionError wenn er veraltet ist. So werden keine alten Werte
+        weitergeschrieben."""
         alive = self.thread is not None and self.thread.is_alive() and self.ws is not None
         silent = time.monotonic() - self.last_rx
         if not alive:

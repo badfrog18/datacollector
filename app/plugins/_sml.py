@@ -14,6 +14,8 @@ UNITS = {1: "a", 4: "d", 5: "h", 6: "min", 7: "s", 8: "°", 9: "°C", 13: "m³",
 
 
 def _crc(data: bytes, init: int, xorout: int) -> int:
+    """CRC-16 mit gespiegeltem Polynom 0x1021. Zähler nutzen zwei Varianten, daher Start- und Endwert als
+    Parameter."""
     crc = init
     for b in data:
         crc ^= b
@@ -33,6 +35,8 @@ def crc16_kermit(data: bytes) -> int:
 
 
 class FrameError(ValueError):
+    """Telegramm unvollständig oder Prüfsumme falsch; der Leser wartet auf das nächste."""
+
     pass
 
 
@@ -74,6 +78,8 @@ def _parse(buf: bytes, pos: int):
 
 
 class _End:
+    """Marke für „Ende der Nachricht“ im SML-Strom."""
+
     pass
 
 
@@ -81,6 +87,7 @@ _END = _End()
 
 
 def unescape(body: bytes) -> bytes:
+    """Verdoppelte Escape-Folge in den Nutzdaten wieder einfach machen."""
     return body.replace(ESC + ESC, ESC)
 
 
@@ -111,6 +118,8 @@ def parse_frame(frame: bytes) -> list:
 
 
 def _entries(node, out):
+    """Messwert-Einträge im Baum suchen: Listen mit 7 Elementen, die mit einer 6 Byte langen OBIS-Kennzahl
+    beginnen."""
     if isinstance(node, list):
         if len(node) == 7 and isinstance(node[0], bytes) and len(node[0]) == 6 \
                 and (node[3] is None or isinstance(node[3], int)) and (node[4] is None or isinstance(node[4], int)):
@@ -149,11 +158,14 @@ class StreamReader:
         self.buf = b""
 
     def add(self, data: bytes):
+        """Empfangene Bytes anhängen. Ohne erkennbares Telegramm wird der Puffer gekürzt, damit er nicht
+        wächst."""
         self.buf += data
         if len(self.buf) > 65536:
             self.buf = self.buf[-8192:]
 
     def get_frame(self):
+        """Nächstes vollständiges Telegramm oder None."""
         start = self.buf.find(START)
         if start < 0:
             self.buf = self.buf[-7:]

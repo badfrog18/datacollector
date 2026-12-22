@@ -71,6 +71,7 @@ def clean_rule(r: dict) -> dict:
 
 
 def _is_num(x) -> bool:
+    """Endliche Zahl, auch als Text mit Komma („21,5“). Bool zählt nicht, obwohl es in Python ein int ist."""
     if isinstance(x, bool):
         return False
     try:
@@ -80,12 +81,15 @@ def _is_num(x) -> bool:
 
 
 def _num(x, what) -> float:
+    """Eingabe in eine Zahl wandeln, sonst ValueError mit dem Feldnamen aus what."""
     if not _is_num(x):
         raise ValueError(f"{what}: keine gültige Zahl")
     return float(str(x).replace(",", "."))
 
 
 def in_window(rule: dict, minute_of_day: int) -> bool:
+    """Liegt die Minute des Tages im Zeitfenster der Regel? Ohne Zeitfenster immer; Beginn > Ende heißt über
+    Mitternacht."""
     wf, wt = rule.get("window_from"), rule.get("window_to")
     if not wf or not wt:
         return True
@@ -95,6 +99,7 @@ def in_window(rule: dict, minute_of_day: int) -> bool:
 
 
 def fmt(v) -> str:
+    """Wert für Meldungen kurz darstellen (6 gültige Stellen, Bool als 1/0)."""
     if isinstance(v, bool):
         return "1" if v else "0"
     if isinstance(v, float):
@@ -103,6 +108,7 @@ def fmt(v) -> str:
 
 
 def _u(unit: str) -> str:
+    """Einheit mit Leerzeichen davor, leer wenn es keine gibt."""
     return f" {unit}" if unit else ""
 
 
@@ -119,10 +125,12 @@ def describe(rule: dict, unit: str = "") -> str:
 
 
 def get_rules() -> list[dict]:
+    """Gespeicherte Regeln (Kopie der Liste, damit Aufrufer sie ändern dürfen)."""
     return list((store.get_setting("alarms", {}) or {}).get("rules", []))
 
 
 def save_rules(rules: list[dict]):
+    """Alle Regeln ersetzen; geprüft wird vorher mit clean_rule()."""
     store.set_setting("alarms", {"rules": rules})
 
 
@@ -164,6 +172,8 @@ def _cond(rule, v, active):
 
 
 class AlarmEngine:
+    """Zustand aller Regeln und die Entscheidung, wann ein Alarm kommt, geht oder erinnert."""
+
     def __init__(self, active: dict | None = None):
         # Zustand je Regel-ID: since (Bedingung erfüllt seit), active, alerted (letzte Meldung),
         # last_ok (letzter gültiger Wert, für stale), value, status
@@ -173,9 +183,12 @@ class AlarmEngine:
             self.st[rid] = {"since": None, "active": True, "alerted": t, "came": t, "last_ok": None}
 
     def reset(self, rid: str):
+        """Zustand einer Regel vergessen, z. B. nachdem sie geändert wurde."""
         self.st.pop(rid, None)
 
     def active_ids(self) -> dict:
+        """Offene Alarme mit Zeit der letzten Meldung. Der Monitor speichert sie, damit ein Neustart sie
+        nicht erneut meldet."""
         return {rid: s["alerted"] for rid, s in self.st.items() if s.get("active")}
 
     def evaluate(self, rules, values, running, now, minute_of_day, repeat_s=0):
@@ -236,9 +249,11 @@ class AlarmEngine:
 
     @staticmethod
     def _dur(s, now) -> int:
+        """Dauer des Alarms in vollen Minuten, gerechnet ab dem Beginn der Bedingung (nicht ab der Meldung)."""
         return int(max(0.0, now - (s.get("came") or now)) // 60)
 
     def snapshot(self, now):
+        """Stand je Regel für die Anzeige in der Oberfläche."""
         return {rid: {"status": s.get("status", "–"), "value": s.get("value"),
                       "since_min": round((now - s["since"]) / 60, 1) if s.get("since") else None,
                       "came": s.get("came") if s.get("active") else None}
@@ -247,6 +262,7 @@ class AlarmEngine:
 
 # ---------------- Meldungstexte (deutsch, Übersetzung über i18n.tr) ----------------
 def message(kind: str, rule: dict, value, var_name: str, host: str, minutes: int = 0, unit: str = ""):
+    """Titel und Text der Benachrichtigung. kind: come, repeat, go oder window (Zeitfenster vorbei)."""
     val = "–" if value is None else fmt(value) + (_u(unit) if _is_num(value) else "")
     if kind in ("come", "repeat"):
         title = f"🔔 Datencollector: {rule['name']}"

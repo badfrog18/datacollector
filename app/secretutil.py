@@ -21,6 +21,8 @@ HEADERS_KEY = "headers"
 
 
 class SecretReuseError(ValueError):
+    """Gespeichertes Geheimnis darf hier nicht weiterverwendet werden, der Benutzer muss es neu eingeben."""
+
     pass
 
 
@@ -31,6 +33,7 @@ def mask_headers(text) -> str:
 
 
 def masked_header_names(text) -> list[str]:
+    """Namen der Zusatz-Header, deren Wert noch aus Sternchen besteht."""
     return [ln.split(":", 1)[0].strip() for ln in str(text or "").splitlines()
             if ":" in ln and ln.split(":", 1)[1].strip() == SECRET]
 
@@ -42,6 +45,7 @@ def has_masked(params: dict | None) -> bool:
 
 
 def _merge_headers(new_text, old_text) -> str:
+    """Maskierte Header-Werte durch die gespeicherten ersetzen, neue Zeilen bleiben."""
     old = {}
     for ln in str(old_text or "").splitlines():
         if ":" in ln:
@@ -59,6 +63,7 @@ def _merge_headers(new_text, old_text) -> str:
 
 
 def _norm(v):
+    """Werte vergleichbar machen: 1883, 1883.0 und „1883“ sind dieselbe Adresse."""
     if v is None:
         return ""
     if isinstance(v, float) and v.is_integer():
@@ -67,6 +72,9 @@ def _norm(v):
 
 
 def merge(new: dict, old: dict | None, address_keys=ADDRESS_KEYS) -> dict:
+    """Eingaben mit den gespeicherten Geheimnissen zusammenführen. Hat sich die Adresse geändert, wird
+    abgelehnt: Sonst ließe sich ein gespeichertes Passwort an einen fremden Server schicken und dort
+    mitlesen."""
     old = old or {}
     uses = [k for k, v in new.items() if v == SECRET and old.get(k)]
     masked_headers = bool(masked_header_names(new.get(HEADERS_KEY)))

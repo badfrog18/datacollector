@@ -83,6 +83,8 @@ _state = {"last_ok": None, "last_error": "", "sent": 0, "deleted": 0, "remote_co
 
 
 class RemoteError(ValueError):
+    """Problem mit dem zusätzlichen Sicherungsziel; der Text wird angezeigt."""
+
     pass
 
 
@@ -92,16 +94,19 @@ def _pw_fields(typ):
 
 
 def cfg() -> dict:
+    """Einstellungen mit Vorgaben ergänzt, Zugangsdaten im Klartext. Für die Oberfläche masked_cfg() nehmen."""
     c = {**DEFAULTS, **(store.get_setting("backup_remote", {}) or {})}
     c["params"] = dict(c.get("params") or {})
     return c
 
 
 def passphrase(c: dict | None = None) -> str:
+    """Passwort der Verschlüsselung; die Umgebungsvariable hat Vorrang vor der Einstellung."""
     return os.environ.get(ENV_PASS) or (c or cfg()).get("passphrase") or ""
 
 
 def masked_cfg() -> dict:
+    """Einstellungen für die Oberfläche, Zugangsdaten durch Sternchen ersetzt."""
     c = cfg()
     pw = _pw_fields(c["type"])
     c["params"] = {k: (SECRET if k in pw and v else v) for k, v in c["params"].items()}
@@ -111,6 +116,7 @@ def masked_cfg() -> dict:
 
 
 def _clean(new: dict) -> dict:
+    """Eingaben prüfen und auf die Felder des gewählten Ziels reduzieren."""
     typ = new.get("type")
     if typ not in TYPES:
         raise RemoteError("Unbekannte Art des Sicherungsziels")
@@ -174,6 +180,7 @@ def merged(new: dict) -> dict:
 
 
 def save(new: dict) -> dict:
+    """Einstellungen speichern und gleich einen Abgleich anstoßen."""
     c = merged(new)
     store.set_setting("backup_remote", c)
     _state.update(last_error="", fails=0)
@@ -236,6 +243,8 @@ class _Target:
 
 
 class _SMB(_Target):
+    """Windows-Freigabe über smbprotocol, ohne sie im System einzubinden."""
+
     def open(self):
         import smbclient
         self.cache = {}
@@ -252,10 +261,13 @@ class _SMB(_Target):
             pass
 
     def _dir(self):
+        """UNC-Pfad des Zielordners."""
         d = rf"\\{self.p['server']}\{self.p['share']}"
         return d + ("\\" + self.p["path"].replace("/", "\\") if self.p.get("path") else "")
 
     def _kw(self):
+        """Parameter für jeden Aufruf: eigener Verbindungsspeicher, damit sich zwei Ziele nicht in die Quere
+        kommen."""
         return {"connection_cache": self.cache, "port": int(self.p.get("port") or 445)}
 
     def ensure_dir(self):
@@ -267,6 +279,7 @@ class _SMB(_Target):
         return smbclient.listdir(self._dir(), **self._kw())
 
     def put(self, name, data):
+        """Erst unter .tmp schreiben, dann umbenennen, damit keine halbe Datei liegen bleibt."""
         import smbclient
         tmp = f"{self._dir()}\\{name}.tmp"
         with smbclient.open_file(tmp, mode="wb", **self._kw()) as f:
@@ -282,6 +295,8 @@ class _SMB(_Target):
 
 
 class _S3(_Target):
+    """S3-kompatibler Speicher über die MinIO-Bibliothek."""
+
     def open(self):
         import certifi
         import urllib3
@@ -305,6 +320,7 @@ class _S3(_Target):
             pass
 
     def ensure_dir(self):
+        """Buckets legt der Collector nicht selbst an, er prüft nur."""
         if not self.c.bucket_exists(self.p["bucket"]):
             raise RemoteError(f"Bucket „{self.p['bucket']}“ nicht gefunden")
 
@@ -323,6 +339,8 @@ class _S3(_Target):
 
 
 class _WebDAV(_Target):
+    """WebDAV, z. B. Nextcloud. Kommt mit wenigen HTTP-Methoden aus, daher ohne eigene Bibliothek."""
+
     def open(self):
         import requests
         self.s = requests.Session()
@@ -335,6 +353,8 @@ class _WebDAV(_Target):
         self.s.close()
 
     def _req(self, method, url, ok=(200, 201, 204, 207), **kw):
+        """Anfrage mit Zeitgrenze. Weiterleitungen werden nicht verfolgt, damit Zugangsdaten nicht bei einem
+        anderen Server landen."""
         r = self.s.request(method, url, timeout=(CONNECT_TIMEOUT, TIMEOUT), allow_redirects=False, **kw)
         if r.status_code not in ok:
             hint = {301: " (Weiterleitung – Adresse genau so wie im Browser, ggf. mit https://)", 302: " (Weiterleitung – Adresse prüfen)",
@@ -344,6 +364,7 @@ class _WebDAV(_Target):
         return r
 
     def ensure_dir(self):
+        """Ordner anlegen, falls er fehlt; der übergeordnete muss vorhanden sein."""
         r = self._req("PROPFIND", self.base, ok=(207, 404), headers={"Depth": "0"})
         if r.status_code == 404:
             self._req("MKCOL", self.base, ok=(201,))
@@ -375,6 +396,7 @@ _CLASSES = {"smb": _SMB, "s3": _S3, "webdav": _WebDAV}
 
 
 def _target(c: dict) -> _Target:
+    """Ziel-Objekt passend zur eingestellten Art."""
     return _CLASSES[c["type"]](c["params"])
 
 
@@ -480,6 +502,7 @@ def _on_created(name: str, kind: str):
 
 
 def _loop():
+    """Abgleich nach jeder neuen Sicherung (_kick) und nach einem Fehler mit wachsender Pause."""
     _stop.wait(30)                     # nach dem Start einmal abgleichen (Nachholen)
     _kick.set()
     while not _stop.is_set():
@@ -499,6 +522,7 @@ def _loop():
 
 
 def last_error() -> str:
+    """Letzter Fehler für die Überwachung, leer wenn das Ziel ausgeschaltet ist."""
     return _state["last_error"] if cfg().get("enabled") else ""
 
 
@@ -507,6 +531,7 @@ def state() -> dict:
 
 
 def start():
+    """Thread starten und auf neue Sicherungen lauschen."""
     global _thread
     if not any(f is _on_created for f in backup.listeners):
         backup.listeners.append(_on_created)

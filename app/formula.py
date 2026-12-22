@@ -65,6 +65,7 @@ BUCKETS = 240       # Auflösung des Verlaufs je Zeitfenster (begrenzt Speicher 
 
 
 def _tokenize(text: str) -> list[tuple[str, str]]:
+    """Text in (Art, Wert) zerlegen: num, ref ([Variable]), str, name und op; am Ende steht immer „end“."""
     out, pos, text = [], 0, text.rstrip()
     while pos < len(text):
         m = _TOKEN.match(text, pos)
@@ -87,6 +88,9 @@ def _tokenize(text: str) -> list[tuple[str, str]]:
 
 
 class _Parser:
+    """Rekursiver Abstieg, je Vorrangstufe eine Methode: cmp, add, mul, unary, power, atom. Liefert einen
+    Baum aus Tupeln. Größe und Tiefe sind begrenzt, weil Formeln von Benutzern kommen."""
+
     def __init__(self, text: str):
         self.toks = _tokenize(text)
         self.i = 0
@@ -94,33 +98,39 @@ class _Parser:
         self.nodes = 0
 
     def peek(self, val=None):
+        """Nächstes Zeichen ansehen; mit val: Ist es dieser Operator?"""
         kind, v = self.toks[self.i]
         return v == val and kind == "op" if val is not None else (kind, v)
 
     def take(self):
+        """Nächstes Zeichen verbrauchen."""
         t = self.toks[self.i]
         self.i += 1
         return t
 
     def expect(self, val):
+        """Diesen Operator verlangen und verbrauchen, sonst Fehler mit Klartext."""
         if not self.peek(val):
             kind, v = self.toks[self.i]
             raise FormulaError(f"'{val}' erwartet, gefunden: {v or 'Ende der Formel'}")
         self.i += 1
 
     def node(self, *n):
+        """Knoten anlegen und mitzählen (Grenze MAX_NODES)."""
         self.nodes += 1
         if self.nodes > MAX_NODES:
             raise FormulaError("Formel zu lang")
         return n
 
     def parse(self):
+        """Ganze Formel lesen; danach darf nichts mehr folgen."""
         n = self.cmp()
         if self.toks[self.i][0] != "end":
             raise FormulaError(f"Unerwartet: {self.toks[self.i][1]}")
         return n
 
     def cmp(self):
+        """Vergleich, niedrigster Vorrang. Nur einer je Ebene: a < b < c ist ein Fehler."""
         left = self.add()
         kind, v = self.peek()
         if kind == "op" and v in ("<", "<=", ">", ">=", "==", "!="):
@@ -129,6 +139,7 @@ class _Parser:
         return left
 
     def add(self):
+        """Plus und Minus, linksassoziativ."""
         left = self.mul()
         while self.peek("+") or self.peek("-"):
             op = self.take()[1]
@@ -136,6 +147,7 @@ class _Parser:
         return left
 
     def mul(self):
+        """Mal, geteilt und Rest, linksassoziativ."""
         left = self.unary()
         while self.peek("*") or self.peek("/") or self.peek("%"):
             op = self.take()[1]
@@ -143,6 +155,7 @@ class _Parser:
         return left
 
     def unary(self):
+        """Vorzeichen. Bindet schwächer als die Potenz."""
         if self.peek("-") or self.peek("+"):
             op = self.take()[1]
             self._enter()
@@ -152,6 +165,7 @@ class _Parser:
         return self.power()
 
     def power(self):
+        """Potenz, bindet am stärksten."""
         base = self.atom()
         if self.peek("^"):
             self.take()
@@ -162,11 +176,14 @@ class _Parser:
         return base
 
     def _enter(self):
+        """Verschachtelungstiefe zählen, sonst könnte eine Formel mit tausenden Klammern den Python-Stapel
+        sprengen."""
         self.depth += 1
         if self.depth > MAX_DEPTH:
             raise FormulaError("Formel zu tief verschachtelt")
 
     def atom(self):
+        """Zahl, Variable, Text, Klammer oder Funktionsaufruf; prüft auch die Anzahl der Argumente."""
         kind, v = self.take()
         if kind == "num":
             return self.node("num", float(v))
@@ -243,12 +260,14 @@ def references(tree) -> list[str]:
 
 
 def _finite(x: float) -> float:
+    """Ergebnis prüfen: NaN und unendlich sollen nicht in der Datenbank landen."""
     if math.isnan(x) or math.isinf(x):
         raise ValueError("Ergebnis ist keine endliche Zahl")
     return x
 
 
 def _no_text(x) -> float:
+    """Text in einer Rechnung ablehnen, statt ihn still zu verketten oder zu vervielfachen."""
     if isinstance(x, str):
         raise ValueError(f"Mit Text kann nicht gerechnet werden: {x[:40]!r}")
     return x
@@ -375,6 +394,7 @@ def time_keys(tree) -> set[str]:
 
 
 def _num(x):
+    """Echte Zahl (kein Bool, nicht NaN oder unendlich)?"""
     return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
 
 
@@ -414,6 +434,7 @@ class TimeContext:
         self.changed = False
 
     def _get(self, key) -> dict:
+        """Zustand einer Zeitfunktion, bei Bedarf leer angelegt."""
         st = self.states.get(key)
         if not isinstance(st, dict):
             st = self.states[key] = {}

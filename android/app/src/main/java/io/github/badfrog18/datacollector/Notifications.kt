@@ -12,12 +12,14 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 
+// Meldungen der App. Zwei Kanäle, damit sich Alarme und Statusmeldungen in Android getrennt einstellen lassen.
 object Notifications {
     const val CH_ALARMS = "alarms"
     const val CH_STATUS = "status"
     private const val ID_OFFLINE = 1
     private const val ID_AUTH = 2
 
+    // Mehrfaches Anlegen schadet nicht, vorhandene Kanäle bleiben wie eingestellt.
     fun ensureChannels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
@@ -30,6 +32,7 @@ object Notifications {
         )
     }
 
+    // Ab Android 13 braucht es zusätzlich die Erlaubnis zur Laufzeit.
     fun allowed(ctx: Context): Boolean =
         (Build.VERSION.SDK_INT < 33 ||
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
@@ -61,6 +64,7 @@ object Notifications {
     }
 
     /** Stabile Benachrichtigungs-ID je Alarm-Schlüssel (limit:…, anomaly:…, fault:…). */
+    // Feste Nummer je Alarm, damit er später wieder entfernt werden kann; ab 1000 wegen der Status-Nummern.
     fun idFor(key: String) = 1000 + (key.hashCode() and 0x3fffffff)
 
     fun alarm(ctx: Context, key: String, title: String, text: String, sinceMs: Long?) =

@@ -38,10 +38,13 @@ def norm_obis(code: str) -> str:
 
 
 def short(code: str) -> str:
+    """OBIS-Kennzahl ohne Medium und Kanal: „1-0:1.8.0“ wird zu „1.8.0“."""
     return code.split(":", 1)[-1]
 
 
 def lookup(values: dict, wanted: str):
+    """Wert zu einer OBIS-Kennzahl. Lange und kurze Schreibweise passen zueinander, weil D0-Zähler oft nur
+    die kurze senden."""
     w = norm_obis(wanted)
     if w in values:
         return values[w]
@@ -53,6 +56,7 @@ def lookup(values: dict, wanted: str):
 
 
 def parse_d0(text: str) -> dict:
+    """D0-Telegramm (Text) in {OBIS: (Wert, Einheit)} zerlegen; kommt eine Kennzahl doppelt, zählt die erste."""
     out = {}
     for line in text.splitlines():
         m = _D0_LINE.match(line.strip(" \t\r\n\x02\x03"))
@@ -69,6 +73,8 @@ def parse_d0(text: str) -> dict:
 
 
 class SmlD0Plugin(ConnectionPlugin):
+    """Zähler-Lesekopf, direkt an der Schnittstelle oder über ein Netzwerk-Gateway."""
+
     type_id = "sml_d0"
     label = "Stromzähler (SML/D0-Lesekopf)"
     description = ("Liest moderne Messeinrichtungen und Stromzähler über einen optischen IR-Lesekopf "
@@ -178,6 +184,7 @@ class SmlD0Plugin(ConnectionPlugin):
         raise TimeoutError("Kein vollständiges D0-Telegramm empfangen – Lesekopf, Baudrate, Datenformat prüfen")
 
     def read(self, variables):
+        """Ein Telegramm enthält alle Werte, daher genügt einmal lesen."""
         values = self._telegram()
         out = {}
         for v in variables:
@@ -194,6 +201,7 @@ class SmlD0Plugin(ConnectionPlugin):
         return out
 
     def browse(self):
+        """Alle Kennzahlen aus einem Telegramm; Zählerstände werden gleich als Zähler vorbelegt."""
         items = []
         for code, (val, unit) in sorted(self._telegram().items()):
             name = NAMES.get(short(code), "")

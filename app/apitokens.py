@@ -24,6 +24,8 @@ MAX_DAYS = 3650
 
 
 class TokenError(ValueError):
+    """Ungültige Angabe beim Anlegen eines Tokens; der Text geht direkt an den Benutzer."""
+
     pass
 
 
@@ -36,6 +38,7 @@ def _db():
 
 
 def _row(r) -> dict:
+    """Datenbankzeile für die Ausgabe: ohne Hash, dafür mit expired."""
     d = dict(r)
     d.pop("token_hash", None)
     d["expired"] = bool(d["expires"] and d["expires"] < time.time())
@@ -43,6 +46,7 @@ def _row(r) -> dict:
 
 
 def list_tokens(user_id=None) -> list[dict]:
+    """Tokens mit Benutzername und Rolle, neueste zuerst; mit user_id nur die eines Benutzers."""
     q = ("SELECT t.*, u.username, u.role, u.enabled AS user_enabled FROM api_tokens t "
          "JOIN users u ON u.id=t.user_id")
     args = ()
@@ -84,6 +88,7 @@ def create(user_id: int, name: str, scope: str = "read", days: int | None = None
 
 
 def revoke(tid: int) -> bool:
+    """Token löschen. Es gilt ab der nächsten Anfrage nicht mehr. True = es gab das Token."""
     with store._lock:
         cur = _db().execute("DELETE FROM api_tokens WHERE id=?", (tid,))
         store.db().commit()
@@ -92,6 +97,7 @@ def revoke(tid: int) -> bool:
 
 
 def looks_like(token: str) -> bool:
+    """Erkennt eigene Tokens am Präfix, damit sie nicht als Passwort einer Basic-Anmeldung geprüft werden."""
     return (token or "").startswith(PREFIX)
 
 

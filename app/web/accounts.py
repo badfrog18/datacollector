@@ -340,6 +340,7 @@ async def ldap_recheck():
     return _ldap_state()
 
 
+# Domänen-Anmeldung mit einem Benutzer ausprobieren, ohne etwas zu speichern.
 class LdapTest(BaseModel):
     settings: LdapIn
     username: str

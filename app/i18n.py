@@ -35,6 +35,8 @@ def languages() -> dict[str, str]:
 
 
 def _load(code: str) -> dict:
+    """Sprachdatei laden und im Speicher behalten. Fehlt sie oder ist sie defekt: leer, dann bleibt der
+    deutsche Text."""
     if not CODE_RX.match(code or ""):
         return {}
     with _lock:
@@ -49,6 +51,8 @@ def _load(code: str) -> dict:
 
 
 def _patterns(code: str):
+    """Texte mit Platzhaltern als Suchmuster, damit auch fertig eingesetzte Meldungen („Port 502 zu“)
+    übersetzbar sind. Lange Muster zuerst, sie sind genauer."""
     key = "\x00pat:" + code
     with _lock:
         if key in _cache:
@@ -68,6 +72,8 @@ def _patterns(code: str):
 
 
 def _look(text: str, code: str, depth: int = 0):
+    """Übersetzung suchen: erst wörtlich, dann über Muster. Eingesetzte Teile werden ebenfalls übersetzt,
+    höchstens drei Ebenen tief."""
     d = _load(code)
     if text in d:
         return d[text]

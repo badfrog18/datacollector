@@ -9,6 +9,8 @@ from .base import ConnectionPlugin, Field
 
 
 class SimulatorPlugin(ConnectionPlugin):
+    """Testwerte ohne Gerät: Sinus, Zufall, Zähler oder Bool."""
+
     type_id = "simulator"
     label = "Simulator (Testwerte)"
     description = "Erzeugt Sinus-, Zufalls- und Zählerwerte zum Testen."

@@ -39,12 +39,16 @@ def local_token() -> str:
 
 # ---------- Passwörter ----------
 def hash_pw(pw: str) -> str:
+    """Passwort als PBKDF2 mit eigenem Salt; Verfahren und Runden stehen im Ergebnis, damit sie später
+    änderbar sind."""
     salt = secrets.token_bytes(16)
     dk = hashlib.pbkdf2_hmac("sha256", pw.encode(), salt, PBKDF2_ITER)
     return f"pbkdf2_sha256${PBKDF2_ITER}${salt.hex()}${dk.hex()}"
 
 
 def check_pw(pw: str, stored: str) -> bool:
+    """Passwort gegen den gespeicherten Hash prüfen, zeitkonstant. Ein unlesbarer Hash gilt als falsches
+    Passwort."""
     try:
         algo, it, salt, dk = stored.split("$")
         if algo != "pbkdf2_sha256":
@@ -64,6 +68,7 @@ def pw_outdated(stored: str) -> bool:
 
 
 def pw_problem(pw: str) -> str | None:
+    """Grund, warum das Passwort nicht angenommen wird, sonst None."""
     if len(pw or "") < 8:
         return "Passwort muss mindestens 8 Zeichen haben"
     return None
@@ -71,6 +76,7 @@ def pw_problem(pw: str) -> str | None:
 
 # ---------- Benutzer ----------
 def _user_row(r):
+    """Datenbankzeile in ein dict mit bool und Liste wandeln."""
     if not r:
         return None
     d = dict(r)
@@ -80,6 +86,7 @@ def _user_row(r):
 
 
 def public_user(u):
+    """Felder eines Benutzers für die Oberfläche, ohne Passwort-Hash."""
     out = {k: u[k] for k in ("id", "username", "display", "role", "source", "enabled", "views", "last_login")}
     out["ad_checked"] = u.get("ad_checked")
     out["ad_block"] = u.get("ad_block") or ""
@@ -92,6 +99,7 @@ def list_users():
 
 
 def get_user(uid=None, username=None):
+    """Benutzer über ID oder Name, None wenn es ihn nicht gibt."""
     with store._lock:
         if uid is not None:
             r = store.db().execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
@@ -101,6 +109,7 @@ def get_user(uid=None, username=None):
 
 
 def create_user(data):
+    """Benutzer anlegen, liefert die ID. Prüfungen (Name, Passwort, Rolle) macht der Aufrufer."""
     with store._lock:
         cur = store.db().execute(
             "INSERT INTO users(username,display,pw_hash,role,source,enabled,views) VALUES(?,?,?,?,?,?,?)",
@@ -111,6 +120,9 @@ def create_user(data):
 
 
 def update_user(uid, data):
+    """Nur die angegebenen Felder ändern. Sperren oder ein neues Passwort beendet alle Sitzungen des
+    Benutzers. Bei Änderungen an Rechten sorgt store.durable() dafür, dass sie auch einen Stromausfall
+    überstehen."""
     cols, vals = [], []
     for k in ("display", "pw_hash", "role", "enabled", "views", "last_login", "source", "lang", "ad_checked", "ad_block",
               "ad_login"):
@@ -141,6 +153,8 @@ def delete_user(uid):
 
 
 def admin_count(exclude=None):
+    """Anzahl aktiver Admins, optional ohne einen bestimmten. Verhindert, dass sich der letzte Admin selbst
+    aussperrt."""
     return sum(1 for u in list_users() if u["role"] == "admin" and u["enabled"] and u["id"] != exclude)
 
 
@@ -157,6 +171,8 @@ def auth_active() -> bool:
 
 # ---------- Sitzungen ----------
 def new_session(uid) -> str:
+    """Sitzung anlegen und Token liefern. Gespeichert wird nur der Hash, eine kopierte Datenbank öffnet also
+    keine Sitzung."""
     tok = secrets.token_urlsafe(32)
     with store._lock:
         now = time.time()
@@ -168,6 +184,7 @@ def new_session(uid) -> str:
 
 
 def session_user(tok):
+    """Benutzer zu einem Sitzungs-Token oder None. Verlängert die Sitzung bei Nutzung."""
     if not tok:
         return None
     h = hashlib.sha256(tok.encode()).hexdigest()
@@ -232,6 +249,7 @@ def ad_denied(u, cfg=None) -> str | None:
 
 
 def end_session(tok):
+    """Eine einzelne Sitzung beenden (Abmelden)."""
     if tok:
         with store._lock:
             store.db().execute("DELETE FROM sessions WHERE token=?", (hashlib.sha256(tok.encode()).hexdigest(),))
@@ -241,6 +259,7 @@ def end_session(tok):
 
 # Pseudo-Benutzer
 def env_admin():
+    """Notfall-Admin aus WEBUI_USER/WEBUI_PASSWORD, steht nicht in der Datenbank."""
     return {"id": 0, "username": ENV_USER, "display": "Notfall-Admin (WEBUI_PASSWORD)", "role": "admin",
             "source": "umgebung", "enabled": True, "views": [], "last_login": None}
 
@@ -250,6 +269,7 @@ _SETUP_CODE = ""
 
 
 def setup_code_file() -> str:
+    """Pfad der Datei mit dem Einrichtungscode, im Datenordner neben collector.db."""
     return os.path.join(os.path.dirname(os.path.abspath(store.DB_PATH)), "EINRICHTUNGSCODE.txt")
 
 
@@ -279,11 +299,13 @@ def announce_setup():
 
 
 def check_setup_code(code: str) -> bool:
+    """Einrichtungscode prüfen; ohne laufende Ersteinrichtung ist jeder Code falsch."""
     c = (code or "").strip().upper().replace(" ", "")
     return bool(_SETUP_CODE) and hmac.compare_digest(c, _SETUP_CODE)
 
 
 def setup_done():
+    """Ersteinrichtung abschließen: Code ungültig machen und Datei löschen."""
     global _SETUP_CODE
     _SETUP_CODE = ""
     try:
@@ -293,6 +315,7 @@ def setup_done():
 
 
 def local_window_admin():
+    """Benutzer des eigenen Windows-Fensters, das sich ohne Passwort über local_token() anmeldet."""
     return {"id": 0, "username": "Windows-Fenster", "display": "", "role": "admin", "source": "fenster",
             "enabled": True, "views": [], "last_login": None}
 
@@ -317,12 +340,14 @@ def locked(key) -> float:
 
 
 def failed(key):
+    """Fehlversuch merken. key ist z. B. „user:name“ oder „ip:adresse“."""
     _FAILS.setdefault(key, []).append(time.time())
     if len(_FAILS) > FAIL_KEYS_MAX:
         _prune_fails()
 
 
 def _prune_fails():
+    """Fehlversuche begrenzen, sonst könnte jemand mit vielen erfundenen Namen den Speicher füllen."""
     now = time.time()
     for k in [k for k, lst in _FAILS.items() if not lst or now - lst[-1] >= FAIL_WINDOW]:
         _FAILS.pop(k, None)
@@ -332,6 +357,7 @@ def _prune_fails():
 
 
 def cleared(key):
+    """Fehlversuche nach erfolgreicher Anmeldung vergessen."""
     _FAILS.pop(key, None)
 
 
@@ -351,10 +377,13 @@ def user_lock_key(username: str) -> str:
 
 # ---------- Anmeldung ----------
 class LoginError(Exception):
+    """Anmeldung abgelehnt; der Text wird dem Benutzer angezeigt."""
+
     pass
 
 
 def _norm_name(username: str) -> str:
+    """Benutzername ohne vorangestellte Domäne (Windows-Schreibweise mit Backslash)."""
     u = username.strip()
     if "\\" in u:          # DOMAENE\benutzer
         u = u.split("\\", 1)[1]
@@ -420,15 +449,19 @@ LDAP_DEFAULT = {
 
 
 def ldap_settings():
+    """Einstellungen der Domänen-Anmeldung, fehlende Werte aus LDAP_DEFAULT."""
     return {**LDAP_DEFAULT, **(store.get_setting("ldap", {}) or {})}
 
 
 def _esc(v: str) -> str:
+    """Eingabe für LDAP-Filter maskieren (Schutz gegen LDAP-Injection)."""
     from ldap3.utils.conv import escape_filter_chars
     return escape_filter_chars(v)
 
 
 def _server(cfg):
+    """ldap3-Server aus den Einstellungen. ldap3 wird erst hier geladen, weil es nur mit Domäne gebraucht
+    wird."""
     import ssl
     from ldap3 import Server, Tls
     host = cfg["server"].strip()
@@ -442,6 +475,8 @@ def _server(cfg):
 
 
 def _bind(cfg, user, password):
+    """Am Domänencontroller anmelden, liefert die offene Verbindung. Fehler kommen als verständlicher
+    LoginError."""
     from ldap3 import Connection, SIMPLE
     from ldap3.core.exceptions import LDAPException
     conn = Connection(_server(cfg), user=user, password=password, authentication=SIMPLE,
@@ -467,6 +502,7 @@ def _bind(cfg, user, password):
 
 
 def _group_dn(conn, cfg, name):
+    """DN einer Gruppe; ein eingetragener DN bleibt, wie er ist, ein Name wird gesucht."""
     if not name:
         return None
     if "=" in name:
@@ -501,6 +537,8 @@ def _ldap_name(cfg: dict, username: str) -> str:
 
 
 def ldap_authenticate(cfg, username, password, detail=False):
+    """Benutzer an der Domäne anmelden und Rolle aus den Gruppen bestimmen. Mit detail (Test in den
+    Einstellungen) kommt der Stand auch ohne passende Gruppe zurück, statt abzulehnen."""
     if not cfg.get("server") or not cfg.get("base_dn"):
         raise LoginError("Domänen-Anmeldung: Server und Basis-DN eintragen")
     username = _ldap_name(cfg, username)
@@ -574,6 +612,7 @@ def _zero_time(v) -> bool:
 
 
 def _account_name(entry) -> str:
+    """Kontoname des Verzeichniseintrags (AD: sAMAccountName, OpenLDAP: uid)."""
     for a in ("sAMAccountName", "uid"):
         if a in entry and entry[a].value not in (None, [], ""):
             return str(entry[a].value)
@@ -659,12 +698,14 @@ def list_views():
 
 
 def get_view(vid):
+    """Eine Ansicht oder None."""
     with store._lock:
         r = store.db().execute("SELECT * FROM views WHERE id=?", (vid,)).fetchone()
     return _view_row(r) if r else None
 
 
 def save_view(data, vid=None):
+    """Ansicht anlegen oder mit vid ändern, liefert die ID."""
     vals = (data["name"].strip(), data.get("target"), json.dumps(data.get("items", [])), int(data.get("range_s", 86400)),
             int(bool(data.get("split", True))), int(bool(data.get("shared", True))), data.get("period") or "")
     with store._lock:
@@ -683,6 +724,7 @@ def delete_view(vid):
 
 
 def views_for(user):
+    """Ansichten, die der Benutzer sehen darf: ab Bearbeiter alle, Betrachter nur geteilte und zugewiesene."""
     vs = list_views()
     if RANK.get(user["role"], 0) >= RANK["bearbeiter"]:
         return vs
@@ -704,6 +746,7 @@ def audit(username, action, detail=""):
 
 
 def list_audit(limit=300):
+    """Letzte Einträge des Änderungsprotokolls, neueste zuerst."""
     with store._lock:
         return [dict(r) for r in store.db().execute("SELECT * FROM audit ORDER BY id DESC LIMIT ?", (limit,))]
 

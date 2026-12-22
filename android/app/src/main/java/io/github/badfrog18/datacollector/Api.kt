@@ -6,6 +6,7 @@ import java.net.URL
 import org.json.JSONObject
 
 /** Fehler vom Server (code = HTTP-Status) oder Netzwerk (code = 0). */
+// code = HTTP-Status, 0 = Server nicht erreicht.
 class ApiException(val code: Int, message: String) : IOException(message)
 
 /**
@@ -68,6 +69,7 @@ class Api(private val base: String, private val token: String) {
 }
 
 /** InputStream.readNBytes gibt es erst ab API 33; begrenzt die Antwortgröße. */
+// Höchstens max Bytes lesen; readNBytes gibt es erst in neueren Android-Versionen.
 private fun java.io.InputStream.readNBytesCompat(max: Int): ByteArray {
     val out = java.io.ByteArrayOutputStream()
     val buf = ByteArray(8192)

@@ -40,6 +40,8 @@ listeners: list = []              # f(name, kind) nach jeder erfolgreichen Siche
 
 
 class BackupError(ValueError):
+    """Problem mit einer Sicherung; der Text wird angezeigt."""
+
     pass
 
 
@@ -53,11 +55,14 @@ def cfg() -> dict:
 
 
 def save_cfg(enabled: bool, hour: int, keep: int):
+    """Zeitplan speichern und gleich aufräumen, falls weniger Sicherungen behalten werden sollen."""
     store.set_setting("backup_cfg", {"enabled": bool(enabled), "hour": int(hour), "keep": int(keep)})
     prune()
 
 
 def backup_dir() -> str:
+    """Ordner der Sicherungen, wird bei Bedarf angelegt. Nur für den Collector lesbar, weil Zugangsdaten in
+    den Sicherungen stehen."""
     d = os.environ.get("BACKUP_DIR") or os.path.join(os.path.dirname(os.path.abspath(store.DB_PATH)), "backups")
     os.makedirs(d, exist_ok=True)
     if os.name == "posix":
@@ -79,6 +84,7 @@ def _path(name: str) -> str:
 
 
 def _new_name(kind: str) -> str:
+    """Freier Dateiname aus Art und Zeit, bei mehreren in derselben Sekunde mit Nummer."""
     base = f"{kind}-{time.strftime('%Y%m%d-%H%M%S')}"
     name, i = base + ".db", 1
     while os.path.exists(os.path.join(backup_dir(), name)):
@@ -88,6 +94,7 @@ def _new_name(kind: str) -> str:
 
 
 def _chmod(p):
+    """Datei nur für den eigenen Benutzer lesbar machen (unter Windows regeln das die Ordnerrechte)."""
     if os.name == "posix":
         try:
             os.chmod(p, 0o600)
@@ -110,6 +117,7 @@ def _meta(p) -> dict:
 
 
 def list_backups() -> list[dict]:
+    """Vorhandene Sicherungen, neueste zuerst. Fremde Dateien im Ordner werden übergangen."""
     out = []
     d = backup_dir()
     for f in os.listdir(d):
@@ -136,6 +144,8 @@ def create(kind: str = "manuell") -> dict:
 
 
 def _create_locked(kind: str) -> dict:
+    """Sicherung schreiben: erst in eine .tmp-Datei, dann umbenennen, damit nie eine halbe Sicherung in der
+    Liste steht."""
     global _last_error
     name = _new_name(kind)
     p = os.path.join(backup_dir(), name)
@@ -179,6 +189,7 @@ def _create_locked(kind: str) -> dict:
 
 
 def prune():
+    """Älteste automatische Sicherungen löschen. Von Hand angelegte und hochgeladene bleiben."""
     keep = cfg()["keep"]
     autos = [b for b in list_backups() if b["kind"] == "auto"]
     for b in autos[keep:]:
@@ -194,6 +205,7 @@ def delete(name: str):
 
 
 def path_for_download(name: str) -> str:
+    """Geprüfter Pfad einer Sicherung; _path lässt nur gültige Namen im Sicherungsordner zu."""
     return _path(name)
 
 
@@ -255,6 +267,7 @@ def check_file(p: str) -> dict:
 
 
 def save_upload(data: bytes) -> dict:
+    """Hochgeladene Sicherung prüfen und ablegen. Wiederhergestellt wird sie erst in einem eigenen Schritt."""
     if len(data) > MAX_UPLOAD:
         raise BackupError("Datei zu groß")
     name = _new_name("upload")
@@ -355,6 +368,7 @@ def _due(now: float | None = None) -> bool:
 
 
 def _loop():
+    """Prüft jede Minute, ob die tägliche Sicherung fällig ist."""
     while not _stop.wait(CHECK_S):
         try:
             if _due():
@@ -369,6 +383,7 @@ def last_error() -> str:
 
 
 def state() -> dict:
+    """Einstellungen und letzter Stand für die Oberfläche."""
     autos = [b for b in list_backups() if b["kind"] == "auto"]
     return {**cfg(), "dir": backup_dir(), "error": _last_error, "last_auto": autos[0]["created"] if autos else None}
 

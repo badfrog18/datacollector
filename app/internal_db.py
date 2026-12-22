@@ -73,6 +73,7 @@ CREATE TABLE IF NOT EXISTS werte (
 
 
 def _tags_json(tags: dict) -> str:
+    """Tags als JSON mit fester Reihenfolge, damit gleiche Tags auch dieselbe Reihe ergeben."""
     return json.dumps(tags, ensure_ascii=False, sort_keys=True)
 
 
@@ -85,6 +86,7 @@ def file_owner(params: dict, except_id: int | None = None) -> dict | None:
 
 
 def _clean(s) -> str:
+    """Steuerzeichen und NUL aus Namen und Texten entfernen."""
     return "".join(ch for ch in str(s) if ch >= " " or ch in "\t\n").replace("\x00", "")
 
 
@@ -104,6 +106,9 @@ def _val(v):
 
 
 class SqliteTarget(Target):
+    """Schreibziel „Interne Datenbank“. Schreiben läuft über eine dauerhafte Verbindung, jede Leseabfrage
+    öffnet eine eigene, schreibgeschützte."""
+
     type_id = TYPE_ID
     label = "Interne Datenbank (SQLite)"
     description = ("Speichert die Messwerte in einer Datei neben der Konfiguration, ohne eigenen Datenbankserver. "
@@ -142,6 +147,7 @@ class SqliteTarget(Target):
 
     @staticmethod
     def _max_mb_of(params) -> float:
+        """Eingestellte Höchstgröße in MB, 0 = unbegrenzt. ValueError bei ungültiger Eingabe."""
         v = params.get("max_mb")
         if v is None or v == "":
             return float(DEFAULT_MAX_MB)
@@ -155,6 +161,7 @@ class SqliteTarget(Target):
 
     @property
     def path(self) -> str:
+        """Pfad der Datei. validate() lässt nur Namen im Datenordner zu, keine Pfade."""
         self.validate(self.params)
         f = str(self.params.get("file") or DEFAULT_FILE).strip()
         return os.path.join(os.path.dirname(os.path.abspath(store.DB_PATH)), f)
@@ -197,6 +204,7 @@ class SqliteTarget(Target):
         return c
 
     def _conn(self) -> sqlite3.Connection:
+        """Schreibverbindung, beim ersten Zugriff geöffnet."""
         if self.conn is None:
             self.conn = self._open(create=True)
             self._sids = {}
@@ -229,6 +237,8 @@ class SqliteTarget(Target):
         return sid
 
     def write(self, records):
+        """Stapel in einer Transaktion schreiben. Derselbe Zeitpunkt einer Reihe wird ersetzt, ein Stapel aus
+        dem Puffer darf also ruhig zweimal kommen."""
         if not records:
             return
         with self._lock:
@@ -282,6 +292,7 @@ class SqliteTarget(Target):
         return (limit, False) if limit and limit <= disk else (disk, True)
 
     def size(self):
+        """Belegter Platz und Grenze (Höchstgröße oder freier Speicherplatz) für die Auslastungsanzeige."""
         c = self._open(create=False)
         try:
             limit, by_disk = self._limit(c)
@@ -322,6 +333,8 @@ class SqliteTarget(Target):
 
     @staticmethod
     def vacuum(c):
+        """Freie Seiten an das Dateisystem zurückgeben. Fehler sind unkritisch, der Platz wird sonst später
+        wiederverwendet."""
         try:
             c.execute("PRAGMA incremental_vacuum").fetchall()
         except sqlite3.Error:
@@ -338,6 +351,7 @@ class SqliteTarget(Target):
             return None
 
         def count(a, b, cap):
+            """Werte im Bereich zählen, aber nur bis cap: Genauer muss es nicht sein, und Zählen kostet Zeit."""
             n = 0
             for sid in sids:
                 n += c.execute("SELECT COUNT(*) FROM (SELECT 1 FROM werte WHERE sid=? AND zeit>=? AND zeit<? LIMIT ?)",
@@ -415,6 +429,8 @@ class SqliteTarget(Target):
         return c
 
     def _run_read(self, fn, empty):
+        """Leseabfrage auf eigener Verbindung ausführen; wird sie von der Zeitgrenze abgebrochen, kommt
+        TimeoutError. Ohne Datei: empty."""
         c = self._reader()
         if c is None:
             return empty
@@ -442,6 +458,8 @@ class SqliteTarget(Target):
         return out
 
     def history(self, measurement, connection, fields, start, end, bucket_s, agg="mean"):
+        """Verlauf je Feld, auf Raster von bucket_s verdichtet. agg: mean, max, min oder stats (Mittel, Min,
+        Max, Anzahl)."""
         bms = max(1, int(bucket_s)) * 1000
         t0, t1 = int(start * 1000), int(end * 1000)
         stats = agg == "stats"
@@ -461,6 +479,7 @@ class SqliteTarget(Target):
         return self._run_read(q, {f: [] for f in fields})
 
     def extremes(self, measurement, connection, fields, start, end):
+        """Exakte Kennwerte je Feld mit dem ersten Zeitpunkt von Minimum und Maximum."""
         t0, t1 = int(start * 1000), int(end * 1000)
 
         def q(c):
@@ -483,6 +502,7 @@ class SqliteTarget(Target):
         return self._run_read(q, {})
 
     def stored_fields(self, measurements, connection, start, end):
+        """Felder mit Werten im Zeitraum; reine Textfelder sind mit text markiert."""
         t0, t1 = int(start * 1000), int(end * 1000)
         ms = list(dict.fromkeys(measurements))
 
@@ -546,9 +566,11 @@ class SqliteBackend:
             pass
 
     def recover(self):
+        """Nichts nachzuholen: Verdichtet wird in einer Transaktion."""
         pass
 
     def units(self):
+        """Alles liegt in einer Datei, daher nur eine Einheit."""
         return [""]
 
     def oldest(self, unit, before):
@@ -556,6 +578,8 @@ class SqliteBackend:
         return lo / 1000 if lo is not None and lo < before * 1000 else None
 
     def compact(self, unit, a, b, iv, meters):
+        """Werte zwischen a und b je Raster iv zusammenfassen: Zähler Höchstwert, Zahlen Mittelwert, Text
+        letzter Wert."""
         a_ms, b_ms, ivms = int(a * 1000), int(b * 1000), int(iv) * 1000
         before = after = 0
         for sid, verb, feld in self.c.execute("SELECT id, verbindung, feld FROM serien").fetchall():

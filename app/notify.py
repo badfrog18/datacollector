@@ -76,10 +76,12 @@ CHANNEL_TYPES = {
 
 
 def _q(s):
+    """Wert für eine URL maskieren, auch „/“ und „@“."""
     return quote(str(s or ""), safe="")
 
 
 def build_url(ch: dict) -> str:
+    """Kanal-Einstellungen in die URL-Schreibweise von apprise übersetzen."""
     t, p = ch["type"], ch.get("params") or {}
     if t == "email":
         sec = p.get("security") or "STARTTLS"
@@ -136,11 +138,13 @@ DEFAULTS = {"enabled": True, "delay_min": 5, "recovery": True, "repeat_h": 0, "d
 
 
 def get_cfg() -> dict:
+    """Einstellungen mit Vorgaben ergänzt, Zugangsdaten im Klartext. Für die Oberfläche masked_cfg() nehmen."""
     cfg = {**DEFAULTS, **(store.get_setting("notify", {}) or {})}
     return cfg
 
 
 def masked_cfg() -> dict:
+    """Einstellungen für die Oberfläche, Zugangsdaten durch Sternchen ersetzt."""
     cfg = get_cfg()
     chans = []
     for ch in cfg["channels"]:
@@ -151,6 +155,9 @@ def masked_cfg() -> dict:
 
 
 def merge_channel(new: dict, old: dict | None) -> dict:
+    """Sternchen aus der Oberfläche durch die gespeicherten Zugangsdaten ersetzen. Bei neuem Kanaltyp oder
+    geänderter Adresse müssen sie neu eingegeben werden, sonst ließen sie sich an einen fremden Server
+    schicken."""
     from .secretutil import ADDRESS_KEYS, SecretReuseError, merge
     old_p = (old or {}).get("params", {})
     if old and new.get("type") != old.get("type") and SECRET in new.get("params", {}).values():
@@ -190,6 +197,8 @@ class Monitor:
         self._stop.set()
 
     def _run(self):
+        """Alle 10 s prüfen. Die drei Prüfungen sind einzeln abgesichert, damit ein Fehler die anderen nicht
+        aufhält."""
         while not self._stop.wait(10):
             try:
                 self.check()
@@ -205,10 +214,13 @@ class Monitor:
                 log.warning("Anomalie-Prüfung fehlgeschlagen: %s", e)
 
     def reset_alarm(self, rid: str):
+        """Zustand einer geänderten oder gelöschten Regel vergessen."""
         with self.lock:
             self.alarms.reset(rid)
 
     def check_alarms(self, now: float | None = None):
+        """Grenzwert-Regeln auswerten und Meldungen verschicken. Gesendet wird außerhalb der Sperre, weil das
+        dauern kann."""
         if self.get_values is None:
             return
         rules = alarms.get_rules()
@@ -239,6 +251,7 @@ class Monitor:
             self.last_send = {"ts": now, "title": title.split(": ", 1)[-1], "result": res}
 
     def check_anomalies(self, now: float | None = None):
+        """Anomalie-Regeln auswerten und Meldungen verschicken."""
         if self.get_values is None:
             return
         rules = anomaly.get_rules()
@@ -270,6 +283,8 @@ class Monitor:
             return self.alarms.snapshot(time.time())
 
     def check(self):
+        """Störungen von Verbindungen, Datenbanken usw. melden: nach der Verzögerung, dann als Erinnerung,
+        zuletzt die Entwarnung."""
         cfg = get_cfg()
         now = time.time()
         states = self.get_states()
@@ -310,6 +325,7 @@ class Monitor:
                 self.alerted.pop(key, None)
 
     def snapshot(self):
+        """Stand für die Oberfläche: was gestört ist, seit wann (min) und die letzte Meldung."""
         now = time.time()
         return {"disturbed": {k: round((now - t) / 60, 1) for k, t in self.since.items()},
                 "alerted": list(self.alerted), "last_send": self.last_send}

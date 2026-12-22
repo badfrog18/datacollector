@@ -27,6 +27,8 @@ MAX_BITS = 1000
 
 
 def _decode(regs: list[int], dtype: str, order: str, bit=None, length=None):
+    """Register in einen Wert wandeln. order nennt die Reihenfolge der Bytes (ABCD = Big-Endian); viele
+    Geräte tauschen Worte, manche auch Bytes."""
     if dtype == "BOOL":
         return bool((regs[0] >> int(bit or 0)) & 1)
     code = order[:4]
@@ -42,6 +44,7 @@ def _decode(regs: list[int], dtype: str, order: str, bit=None, length=None):
 
 
 def _to_int(text):
+    """Zahl aus einer Eingabe, dezimal oder hexadezimal mit 0x; None bei leerem Text."""
     text = str(text).strip()
     if not text:
         return None
@@ -65,6 +68,8 @@ TEMPLATE_FIELD = Field("template", "Gerätevorlage", "select", tpl.NONE, options
 
 
 class _ModbusBase(ConnectionPlugin):
+    """Gemeinsame Logik für TCP und RTU; Unterklassen liefern nur den Client."""
+
     supports_browse = True
     variable_fields = [
         Field("register_type", "Registertyp", "select", "Holding Register (FC3)", options=list(REG_TYPES)),
@@ -100,9 +105,11 @@ class _ModbusBase(ConnectionPlugin):
             self.client = None
 
     def browse(self):
+        """Modbus kann Register nicht auflisten, daher die Einträge der gewählten Gerätevorlage."""
         return tpl.browse_items(self.params.get("template"), self.params.get("address_base"))
 
     def _norm(self, v):
+        """Einstellungen einer Variable prüfen und in (Art, Unit, Adresse, Anzahl, Typ) umrechnen."""
         rtype = REG_TYPES.get(v.get("register_type") or "Holding Register (FC3)", v.get("register_type") or "holding")
         dtype = (v.get("datatype") or "UINT16").upper()
         if dtype not in TYPES:
@@ -122,6 +129,7 @@ class _ModbusBase(ConnectionPlugin):
         return rtype, unit, addr, count, dtype
 
     def _request(self, rtype, unit, start, count):
+        """Eine Leseanfrage; Fehlerantworten des Geräts werden zur Ausnahme."""
         c = self.client
         fn = {"holding": c.read_holding_registers, "input": c.read_input_registers,
               "coil": c.read_coils, "discrete": c.read_discrete_inputs}[rtype]
@@ -131,6 +139,8 @@ class _ModbusBase(ConnectionPlugin):
         return rr.bits[:count] if rtype in ("coil", "discrete") else rr.registers
 
     def read(self, variables):
+        """Lesen und SunSpec-Skalierung anwenden: Bei SunSpec steht der Zehnerexponent in einem eigenen
+        Register."""
         if self.client is None or not self.client.connected:
             raise ConnectionError("Modbus-Verbindung getrennt")
         # SunSpec-Skalierungsregister als zusätzliche INT16-Werte mitlesen
@@ -177,6 +187,7 @@ class _ModbusBase(ConnectionPlugin):
         return results
 
     def _read_raw(self, variables):
+        """Benachbarte Adressen zu möglichst wenigen Anfragen zusammenfassen."""
         results, groups = {}, {}
         for v in variables:
             try:
@@ -232,6 +243,8 @@ class _ModbusBase(ConnectionPlugin):
 
 
 class ModbusTcpPlugin(_ModbusBase):
+    """Modbus TCP: jede Verbindung mit eigenem Client."""
+
     type_id = "modbus_tcp"
     label = "Modbus TCP"
     description = ("Wechselrichter, Zähler, Wärmepumpen usw. über Modbus TCP (Port 502). "

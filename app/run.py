@@ -18,6 +18,7 @@ log = logging.getLogger("datacollector.run")
 
 
 def data_dir() -> str:
+    """Datenordner, dort liegt collector.db."""
     return os.path.dirname(os.path.abspath(os.environ.get("COLLECTOR_DB", "/data/collector.db")))
 
 
@@ -59,6 +60,7 @@ def self_signed(cert_path: str, key_path: str, names: list[str] | None = None):
 
 
 def tls_files() -> tuple[str, str] | None:
+    """Zertifikat und Schlüssel: eigene aus TLS_CERT/TLS_KEY, mit HTTPS=1 selbst signiert, sonst None (HTTP)."""
     if os.environ.get("TLS_CERT") and os.environ.get("TLS_KEY"):
         return os.environ["TLS_CERT"], os.environ["TLS_KEY"]
     if os.environ.get("HTTPS", "").strip().lower() in ("1", "true", "ja", "yes", "on"):
@@ -68,6 +70,8 @@ def tls_files() -> tuple[str, str] | None:
 
 
 def main():
+    """Webserver starten. X-Forwarded-Header zählen nur von FORWARDED_ALLOW_IPS, sonst könnte jeder Client
+    seine IP fälschen und die Sperre bei Fehlversuchen umgehen."""
     import uvicorn
     logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     port = int(os.environ.get("PORT", "8080"))

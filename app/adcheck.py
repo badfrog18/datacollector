@@ -46,11 +46,14 @@ def _candidates() -> list[dict]:
 
 
 def _tokens_of(uid) -> int:
+    """Anzahl der API-Tokens eines Benutzers, nur für den Text im Änderungsprotokoll."""
     with store._lock:
         return store.db().execute("SELECT COUNT(*) FROM api_tokens WHERE user_id=?", (uid,)).fetchone()[0]
 
 
 def _block(u, reason):
+    """Zugang sperren und Sitzungen beenden. True nur beim ersten Mal, damit dieselbe Sperre nicht jede Runde
+    neu im Änderungsprotokoll steht."""
     n = auth.end_sessions(u["id"])
     if u.get("ad_block") == reason:
         return False
@@ -62,6 +65,9 @@ def _block(u, reason):
 
 
 def _check_user(conn, cfg, u, resolved, now):
+    """Einen Benutzer mit dem Stand in der Domäne abgleichen: sperren, freigeben, Rolle und Anzeigename
+    übernehmen. True = in dieser Runde neu gesperrt. resolved merkt sich die Gruppen-DNs für die ganze
+    Runde."""
     info = auth.ldap_lookup(conn, cfg, u["username"], resolved, login=u.get("ad_login"))
     if info is None:
         return _block(u, "Domänenkonto nicht mehr vorhanden")
@@ -152,6 +158,8 @@ def kick():
 
 
 def _loop():
+    """Prüf-Thread: läuft alle TICK_S Sekunden an, prüft aber nur, wenn recheck_min abgelaufen ist oder
+    kick() kam."""
     while not _stop.is_set():
         try:
             cfg = auth.ldap_settings()
@@ -166,6 +174,7 @@ def _loop():
 
 
 def start():
+    """Prüf-Thread starten (mehrfacher Aufruf schadet nicht)."""
     global _thread
     if _thread and _thread.is_alive():
         return
@@ -175,5 +184,6 @@ def start():
 
 
 def stop():
+    """Prüf-Thread beenden. _kick weckt ihn aus der Wartezeit, sonst käme das Ende bis zu TICK_S später."""
     _stop.set()
     _kick.set()

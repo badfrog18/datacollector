@@ -72,6 +72,8 @@ HINTS = {
 
 
 def _chain(e: BaseException):
+    """Ausnahme samt aller verschachtelten Ursachen. Die eigentliche Ursache steckt bei requests, asyncua
+    usw. oft tief innen."""
     seen, todo = set(), [e]
     while todo:
         x = todo.pop()
@@ -116,16 +118,19 @@ def classify(e: BaseException | str) -> str | None:
 
 
 def _err_text(e: BaseException) -> str:
+    """Fehlertext für die Anzeige: mit Typ, Zugangsdaten maskiert, gekürzt."""
     msg = str(e).strip()
     return redact(f"{type(e).__name__}: {msg}" if msg else type(e).__name__)[:500]
 
 
 def _step(key, title, status, detail="", hint="", ms=None):
+    """Ein Schritt des Verbindungstests in der Form, die die Oberfläche erwartet."""
     return {"key": key, "title": title, "status": status, "detail": redact(detail), "hint": hint,
             "ms": round(ms, 1) if ms is not None else None}
 
 
 def _fail_step(key, title, e, t0, default_hint=""):
+    """Fehlgeschlagener Schritt mit Hinweis passend zur Fehlerart."""
     kind = classify(e)
     return _step(key, title, FAIL, _err_text(e), HINTS.get(kind, default_hint), (time.monotonic() - t0) * 1000)
 
@@ -136,6 +141,7 @@ def _resolve(host: str):
     box = {}
 
     def run():
+        """Eigener Thread, weil getaddrinfo keine Zeitgrenze kennt."""
         try:
             box["r"] = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
         except Exception as e:  # noqa: BLE001
@@ -166,6 +172,7 @@ def _source_ip(fam, ip, port) -> str | None:
 
 
 def _checksum(data: bytes) -> int:
+    """Internet-Prüfsumme (RFC 1071) für das ICMP-Paket."""
     if len(data) % 2:
         data += b"\0"
     s = sum(struct.unpack(f"!{len(data) // 2}H", data))
@@ -240,6 +247,8 @@ def _ping_cmd(ip: str):
 
 
 def _ping(ip: str):
+    """Ping über einen Socket; fehlt dafür das Recht oder klappt er nicht, über das Ping-Programm des
+    Systems."""
     if ":" in ip:  # IPv6: hier nicht unterstützt
         return None
     r = _ping_socket(ip)
@@ -251,6 +260,7 @@ def _ping(ip: str):
 
 
 def _tcp(ip: str, port: int):
+    """Port prüfen: Verbindung auf- und gleich wieder abbauen."""
     s = socket.create_connection((ip, port), timeout=TCP_TIMEOUT_S)
     s.close()
 
@@ -425,6 +435,7 @@ class RingHandler(logging.Handler):
         self.buf: collections.deque = collections.deque(maxlen=size)
 
     def emit(self, record):
+        """Meldung merken. Fehler werden verschluckt, das Protokollieren darf nie das Programm stören."""
         try:
             msg = record.getMessage()
             if "einrichtung" in msg.lower() or msg.startswith("====="):
@@ -445,12 +456,14 @@ STARTED = time.time()
 
 
 def install_log_handler():
+    """Ringpuffer ans Protokoll hängen (mehrfacher Aufruf schadet nicht)."""
     root = logging.getLogger()
     if LOG not in root.handlers:
         root.addHandler(LOG)
 
 
 def system_info(version: str) -> dict:
+    """Angaben zu System, Laufzeit und Speicherplatz für die Diagnose-Seite und die Metriken."""
     from .targets import buffer_dir
     info = {"version": version, "uptime_s": round(time.time() - STARTED), "python": platform.python_version(),
             "platform": f"{platform.system()} {platform.release()} ({platform.machine()})",

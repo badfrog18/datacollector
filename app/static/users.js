@@ -6,6 +6,7 @@
   const SRC = {lokal: "lokal", ad: "Domäne"};
   const fmtTs = t => t ? new Date(t * 1000).toLocaleString(DCI18N.locale()) : "–";
 
+  // Beim Öffnen des Reiters: Benutzerliste, danach alle anderen Karten der Seite.
   window.loadUsers = async function () {
     DATA = await api("/api/users");
     const vn = Object.fromEntries(DATA.views.map(v => [v.id, v.name]));
@@ -26,6 +27,8 @@
     loadLdap(); loadWebAccess(); loadAudit(); loadTokens();
   };
 
+  // Benutzer anlegen (ohne u) oder bearbeiten. Bei Domänen-Benutzern kommen Rolle und Passwort aus dem AD. Nach
+  // dem ersten Benutzer ist die Anmeldung aktiv, deshalb wird neu geladen.
   function editUser(u) {
     const isNew = !u;
     u = u || {username: "", display: "", role: DATA.users.length ? "betrachter" : "admin", enabled: true, views: [], source: "lokal"};
@@ -57,6 +60,7 @@
   // ---------- API-Tokens ----------
   let TOK = null;
   const SCOPE = {read: "nur lesen", write: "lesen und ändern"};
+  // Liste der API-Tokens. Das Token selbst kennt der Server nicht im Klartext, angezeigt wird nur das Ende.
   async function loadTokens() {
     TOK = await api("/api/tokens");
     $("#tokList").innerHTML = TOK.tokens.map(t => `<tr>
@@ -81,6 +85,7 @@
   }
   $("#tokHide").onclick = hideTokenOut;
   $$(".tab[data-view]").forEach(b => b.addEventListener("click", () => { if (b.dataset.view !== "users") hideTokenOut(); }));
+  // Alle 5 s nachsehen, ob das neue Token schon benutzt wurde (App gekoppelt), dann ausblenden.
   function watchTokenUse(id) {
     clearInterval(tokWatch);
     tokWatch = setInterval(async () => {
@@ -137,6 +142,7 @@
 
   // ---------- Domäne ----------
   const LF = () => $("#ldapForm");
+  // Domänen-Einstellungen ins Formular; die Feldnamen entsprechen denen der API.
   async function loadLdap() {
     const d = await api("/api/auth/ldap");
     const f = LF();
@@ -147,6 +153,7 @@
     }
     showRecheck(d.recheck_state);
   }
+  // Stand der regelmäßigen Neuprüfung: Sind Domänen-Benutzer noch aktiv und in ihrer Gruppe?
   function showRecheck(st) {
     const el = $("#ldapRecheckInfo");
     $("#ldapRecheckBtn").hidden = !st || !st.active;
@@ -160,6 +167,7 @@
     el.innerHTML = `<span>${esc(t)}</span>` + (st.blocked_users && st.blocked_users.length
       ? ` <span class="verr">${esc("Von der Domäne gesperrt: " + st.blocked_users.join(", "))}</span>` : "");
   }
+  // Leere Zahlenfelder weglassen, dann gilt der Standard des Servers.
   function readLdap() {
     const f = LF(), out = {};
     for (const el of f.elements) {
@@ -191,6 +199,7 @@
   };
 
   // ---------- Web-Zugang (Windows) ----------
+  // Karte nur unter Windows; dort lauscht das Programm sonst nur lokal.
   async function loadWebAccess() {
     const d = await api("/api/web-access");
     $("#webAccessCard").classList.toggle("hidden", !d.windows);
@@ -209,6 +218,7 @@
   };
 
   // ---------- Änderungsprotokoll ----------
+  // Wer hat wann was geändert (letzte 300 Einträge).
   async function loadAudit() {
     const rows = await api("/api/audit?limit=300");
     $("#auditList").innerHTML = rows.map(r => `<tr><td>${fmtTs(r.ts)}</td><td>${esc(r.username)}</td><td>${esc(r.action)}</td><td class="muted">${esc(r.detail)}</td></tr>`).join("")

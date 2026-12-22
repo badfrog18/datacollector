@@ -11,6 +11,8 @@ _DEFAULT_PORT = {"http": 80, "https": 443}
 
 
 def _new_session_class():
+    """Sitzungsklasse erst beim ersten Gebrauch bauen, damit requests nicht schon beim Programmstart geladen
+    wird."""
     import requests
     from requests.hooks import default_hooks
 
@@ -41,6 +43,7 @@ def _session_cls():
 
 
 def session(params: dict, auth_mode: str | None = None):
+    """HTTP-Sitzung mit Anmeldung, Zusatz-Headern und TLS-Einstellung aus den Verbindungsparametern."""
     from requests.auth import HTTPBasicAuth, HTTPDigestAuth
     s = _session_cls()()
     s.verify = params.get("verify_tls", "ja") != "nein"
@@ -68,6 +71,7 @@ def anon_session(params: dict):
 
 
 def _origin(url: str):
+    """Schema, Host und Port einer Adresse, um „gleicher Server“ zu prüfen."""
     p = urlsplit(url)
     scheme = p.scheme.lower()
     try:
@@ -90,6 +94,8 @@ def same_origin(base: str, url: str) -> bool:
 
 
 def get_json(sess, url, timeout, method="GET", body=None):
+    """Adresse abrufen, JSON oder ersatzweise Text zurückgeben. Fehlermeldungen zeigen die Adresse ohne
+    Abfrageteil."""
     shown = url.split("?", 1)[0]  # Abfrageteil kann Passwörter enthalten (Tasmota)
     r = sess.request(method, url, timeout=timeout, data=body.encode() if isinstance(body, str) and body else None)
     if r.status_code == 401:
@@ -103,6 +109,7 @@ def get_json(sess, url, timeout, method="GET", body=None):
 
 
 def extract(doc, path: str, dtype: str):
+    """Wert über den JSON-Pfad holen und in den gewünschten Datentyp wandeln."""
     val = json_path(doc, path) if path else doc
     if isinstance(val, (dict, list)) and not path:
         raise ValueError("Antwort ist JSON – bitte JSON-Pfad angeben")
@@ -110,6 +117,7 @@ def extract(doc, path: str, dtype: str):
 
 
 def leaves_items(doc, make_params, prefix_label=""):
+    """Alle Einzelwerte eines JSON-Dokuments als Einträge für die Variablensuche."""
     items = []
     if isinstance(doc, (dict, list)):
         for path, val in _leaves(doc):

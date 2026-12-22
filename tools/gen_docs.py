@@ -34,14 +34,17 @@ H = {
 
 
 def t(text, lang):
+    """Text übersetzen, Deutsch bleibt wie er ist."""
     return i18n.tr(text, lang) if lang != "de" and text else text
 
 
 def cell(s):
+    """Text für eine Markdown-Tabelle: Trennstriche maskieren, einzeilig."""
     return str(s).replace("|", "\\|").replace("\n", " ").strip()
 
 
 def table(fields, lang):
+    """Tabelle der Einstellungen aus den Feldern eines Plugins oder Ziels."""
     h = H[lang]
     rows = [f"| {h['field']} | {h['def']} | {h['help']} |", "|---|---|---|"]
     for f in fields:
@@ -57,6 +60,7 @@ def table(fields, lang):
 
 
 def render(kind, key, lang):
+    """Inhalt eines Blocks: Verbindung (conn) oder Schreibziel."""
     h = H[lang]
     if kind == "conn":
         p = REGISTRY.get(key)
@@ -78,6 +82,7 @@ def render(kind, key, lang):
 
 
 def main(check=False):
+    """Alle Wiki-Seiten durchgehen; mit check nur melden, was veraltet ist."""
     load_plugins()
     stale = []
     for lang in ("de", "en"):

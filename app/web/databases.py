@@ -155,6 +155,7 @@ async def retention_preview(tid: int):
         raise HTTPException(502, diag.redact(f"{type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}")[:400])
 
 
+# Der Fingerabdruck belegt, welche Einstellungen der Benutzer in der Vorschau gesehen hat.
 class RetentionConfirm(BaseModel):
     fingerprint: str
 

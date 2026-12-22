@@ -28,6 +28,7 @@ IFX = "1.3.6.1.2.1.31.1.1.1."
 
 
 def _convert(val, dtype):
+    """SNMP-Typ in Zahl oder Text wandeln. Nicht druckbare Bytes werden als Hex dargestellt."""
     from pysnmp.proto import rfc1902
     cls = type(val).__name__
     if cls in ("NoSuchObject", "NoSuchInstance", "EndOfMibView", "Null"):
@@ -53,6 +54,8 @@ def _convert(val, dtype):
 
 
 class SnmpPlugin(ConnectionPlugin):
+    """SNMP-Gerät. pysnmp arbeitet mit asyncio; die Aufrufe laufen einzeln in einer eigenen Ereignisschleife."""
+
     type_id = "snmp"
     transport = "udp"
     label = "SNMP"
@@ -115,6 +118,7 @@ class SnmpPlugin(ConnectionPlugin):
         self._get(["1.3.6.1.2.1.1.3.0"])
 
     def disconnect(self):
+        """Offene Aufgaben von pysnmp abbrechen, sonst bleiben sie nach dem Schließen der Schleife hängen."""
         try:
             if self.engine is not None:
                 self.engine.close_dispatcher()
@@ -133,6 +137,7 @@ class SnmpPlugin(ConnectionPlugin):
         self.loop = self.engine = None
 
     def _get(self, oids):
+        """Mehrere OIDs mit einer Anfrage lesen."""
         h = self.h
         err, status, index, binds = self._run(h.get_cmd(
             self.engine, self.auth, self.target, h.ContextData(), *[h.ObjectType(h.ObjectIdentity(o)) for o in oids]))
@@ -145,6 +150,7 @@ class SnmpPlugin(ConnectionPlugin):
         return [b[1] for b in binds]
 
     def read(self, variables):
+        """In Gruppen lesen; schlägt eine wegen einer fehlenden OID fehl, wird diese Gruppe einzeln gelesen."""
         out, todo = {}, []
         for v in variables:
             oid = str(v.get("oid") or "").strip().lstrip(".")
@@ -180,6 +186,7 @@ class SnmpPlugin(ConnectionPlugin):
         return out
 
     def _rate(self, vid, val, now):
+        """Änderung pro Sekunde aus zwei Zählerständen, Überlauf wird berücksichtigt. None beim ersten Wert."""
         cls = type(val).__name__
         if cls in ("NoSuchObject", "NoSuchInstance", "EndOfMibView", "Null"):
             raise KeyError("OID nicht vorhanden")
@@ -236,6 +243,7 @@ class SnmpPlugin(ConnectionPlugin):
 
     @staticmethod
     def _txt(v):
+        """Wert als Text, leer wenn er fehlt."""
         try:
             return str(_convert(v, "text"))
         except Exception:
@@ -371,6 +379,7 @@ class SnmpPlugin(ConnectionPlugin):
         return items
 
     def _browse_raw(self):
+        """Alle OIDs unterhalb von browse_root ohne Deutung auflisten."""
         root = (self.params.get("browse_root") or "1.3.6.1.2.1").strip().lstrip(".")
         items = []
         for o, val in self._walk(root, MAX_BROWSE * 3).items():

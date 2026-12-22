@@ -10,12 +10,14 @@
     {dateStyle: "short", timeStyle: "short"}) : "–";
   const msg = t => { $("#rpResult").textContent = t ? DCI18N.t(t) : ""; };
 
+  // Variablen-Id → {v: Variable, c: Verbindung}. Berichte speichern nur die Id.
   function allVars() {
     const out = new Map();
     for (const c of (typeof CONNS !== "undefined" ? CONNS : [])) for (const v of c.variables) out.set(v.id, {v, c});
     return out;
   }
 
+  // Beim Öffnen des Reiters und nach jeder Änderung. Bearbeiten und Senden sieht nur der Admin.
   window.loadReports = async function () {
     try { R = await api("/api/reports"); } catch (e) { msg(e.message); return; }
     if (!META) META = await api("/api/history/series").catch(() => ({targets: []}));
@@ -67,6 +69,7 @@
     });
   };
 
+  // Gewählter Zeitraum für die API; leer = letzter abgeschlossener Zeitraum.
   function whichBody() {
     const w = $("#rpWhich").value;
     if (w === "current") return {date: new Date().toLocaleDateString("sv")};   // sv = JJJJ-MM-TT
@@ -74,6 +77,7 @@
     return {};
   }
 
+  // Per fetch statt Link, weil der Kopf X-DC mitmuss und Fehler auf der Seite erscheinen sollen.
   async function download(base, format) {
     msg("Bericht wird erstellt …");
     const body = {...base, ...whichBody(), format, lang: DCI18N.lang()};
@@ -95,6 +99,7 @@
     msg("");
   }
 
+  // Formular in das Format der API umsetzen, für Speichern und Vorschau gleich.
   function formBody(form, id) {
     const e = form.elements;
     return {id: id || "", name: e.name.value, enabled: e.enabled.checked, target: Number(e.target.value),
@@ -104,6 +109,7 @@
       channels: $$("input[name=ch]:checked", form).map(x => x.value), lang: e.lang.value};
   }
 
+  // Bericht anlegen (ohne r) oder bearbeiten; die Vorschau geht auch ohne Speichern.
   async function editReport(r) {
     META = await api("/api/history/series").catch(() => META || {targets: []});
     if (!LANGS) LANGS = (await api("/api/i18n").catch(() => ({}))).languages || {de: "Deutsch"};

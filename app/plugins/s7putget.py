@@ -10,6 +10,9 @@ from . import _s7common as s7c
 
 
 class S7PutGetPlugin(ConnectionPlugin):
+    """S7-300/400 und ältere über PUT/GET. Nur absolute Adressen, bei S7-1200/1500 nur nicht optimierte
+    Bausteine."""
+
     type_id = "s7putget"
     label = "Siemens S7 (PUT/GET, klassisch)"
     description = ("S7-300/400/1200/1500 über S7comm. In TIA 'PUT/GET erlauben' und "
@@ -46,9 +49,11 @@ class S7PutGetPlugin(ConnectionPlugin):
             self.client = None
 
     def _read(self, area, db, start, size):
+        """Bytes aus einem Speicherbereich lesen."""
         from s7 import Area
         a = {"DB": Area.DB, "M": Area.MK, "I": Area.PE, "Q": Area.PA}[area]
         return self.client.read_area(a, db, start, size)
 
     def read(self, variables):
+        """Nahe Adressen zusammen lesen, höchstens 200 Byte je Anfrage, damit sie in ein Telegramm passen."""
         return s7c.read_grouped(variables, self._read, max_span=200)

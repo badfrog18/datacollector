@@ -21,6 +21,9 @@ MANUAL_RELOAD_MIN_S = 10   # Neuladen per Button/API/MCP höchstens so oft (jede
 
 
 class S7PlusPlugin(ConnectionPlugin):
+    """S7-1200/1500 über S7CommPlus: symbolischer Zugriff, auch auf optimierte Bausteine, ohne
+    PUT/GET-Freigabe."""
+
     type_id = "s7plus"
     label = "Siemens S7 (S7CommPlus)"
     description = ("S7-1200 (auch G2) und S7-1500 über S7CommPlus. Symbolischer Zugriff auch auf "
@@ -120,6 +123,8 @@ class S7PlusPlugin(ConnectionPlugin):
             self.client = None
 
     def _read_abs(self, area, db, start, size):
+        """Bytes aus einem Bereich lesen; nur für absolute Adressen (nicht optimierte Bausteine, Merker,
+        E/A)."""
         if area == "DB":
             return self.client.db_read(db, start, size)
         from s7commplus.protocol import Ids
@@ -205,6 +210,7 @@ class S7PlusPlugin(ConnectionPlugin):
         return isinstance(r, Exception) and not isinstance(r, KeyError)
 
     def _read_one(self, name):
+        """Ein Symbol einzeln lesen, Fehler als Rückgabe; bei unbekanntem Namen mit Hinweis auf ähnliche."""
         try:
             return self._value(name, self.client.read_value(name))
         except KeyError:
@@ -229,6 +235,7 @@ class S7PlusPlugin(ConnectionPlugin):
         return ValueError(msg)
 
     def read(self, variables):
+        """Symbole gesammelt lesen, absolute Adressen gruppiert nach Bereich."""
         symbolic = [v for v in variables if not s7c.is_absolute(v["address"])]
         absolute = [v for v in variables if s7c.is_absolute(v["address"])]
         results = {}
@@ -257,6 +264,8 @@ class S7PlusPlugin(ConnectionPlugin):
         return results
 
     def _catalog_names(self) -> list[str]:
+        """Bekannte Symbolnamen für Vorschläge bei Tippfehlern. Greift auf ein internes Feld der Bibliothek
+        zu, daher abgesichert."""
         try:
             return [t.name for t in (self.client._symbol_catalog or [])]
         except Exception:
@@ -289,6 +298,7 @@ class S7PlusPlugin(ConnectionPlugin):
         return out
 
     def info(self):
+        """Verbindungsdaten für die Oberfläche; was die CPU nicht liefert, fehlt."""
         c = self.client
         d = {}
         for attr in ("tls_active", "protocol_version", "protection_level"):

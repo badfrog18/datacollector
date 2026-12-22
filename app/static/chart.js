@@ -1,6 +1,7 @@
 "use strict";
 // Gemeinsame Diagramm-Bausteine für Verlauf (Hauptseite) und Betrachter-Seite (/ansicht)
 window.DCChart = (() => {
+  // Kurvenfarben für helle und dunkle Darstellung, feste Reihenfolge.
   const PAL_LIGHT = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"];
   const PAL_DARK = ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"];
   const dark = () => matchMedia("(prefers-color-scheme: dark)").matches;
@@ -13,6 +14,7 @@ window.DCChart = (() => {
   // Lücken: 0 = alle Werte verbinden, sonst Abstand in Sekunden, ab dem die Linie unterbrochen wird (Ausfall)
   const GAP_KEY = "dc_gap";
   const gapS = () => +(localStorage.getItem(GAP_KEY) || 0);
+  // Auswahlfeld für die Lückenanzeige; die Wahl merkt sich der Browser.
   function gapSelect(sel, onChange) {
     if (!sel) return;
     sel.innerHTML = [[0, "Werte immer verbinden"], [900, "Lücke ab 15 min zeigen"], [3600, "Lücke ab 1 h zeigen"], [21600, "Lücke ab 6 h zeigen"]]
@@ -93,6 +95,8 @@ window.DCChart = (() => {
   /* render(box, {groups, series, start, end, onZoom, onReset, tall})
      groups: [{title, items: [{k, label, color}]}] – eine Karte pro Gruppe
      Rückgabe: Liste der uPlot-Objekte */
+  // Linien-Diagramme zeichnen, je Gruppe eine Karte. Gibt die uPlot-Objekte zurück: Der Aufrufer muss sie vor dem
+  // nächsten Zeichnen mit destroy() freigeben.
   function render(box, o) {
     box.innerHTML = "";
     const plots = [];
@@ -146,6 +150,7 @@ window.DCChart = (() => {
     return plots;
   }
 
+  // Angezeigte Werte als CSV: Semikolon und BOM, damit Excel Spalten und Umlaute richtig erkennt.
   function csv(filename, head, keys, series) {
     const data = align(keys, series, 0);
     const rows = data[0].map((t, i) => [new Date(t * 1000).toISOString(), ...keys.map((_, j) => data[j + 1][i] ?? "")].join(";"));
@@ -167,6 +172,7 @@ window.DCChart = (() => {
       : d.toLocaleDateString(L, {day: "2-digit", month: "2-digit", year: "numeric"});
   }
 
+  // Verbrauch als Balken, Aufbau und Rückgabe wie render.
   function renderBars(box, o) {
     box.innerHTML = "";
     const plots = [];
@@ -231,6 +237,7 @@ window.DCChart = (() => {
     return plots;
   }
 
+  // Balken als CSV, zusätzlich mit den Zählerständen am Anfang und Ende jedes Zeitraums.
   function csvBars(filename, items, bars, period) {
     const head = ["von", "bis", ...items.flatMap(s => [`${s.name} verbrauch`, `${s.name} stand_von`, `${s.name} stand_bis`])];
     const first = bars[items[0].k] || [];

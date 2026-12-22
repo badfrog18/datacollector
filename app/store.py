@@ -142,10 +142,13 @@ def durable():
 
 
 def _vars_changed():
+    """Zwischenspeicher der Variablen verwerfen, nach jeder Änderung an ihnen."""
     _var_cache.clear()
 
 
 def db():
+    """Gemeinsame Verbindung, beim ersten Zugriff geöffnet. Dabei werden fehlende Spalten älterer Versionen
+    ergänzt, so läuft ein Update ohne eigenen Schritt."""
     global _db
     with _lock:
         if _db is None:
@@ -255,6 +258,7 @@ def _migrate_influx(c):
 
 
 def _row(r, json_cols=("params", "tags", "targets", "write", "meter")):
+    """Datenbankzeile als dict, JSON-Spalten ausgepackt."""
     d = dict(r)
     for k in json_cols:
         if k in d:
@@ -272,6 +276,7 @@ def get_setting(key, default=None):
 
 
 def set_setting(key, value):
+    """Einstellung speichern (als JSON), vorhandene wird ersetzt."""
     with _lock:
         db().execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                      (key, json.dumps(value)))
@@ -285,6 +290,8 @@ VAR_COLS = ("name", "enabled", "measurement", "tags", "scale", "offset", "params
 
 
 def _prep(data, cols):
+    """Eingaben auf bekannte Spalten reduzieren und in Datenbankwerte wandeln. Die Spaltennamen im SQL kommen
+    damit nie vom Benutzer."""
     out = {}
     for k in cols:
         if k in data:
@@ -341,6 +348,7 @@ def get_connection(cid):
 
 
 def create_connection(data):
+    """Verbindung anlegen, liefert die ID."""
     d = _prep(data, CONN_COLS)
     with _lock:
         cur = db().execute(f"INSERT INTO connections({','.join(d)}) VALUES({','.join('?' * len(d))})", tuple(d.values()))
@@ -365,6 +373,7 @@ def _drop_var_states(vids):
 
 
 def delete_connection(cid):
+    """Verbindung löschen; ihre Variablen gehen über den Fremdschlüssel mit, deren Zustände hier."""
     with _lock:
         vids = [r[0] for r in db().execute("SELECT id FROM variables WHERE connection_id=?", (cid,))]
         db().execute("DELETE FROM connections WHERE id=?", (cid,))
@@ -387,6 +396,7 @@ def get_target(tid):
 
 
 def create_target(data):
+    """Schreibziel anlegen, liefert die ID."""
     d = _prep(data, TARGET_COLS)
     with _lock:
         cur = db().execute(f"INSERT INTO targets({','.join(d)}) VALUES({','.join('?' * len(d))})", tuple(d.values()))
@@ -432,6 +442,7 @@ def get_variable(vid):
 
 
 def create_variable(cid, data):
+    """Variable anlegen, liefert die ID."""
     d = _prep(data, VAR_COLS)
     d["connection_id"] = cid
     with _lock:
@@ -452,6 +463,7 @@ def update_variable(vid, data):
 
 
 def delete_variable(vid):
+    """Variable samt gespeichertem Zustand (Zähler, Formel) löschen. Werte in der Datenbank bleiben."""
     with _lock:
         db().execute("DELETE FROM variables WHERE id=?", (vid,))
         _drop_var_states([vid])
@@ -489,6 +501,8 @@ def export_all():
 
 
 def import_all(data, replace=False):
+    """Konfiguration aus einem Export übernehmen. IDs werden neu vergeben und Verweise umgeschrieben; mit
+    replace fallen vorhandene Verbindungen vorher weg."""
     with _lock:
         if replace:
             db().execute("DELETE FROM connections")

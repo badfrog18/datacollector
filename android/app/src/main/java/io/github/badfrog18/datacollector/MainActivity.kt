@@ -66,6 +66,7 @@ class MainActivity : ComponentActivity() {
         if (::web.isInitialized) web.saveState(outState)
     }
 
+    // WebView so eng wie möglich: kein Dateizugriff, keine Fenster, keine gemischten Inhalte.
     @SuppressLint("SetJavaScriptEnabled")
     private fun setupWebView() {
         setAuthCookie()
@@ -112,6 +113,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // Die WebUI meldet sich mit dem App-Token per Cookie an. HttpOnly, damit Skripte der Seite es nicht lesen
+    // können.
     private fun setAuthCookie() {
         val cm = CookieManager.getInstance()
         cm.setAcceptCookie(true)
@@ -126,6 +129,7 @@ class MainActivity : ComponentActivity() {
         cm.flush()
     }
 
+    // Nur Seiten des gekoppelten Servers bleiben in der App. Fehlender Port = Standardport des Schemas.
     private fun sameOrigin(u: Uri): Boolean {
         val b = Uri.parse(base)
         return u.scheme == b.scheme && u.host.equals(b.host, true) && effPort(u) == effPort(b)
@@ -133,6 +137,7 @@ class MainActivity : ComponentActivity() {
 
     private fun effPort(u: Uri) = if (u.port != -1) u.port else if (u.scheme == "https") 443 else 80
 
+    // Fremde Links im Browser öffnen, aber nur harmlose Schemas (kein intent: oder file:).
     private fun openExternal(u: Uri) {
         if (u.scheme != "http" && u.scheme != "https" && u.scheme != "mailto") return
         try {
@@ -142,6 +147,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // Nur bekannte Seiten laden, alles andere führt zum Dashboard.
     private fun load(path: String) {
         errorBox.visibility = View.GONE
         web.visibility = View.VISIBLE
@@ -155,6 +161,7 @@ class MainActivity : ComponentActivity() {
         errorBox.visibility = View.VISIBLE
     }
 
+    // Token gilt nicht mehr: erklären und neu koppeln anbieten.
     private fun showAuthProblem() {
         showError(getString(R.string.error_auth))
         AlertDialog.Builder(this)

@@ -18,6 +18,9 @@ _BUS_LOCK = threading.Lock()
 
 
 class ModbusRtuPlugin(_ModbusBase):
+    """Modbus RTU. Mehrere Verbindungen am selben Bus teilen sich Schnittstelle und Sperre, denn auf RS485
+    darf immer nur einer fragen."""
+
     type_id = "modbus_rtu"
     label = "Modbus RTU (RS485)"
     description = ("Zähler, Wärmepumpen, Wechselrichter usw. am RS485-Bus – über einen USB-RS485-Adapter "
@@ -39,6 +42,7 @@ class ModbusRtuPlugin(_ModbusBase):
     ]
 
     def _key(self):
+        """Kennung des Busses: Schnittstelle oder Gateway-Adresse."""
         p = self.params
         if p.get("mode") == GATEWAY:
             if not (p.get("host") or "").strip():
@@ -67,6 +71,7 @@ class ModbusRtuPlugin(_ModbusBase):
         return super().endpoint()
 
     def connect(self):
+        """Bus beim ersten Benutzer öffnen und mitzählen, wer ihn verwendet."""
         key = self._key()
         with _BUS_LOCK:
             bus = _BUS.get(key)
@@ -81,6 +86,7 @@ class ModbusRtuPlugin(_ModbusBase):
             self.client, self.lock, self._bus_key = bus["client"], bus["lock"], key
 
     def disconnect(self):
+        """Abmelden; der letzte Benutzer schließt den Bus."""
         key = getattr(self, "_bus_key", None)
         if key is None:
             return

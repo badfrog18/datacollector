@@ -29,6 +29,7 @@ class Store(context: Context) {
         get() = p.getString(K_URL, null)
         private set(v) = p.edit().putString(K_URL, v).apply()
 
+    // null = nicht gekoppelt oder nicht mehr entschlüsselbar.
     val token: String?
         get() {
             val enc = p.getString(K_TOKEN, null) ?: return null
@@ -71,10 +72,12 @@ class Store(context: Context) {
         get() = p.getInt(K_OFFLINE, 60)
         set(v) = p.edit().putInt(K_OFFLINE, v.coerceAtLeast(0)).apply()
 
+    // Schon gemeldete Alarme, damit jeder nur einmal erscheint.
     var knownAlarms: Set<String>
         get() = p.getStringSet(K_KNOWN, emptySet()) ?: emptySet()
         set(v) = p.edit().putStringSet(K_KNOWN, HashSet(v)).apply()
 
+    // Letzte Antwort des Servers (ms), Grundlage für „Server nicht erreichbar“.
     var lastOk: Long
         get() = p.getLong(K_LAST_OK, 0L)
         set(v) = p.edit().putLong(K_LAST_OK, v).apply()
@@ -87,6 +90,7 @@ class Store(context: Context) {
         get() = p.getBoolean(K_AUTH_N, false)
         set(v) = p.edit().putBoolean(K_AUTH_N, v).apply()
 
+    // Neue Kopplung speichern und den Merkzustand der vorherigen zurücksetzen.
     fun pair(url: String, token: String, user: String, role: String, tokenName: String) {
         p.edit()
             .putString(K_URL, url)
@@ -102,6 +106,7 @@ class Store(context: Context) {
             .apply()
     }
 
+    // Alles löschen, auch den Schlüssel im Keystore.
     fun unpair() {
         p.edit().clear().apply()
         try {
@@ -119,6 +124,7 @@ class Store(context: Context) {
     fun removeWidget(id: Int) = p.edit().remove("w_$id").remove("wc_$id").apply()
 
     // ---------- Keystore ----------
+    // Schlüssel aus dem Keystore, beim ersten Mal erzeugen.
     private fun key(): SecretKey {
         val ks = KeyStore.getInstance(KEYSTORE).apply { load(null) }
         (ks.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
@@ -133,6 +139,7 @@ class Store(context: Context) {
         return gen.generateKey()
     }
 
+    // Ergebnis = IV + verschlüsselte Daten; der IV ist jedes Mal neu und nicht geheim.
     private fun encrypt(plain: String): String {
         val c = Cipher.getInstance(TRANSFORM)
         c.init(Cipher.ENCRYPT_MODE, key())

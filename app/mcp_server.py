@@ -61,6 +61,8 @@ class MCP(MCPServer):
     """Werkzeugliste je nach Recht filtern (Konfig-Werkzeuge nur mit Schreibrecht sichtbar)."""
 
     async def _handle_list_tools(self, ctx, params) -> ListToolsResult:
+        """Werkzeuge, die etwas ändern, nur denen zeigen, die sie auch aufrufen dürfen. Geprüft wird beim
+        Aufruf trotzdem noch einmal."""
         tools = await self.list_tools()
         if not _can_configure(_user_var.get()):
             tools = [t for t in tools if t.name not in WRITE_TOOLS]
@@ -88,6 +90,7 @@ def _can_configure(user: dict | None) -> bool:
 
 
 def _user() -> dict:
+    """Angemeldeter Benutzer des laufenden Aufrufs; Betrachter haben keinen Zugriff."""
     u = _user_var.get()
     if not u or u.get("role") not in ("admin", "bearbeiter"):
         raise ToolError("Not authorized")
@@ -95,17 +98,21 @@ def _user() -> dict:
 
 
 def _who(u: dict) -> str:
+    """Name für das Änderungsprotokoll, mit dem verwendeten Token."""
     tok = u.get("_token")
     return u["username"] + (f" (Token „{tok['name']}“)" if tok else "")
 
 
 class _Rate:
+    """Begrenzt Aufrufe je Schlüssel (Benutzer/Token) auf per_min in den letzten 60 s."""
+
     def __init__(self, per_min: int):
         self.per_min = per_min
         self.hits: dict[str, collections.deque] = {}
         self.lock = threading.Lock()
 
     def allow(self, key: str, now: float | None = None) -> bool:
+        """Aufruf zählen; False, wenn die Grenze erreicht ist."""
         now = time.monotonic() if now is None else now
         with self.lock:
             q = self.hits.setdefault(key, collections.deque())
@@ -134,6 +141,7 @@ def _out(data: Any) -> str:
 
 def _tool(write: bool = False, title: str | None = None):
     """Werkzeug registrieren; HTTP-Fehler der gemeinsamen Hilfen werden zu lesbaren Werkzeug-Fehlern."""
+    # Um jedes Werkzeug kommt eine Hülle: Rechte prüfen und Fehler in lesbare, maskierte Meldungen umwandeln.
     def deco(fn):
         import functools
         import inspect
@@ -173,11 +181,13 @@ def _match(text: str, search: str) -> bool:
 
 
 def _limit(items: list, limit: int) -> dict:
+    """Liste kürzen und die Gesamtzahl dazuschreiben, damit der Client merkt, dass etwas fehlt."""
     limit = max(1, min(int(limit or 200), MAX_LIST))
     return {"items": items[:limit], "count": len(items), "truncated": len(items) > limit}
 
 
 def _num(x):
+    """Zahl, aber kein Bool und kein NaN (x == x ist bei NaN falsch)."""
     return isinstance(x, (int, float)) and not isinstance(x, bool) and x == x
 
 
@@ -186,6 +196,7 @@ def _target_names() -> dict:
 
 
 def _err(e) -> Optional[str]:
+    """Fehlertext maskiert und gekürzt oder None."""
     return diag.redact(e)[:500] if e else None
 
 
@@ -450,6 +461,7 @@ def _req(u: dict):
 
 
 def _audit(u, action, detail):
+    """Änderung über MCP ins Änderungsprotokoll schreiben."""
     auth.audit(_who(u), "MCP: " + action, detail)
 
 
@@ -551,6 +563,8 @@ async def browse_connection(connection: Annotated[str, Field(description="Connec
     return _limit(items, limit)
 
 
+# Eingaben der Werkzeuge. Die Beschreibungen sind Englisch und landen im Schema, das der Client sieht. Deshalb
+# hier Kommentare statt Docstrings: Ein Docstring käme ins Schema.
 class NewVariable(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     params: dict[str, Any] = Field(default_factory=dict, description="Address parameters (see list_connection_types)")

@@ -31,12 +31,14 @@ def settings() -> dict:
 
 
 def public_settings() -> dict:
+    """Einstellungen für die Oberfläche, ohne den Hash des Tokens."""
     s = settings()
     return {"access": s["access"], "token_set": bool(s["token_hash"]), "token_hint": s["token_hint"],
             "env_token": s["env_token"]}
 
 
 def set_access(access: str):
+    """Zugang festlegen: „token“ oder „open“ (ohne Anmeldung)."""
     if access not in ("token", "open"):
         raise ValueError("access muss 'token' oder 'open' sein")
     s = store.get_setting("monitoring", {}) or {}
@@ -65,6 +67,7 @@ def delete_token():
 
 
 def token_ok(token: str) -> bool:
+    """Token gegen Umgebungsvariable und gespeicherten Hash prüfen, zeitkonstant."""
     token = (token or "").strip()
     if not token:
         return False
@@ -76,6 +79,7 @@ def token_ok(token: str) -> bool:
 
 
 def bearer(auth_header: str) -> str:
+    """Token aus „Authorization: Bearer …“, leer bei anderen Verfahren."""
     scheme, _, value = (auth_header or "").partition(" ")
     return value.strip() if scheme.lower() == "bearer" else ""
 
@@ -93,6 +97,7 @@ def _conn_status(c: dict) -> tuple[str, str]:
 
 
 def _target_status(t: dict) -> tuple[str, str]:
+    """Zustand einer Datenbank mit kurzem Grund."""
     if t.get("ok") is False:
         return "fail", "Schreibfehler"
     if (t.get("buffer_pct") or 0) >= BUFFER_WARN_PCT:
@@ -138,6 +143,7 @@ def _esc(v) -> str:
 
 
 def _num(v) -> str:
+    """Zahl im Prometheus-Format; Bool als 1 oder 0."""
     if isinstance(v, bool):
         return "1" if v else "0"
     if isinstance(v, int):
@@ -146,11 +152,15 @@ def _num(v) -> str:
 
 
 class _Out:
+    """Sammelt Metrik-Zeilen im Prometheus-Textformat."""
+
     def __init__(self):
         self.lines = []
         self.seen = set()
 
     def add(self, name, mtype, help_, value, labels=None):
+        """Einen Wert anfügen. HELP und TYPE stehen je Metrik nur einmal, vor dem ersten Wert; None wird
+        ausgelassen."""
         if value is None:
             return
         if name not in self.seen:
@@ -161,6 +171,7 @@ class _Out:
 
 
 def metrics(version: str, conns: list[dict], tgts: list[dict], system: dict) -> str:
+    """Antwort für /metrics im Prometheus-Textformat."""
     h = evaluate(conns, tgts, system)
     o = _Out()
     P = "datacollector_"

@@ -14,6 +14,7 @@
   const num = (x, d = 0) => x == null ? "–" : Number(x).toLocaleString(loc(), {maximumFractionDigits: d});
 
   // ---------- Ergebnis eines Verbindungstests ----------
+  // Ergebnis Stufe für Stufe (z. B. Netzwerk, Anmeldung, Lesen), damit klar ist, wo es hängt.
   function render(r, variables) {
     if (!r) return "";
     if (r.error && !r.steps) return `<p class="error">${esc("Test fehlgeschlagen: " + r.error)}</p>`;
@@ -44,6 +45,7 @@
     return html + `</div>`;
   }
 
+  // Test starten und das Ergebnis in „out“ anzeigen.
   async function run(url, body, out, variables) {
     out.innerHTML = `<p class="muted">Teste Verbindung …</p>`;
     let r;
@@ -64,6 +66,7 @@
     return `<span class="badge warn">${esc(c.state)}</span>`;
   }
 
+  // Tabelle der Verbindungen. Gelb, wenn das Lesen über 80 % des Abfrageintervalls braucht.
   function connRows(list) {
     return list.map(c => {
       const slow = c.running && c.read_ms_avg != null && c.interval_s && c.read_ms_avg > c.interval_s * 800;
@@ -84,6 +87,7 @@
     disk: "Grenze ist der freie Speicher auf dem Datenträger abzüglich Reserve. Wird sie erreicht, löscht der Collector die ältesten Werte.",
     edition: "Grenze der SQL Server Express Edition je Datenbank. Ist sie erreicht, nimmt der Server keine Werte mehr an.",
     files: "In SQL Server eingestellte Höchstgröße der Datenbankdateien. Ist sie erreicht, nimmt der Server keine Werte mehr an."};
+  // Größe in MB, ab 1000 MB in GB.
   function size(b) {
     const a = Math.abs(b);
     return a >= 1e3 * 1048576 ? `${num(b / 1073741824, 1)} GB` : `${num(b / 1048576, a < 10485760 ? 1 : 0)} MB`;
@@ -91,6 +95,8 @@
   function span(d) {
     return d < 1 ? "Voll in weniger als 1 Tag" : d < 90 ? `Voll in ca. ${num(d)} Tagen` : d < 730 ? `Voll in ca. ${num(d / 30.4)} Monaten` : `Voll in ca. ${num(d / 365)} Jahren`;
   }
+  // Belegter Speicher einer Datenbank mit Wachstum und geschätzter Restzeit; auch vom Reiter „Datenbanken“
+  // genutzt.
   function usageCell(u) {
     if (!u) return "–";
     if (u.size_bytes == null) return `<span class="help">${esc(u.error || "Noch nicht gemessen")}</span>`;
@@ -103,6 +109,7 @@
     return h + `</span>`;
   }
 
+  // Tabelle der Datenbanken. Gelb, wenn weniger geschrieben wird als ankommt und der Puffer deshalb wächst.
   function targetRows(list) {
     return list.map(t => {
       const st = !t.enabled ? ["", "inaktiv"] : t.ok === true ? ["ok", "OK"] : t.ok === false ? ["err", "Fehler"] : ["warn", "wartet"];
@@ -119,6 +126,7 @@
     }).join("") || `<tr><td colspan="11" class="muted">Noch keine Datenbank</td></tr>`;
   }
 
+  // Fehler aller Verbindungen und Datenbanken zusammen, neueste zuerst.
   function errorRows(d) {
     const all = [];
     d.connections.forEach(c => c.errors.forEach(e => all.push({...e, src: c.name, kind: "Verbindung"})));
@@ -164,6 +172,7 @@
     } finally { busy = false; }
   }
 
+  // Alle 5 s auffrischen, aber nur solange der Reiter sichtbar ist.
   function loadDiag() {
     refresh();
     if (!timer) timer = setInterval(() => { if (visible()) refresh(); }, 5000);

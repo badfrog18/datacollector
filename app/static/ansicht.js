@@ -4,6 +4,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 
+// Wie in app.js: X-DC ist der CSRF-Schutz, 401 führt zur Anmeldung.
 async function api(path, opts = {}) {
   const r = await fetch(path, {headers: {"Content-Type": "application/json", "X-DC": "1"}, ...opts,
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined});
@@ -15,8 +16,10 @@ async function api(path, opts = {}) {
 
 let VIEWS = [], CUR = null, RANGE = 86400, ZOOM = null, LAST = null, PLOTS = [], TIMER = null;
 
+// Zeitstempel für datetime-local: Das Feld erwartet Ortszeit, toISOString liefert UTC.
 const toLocalInput = t => { const d = new Date(t * 1000); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 
+// Nummer im Adress-Anker (#5) öffnet direkt diese Ansicht, lässt sich also als Lesezeichen ablegen.
 async function init() {
   const me = await api("/api/me");
   $("#who").textContent = (me.user.display || me.user.username) + " · " + DCI18N.t(me.role_label);
@@ -40,6 +43,7 @@ function renderList() {
   $$("#viewList li").forEach(li => li.onclick = () => select(VIEWS.find(v => v.id === +li.dataset.id)));
 }
 
+// Ansicht wechseln und auf ihren voreingestellten Zeitraum zurückgehen.
 function select(v) {
   CUR = v; ZOOM = null; RANGE = v.range_s;
   history.replaceState(null, "", "#" + v.id);
@@ -65,6 +69,8 @@ $("#hAuto").onchange = e => {
 
 const items = () => CUR.items.map((it, i) => ({k: String(i), label: it.f, color: DCChart.pal()[i % 8], c: it.c}));
 
+// Der Browser schickt nur Ansicht und Zeitraum. Welche Variablen gelesen werden, bestimmt der Server aus der
+// Ansicht, damit Betrachter nichts anderes abfragen können.
 async function refresh() {
   if (!CUR) return;
   const end = ZOOM ? ZOOM[1] : Date.now() / 1000, start = ZOOM ? ZOOM[0] : end - RANGE;
@@ -87,6 +93,7 @@ async function refresh() {
   $("#hInfo").textContent = `${n} Punkte · Mittelwert je ${DCChart.fmtDur(r.bucket_s)} · Bereich mit der Maus aufziehen = Zoom, Doppelklick = zurück`;
 }
 
+// Geladene Daten zeichnen, ohne neue Abfrage.
 function draw() {
   PLOTS.forEach(p => p.destroy());
   const its = items();

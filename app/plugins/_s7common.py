@@ -21,12 +21,15 @@ _AREA_RE = re.compile(r"^([MEIAQ])([BWD])?(\d+)(?:\.(\d))?$", re.I)
 
 @dataclass(frozen=True)
 class S7Address:
+    """Zerlegte absolute Adresse: Bereich, DB-Nummer, Byte und Bit."""
+
     area: str      # DB | M | I | Q
     db: int
     byte: int
     bit: int | None
 
     def key(self):
+        """Adressen mit gleichem Schlüssel lassen sich zusammen lesen."""
         return (self.area, self.db)
 
 
@@ -55,6 +58,7 @@ def fix_symbolic(address: str) -> str:
 
 
 def is_absolute(address: str) -> bool:
+    """Absolute Adresse (DB1.DBD4, M0.1)? Sonst ist es ein symbolischer Name."""
     a = address.strip().replace(" ", "")
     return bool(_DB_RE.match(a) or _AREA_RE.match(a))
 
@@ -75,6 +79,7 @@ def parse_address(address: str) -> S7Address:
 
 
 def guess_type(address: str) -> str:
+    """Datentyp aus der Adresse ableiten. Eine Vermutung: DBD wird als REAL gelesen, DBW als INT."""
     a = address.strip().upper()
     if re.search(r"\.DBX|^[MEIAQ]\d+\.\d$|\.\d+\.\d$", a):
         return "BOOL"
@@ -92,6 +97,7 @@ def size_of(dtype: str) -> int:
 
 
 def decode(buf: bytes, offset: int, dtype: str, bit: int | None):
+    """Wert aus dem gelesenen Puffer holen; S7 überträgt Big-Endian."""
     if dtype == "BOOL":
         return bool((buf[offset] >> (bit or 0)) & 1)
     if dtype == "CHAR":
@@ -101,6 +107,7 @@ def decode(buf: bytes, offset: int, dtype: str, bit: int | None):
 
 
 def resolve(var: dict) -> tuple[S7Address, str]:
+    """Adresse und Datentyp einer Variable, „auto“ wird aus der Adresse abgeleitet."""
     addr = parse_address(var["address"])
     dtype = (var.get("datatype") or "auto").upper()
     if dtype == "AUTO":
@@ -126,6 +133,8 @@ def read_grouped(variables: list[dict], read_fn, max_span: int = 1024) -> dict:
         chunk: list = []
         start = end = 0
         def flush():
+            """Gesammelten Bereich mit einer Anfrage lesen. Ein Fehler trifft nur die Variablen dieses
+            Bereichs."""
             if not chunk:
                 return
             try:

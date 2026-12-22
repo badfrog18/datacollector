@@ -46,10 +46,13 @@ _lock = threading.Lock()
 
 
 class TemplateError(ValueError):
+    """Vorlage ungültig; der Text nennt die Stelle und wird angezeigt."""
+
     pass
 
 
 def family(type_id: str) -> str:
+    """Gruppe austauschbarer Verbindungstypen: Eine Vorlage für Modbus TCP passt auch zu Modbus RTU."""
     return FAMILY.get(type_id, type_id)
 
 
@@ -81,6 +84,7 @@ def _text(x, what: str, maxlen: int, required: bool = False) -> str:
 
 
 def _num(x, what: str, lo=-1e18, hi=1e18) -> float:
+    """Zahl im erlaubten Bereich, sonst TemplateError. Ganze Werte bleiben ganz (10 statt 10.0)."""
     if isinstance(x, bool) or not isinstance(x, (int, float)):
         raise TemplateError(f"{what}: Zahl erwartet")
     if not math.isfinite(x) or not lo <= x <= hi:
@@ -91,6 +95,9 @@ def _num(x, what: str, lo=-1e18, hi=1e18) -> float:
 
 
 def _params(type_id: str, raw, where: str, dropped: set) -> dict:
+    """Variablen-Einstellungen gegen die Felder des Plugins prüfen. Unbekannte Felder und alles, was nach
+    Zugangsdaten aussieht, fällt weg und landet in dropped, damit Vorlagen gefahrlos weitergegeben werden
+    können."""
     if not isinstance(raw, dict):
         raise TemplateError(f"{where}: params muss ein Objekt sein")
     fields = {f.key: f for f in REGISTRY[type_id].variable_fields}
@@ -136,6 +143,7 @@ def _params(type_id: str, raw, where: str, dropped: set) -> dict:
 
 
 def _meter(raw, where: str) -> dict:
+    """Zähler-Einstellungen prüfen, leer wenn die Variable kein Zähler ist."""
     if raw in (None, {}):
         return {}
     if not isinstance(raw, dict):
@@ -157,6 +165,7 @@ def _meter(raw, where: str) -> dict:
 
 
 def _write(raw, where: str) -> dict:
+    """Schreibregeln (nur bei Änderung, Totband, Bedingung) prüfen."""
     if raw in (None, {}):
         return {}
     if not isinstance(raw, dict):
@@ -264,6 +273,7 @@ def _save_all(items: list[dict]):
 
 
 def summary(t: dict) -> dict:
+    """Kurzfassung für Listen, ohne die Variablen."""
     return {"id": t["id"], "name": t["name"], "type": t["type"], "family": family(t["type"]),
             "description": t.get("description", ""), "count": len(t["variables"]), "created": t.get("created")}
 
@@ -281,6 +291,7 @@ def by_name(name: str) -> dict | None:
 
 
 def _unique(name: str, names: set) -> str:
+    """Freier Name: hängt bei Bedarf „ (2)“, „ (3)“ … an."""
     if name not in names:
         return name
     for i in range(2, 1000):
@@ -304,6 +315,7 @@ def add(tpl: dict) -> dict:
 
 
 def update_meta(tid: str, name: str, description: str) -> dict:
+    """Name und Beschreibung ändern, die Variablen bleiben. KeyError, wenn es die Vorlage nicht gibt."""
     with _lock:
         items = _all()
         t = next((x for x in items if x["id"] == tid), None)
@@ -318,6 +330,7 @@ def update_meta(tid: str, name: str, description: str) -> dict:
 
 
 def delete(tid: str) -> bool:
+    """Vorlage löschen. Damit angelegte Variablen bleiben. False = nicht gefunden."""
     with _lock:
         items = _all()
         rest = [t for t in items if t["id"] != tid]
@@ -385,6 +398,7 @@ def from_builtin(name: str) -> dict:
 
 
 def compatible(t: dict, conn_type: str) -> bool:
+    """Lässt sich die Vorlage auf diesen Verbindungstyp anwenden?"""
     return family(t["type"]) == family(conn_type)
 
 

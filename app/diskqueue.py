@@ -44,6 +44,9 @@ def disk_space(path: str) -> tuple[int, int] | None:
 
 
 class DiskQueue:
+    """Warteschlange auf der Festplatte: hinten anhängen, vorn lesen und erst nach dem Schreiben in die
+    Datenbank löschen."""
+
     def __init__(self, path: str, max_mb: float):
         self.dir = os.path.dirname(path) or "."
         os.makedirs(self.dir, exist_ok=True)
@@ -68,9 +71,11 @@ class DiskQueue:
         return self._count
 
     def used_bytes(self) -> int:
+        """Mit Daten belegter Platz (ohne freie Seiten in der Datei)."""
         return self._used
 
     def file_bytes(self) -> int:
+        """Größe der Datei auf dem Datenträger."""
         return self._file
 
     def limit_bytes(self) -> float:
@@ -164,6 +169,7 @@ class DiskQueue:
         return dropped
 
     def peek(self, n: int) -> tuple[list[int], list[dict]]:
+        """Die ältesten n Datensätze lesen, ohne sie zu entfernen. Liefert (IDs, Datensätze)."""
         with self.lock:
             rows = self.db.execute("SELECT id, data FROM q WHERE id > ? ORDER BY id LIMIT ?", (self._done, n)).fetchall()
         return [r[0] for r in rows], [json.loads(r[1]) for r in rows]
@@ -176,6 +182,8 @@ class DiskQueue:
             self._delete_done()
 
     def _delete_done(self):
+        """Erledigte Datensätze aus der Datei löschen. Schlägt das fehl, zählt _done weiter, sie werden also
+        nicht noch einmal geschrieben."""
         try:
             self.db.execute("DELETE FROM q WHERE id <= ?", (self._done,))
             self.db.commit()

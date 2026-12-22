@@ -54,6 +54,7 @@ def json_path(obj, path: str):
 
 
 def parse_payload(raw: bytes, path: str, dtype: str):
+    """Nachricht in einen Wert wandeln, bei JSON über den Pfad."""
     text = raw.decode("utf-8", "replace").strip()
     val = text
     try:
@@ -68,6 +69,8 @@ def parse_payload(raw: bytes, path: str, dtype: str):
 
 
 def convert(val, dtype):
+    """Text oder JSON-Wert in den gewünschten Datentyp wandeln. „auto“ erkennt Zahlen und übliche
+    Schaltwörter wie on/ein."""
     dtype = (dtype or "auto").lower()
     if isinstance(val, str):
         low = val.lower()
@@ -89,6 +92,7 @@ def convert(val, dtype):
 
 
 def topic_matches(sub: str, topic: str) -> bool:
+    """Passt das Topic zum Abonnement mit den Platzhaltern + und #?"""
     s, t = sub.split("/"), topic.split("/")
     for i, part in enumerate(s):
         if part == "#":
@@ -99,6 +103,9 @@ def topic_matches(sub: str, topic: str) -> bool:
 
 
 class MqttPlugin(ConnectionPlugin):
+    """MQTT-Abonnent. Der Broker schickt Nachrichten, wann er will; read() liefert die jeweils letzte je
+    Topic."""
+
     type_id = "mqtt"
     label = "MQTT"
     description = ("Abonniert Topics eines MQTT-Brokers (z. B. Mosquitto, Tasmota, Shelly, Zigbee2MQTT). "
@@ -154,6 +161,8 @@ class MqttPlugin(ConnectionPlugin):
         return c
 
     def connect(self):
+        """Verbinden und warten, bis der Broker angenommen hat. Danach verbindet paho bei Abbrüchen selbst
+        neu."""
         p = self.params
         self.client = self._make_client()
         self.client.connect(p["host"], int(p.get("port") or 1883), keepalive=30)
@@ -174,6 +183,7 @@ class MqttPlugin(ConnectionPlugin):
         self.connected.clear()
 
     def _on_connect(self, client, userdata, flags, reason_code, properties=None):
+        """Nach jedem Verbinden neu abonnieren, der Broker merkt sich Abonnements nicht immer."""
         if reason_code.is_failure:
             self.conn_error = f"Broker lehnt ab: {reason_code}"
             return

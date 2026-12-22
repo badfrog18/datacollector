@@ -112,12 +112,38 @@ class Value(BaseModel):
     raw: Any = Field(None, description="Raw meter reading if it was corrected or rejected by the meter cleanup")
 
 
+class DbUsage(BaseModel):
+    size_bytes: Optional[int] = Field(None, description="Used space (null = not measured yet or not available, see error)")
+    limit_bytes: Optional[int] = Field(None, description="Known maximum size (null = unknown or unlimited)")
+    limit_kind: Optional[str] = Field(None, description="max_size (configured, oldest values are deleted when reached) | "
+                                                        "disk (free disk space) | edition (SQL Server Express) | "
+                                                        "files (maximum file size in SQL Server)")
+    size_pct: Optional[float] = None
+    growth_bytes_day: Optional[int] = Field(None, description="Trend of the last 7 days, available after 24 h")
+    full_in_days: Optional[float] = Field(None, description="Estimate if growth stays the same (null = no limit, no "
+                                                            "growth, more than 10 years or too little data)")
+    measured_at: Optional[float] = Field(None, description="Unix time of the last measurement (every 10 min)")
+    error: Optional[str] = Field(None, description="Why the size is not available, e.g. missing permission")
+    rate_in_min: float = Field(0, description="Incoming records per minute (5 min mean)")
+    rate_out_min: float = Field(0, description="Written records per minute (5 min mean)")
+    busy_pct: float = Field(0, description="Share of time spent writing (5 min mean); near 100 the database cannot keep up")
+    write_ms_avg: Optional[float] = Field(None, description="Mean duration of the last 60 write batches")
+    write_ms_max: Optional[float] = None
+    buffered: int = Field(0, description="Records waiting in the buffer")
+    buffer_pct: float = Field(0, description="Fill level of the disk buffer relative to buffer_limit_mb")
+    buffer_mb: float = Field(0, description="Disk space used by the buffer")
+    buffer_limit_mb: Optional[float] = Field(None, description="Size the buffer may currently reach: configured size, "
+                                                               "or less if the free disk space does not allow it")
+    buffer_disk_limited: bool = Field(False, description="True = limited by free disk space, not by the configured size")
+
+
 class Target(BaseModel):
     id: int
     name: str
     type: str = Field(description="sqlite (internal database) | influxdb | postgres | mariadb | mssql")
     enabled: bool
     history: bool = Field(description="Can be queried with /api/v1/history")
+    usage: Optional[DbUsage] = Field(None, description="Storage and write load (null = disabled)")
 
 
 class Stats(BaseModel):
@@ -425,11 +451,22 @@ def value(vid: int):
     return r[0]
 
 
+def db_usage(d: Optional[dict]) -> Optional[dict]:
+    """Speicher und Schreiblast einer Datenbank aus targets.diagnostics() (auch für MCP)."""
+    if not d or not d.get("usage"):
+        return None
+    return {**d["usage"], **{k: d.get(k) for k in ("rate_in_min", "rate_out_min", "busy_pct", "write_ms_avg",
+                                                   "write_ms_max", "buffered", "buffer_pct", "buffer_mb",
+                                                   "buffer_limit_mb", "buffer_disk_limited")}}
+
+
 @router.get("/targets", response_model=list[Target], summary="List databases (without credentials)")
 def targets_list():
     tt = _ctx["target_types"]
+    st = {d["id"]: d for d in _ctx["targets_diag"]()}
     return [Target(id=t["id"], name=t["name"], type=t["type"], enabled=bool(t["enabled"]),
-                   history=bool(tt.get(t["type"]) and tt[t["type"]].supports_history)) for t in store.list_targets()]
+                   history=bool(tt.get(t["type"]) and tt[t["type"]].supports_history),
+                   usage=db_usage(st.get(t["id"]))) for t in store.list_targets()]
 
 
 @router.get("/history", dependencies=_LIMITED, response_model=History, summary="Historic values from a database",

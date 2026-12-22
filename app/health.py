@@ -209,5 +209,13 @@ def metrics(version: str, conns: list[dict], tgts: list[dict], system: dict) -> 
         o.add(P + "target_buffer_ratio", "gauge", "Puffer-Füllstand (0 bis 1)", (t.get("buffer_pct") or 0) / 100, lb)
         o.add(P + "target_write_rate_per_minute", "gauge", "Geschriebene Datensätze pro Minute (Mittel 5 min)", t.get("rate_out_min") or 0, lb)
         o.add(P + "target_input_rate_per_minute", "gauge", "Eingehende Datensätze pro Minute (Mittel 5 min)", t.get("rate_in_min") or 0, lb)
+        for stat, key in (("last", "write_ms"), ("avg", "write_ms_avg"), ("max", "write_ms_max")):
+            if t.get(key) is not None:
+                o.add(P + "target_write_duration_seconds", "gauge",
+                      "Schreibdauer je Stapel (letzte, Durchschnitt und Maximum der letzten 60)", t[key] / 1000, {**lb, "stat": stat})
+        o.add(P + "target_busy_ratio", "gauge", "Anteil der Zeit, in der geschrieben wird (0 bis 1, Mittel 5 min)", (t.get("busy_pct") or 0) / 100, lb)
+        us = t.get("usage") or {}
+        o.add(P + "target_size_bytes", "gauge", "Belegter Speicher der Datenbank", us.get("size_bytes"), lb)
+        o.add(P + "target_size_limit_bytes", "gauge", "Höchstgröße der Datenbank, soweit bekannt", us.get("limit_bytes"), lb)
         o.add(P + "target_last_write_timestamp_seconds", "gauge", "Zeitpunkt des letzten erfolgreichen Schreibens (Unix-Zeit)", t.get("last_write"), lb)
     return "\n".join(o.lines) + "\n"

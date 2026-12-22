@@ -356,7 +356,10 @@ async def get_consumption(connection: Annotated[str, Field(description="Connecti
 
 @_tool(title="List databases")
 def list_databases() -> Any:
-    """Databases the collector writes to (without credentials) and their write state."""
+    """Databases the collector writes to (without credentials), their write state and usage: size_bytes, limit_bytes
+    (null = unknown), size_pct, growth_bytes_day, full_in_days (estimate), busy_pct (share of time spent writing) and
+    write_ms_avg/max. buffer_disk_limited = free disk space limits the outage buffer below its configured size
+    (buffer_limit_mb). usage.error tells why a size is not available, e.g. missing permission."""
     tt = api_v1._ctx["target_types"]
     st = {d["id"]: d for d in _ctx["targets_diag"]()}
     out = []
@@ -365,7 +368,7 @@ def list_databases() -> Any:
         out.append({"id": t["id"], "name": t["name"], "type": t["type"], "enabled": bool(t["enabled"]),
                     "history": bool(tt.get(t["type"]) and tt[t["type"]].supports_history),
                     "ok": d.get("ok"), "error": _err(d.get("last_error")), "written": d.get("written"),
-                    "buffered": d.get("buffered"), "dropped": d.get("dropped")})
+                    "buffered": d.get("buffered"), "dropped": d.get("dropped"), "usage": api_v1.db_usage(d)})
     return out
 
 
@@ -400,8 +403,9 @@ def get_diagnostics(log_lines: Annotated[int, Field(ge=0, le=100, description="N
                       "error": _err(c.get("error")),
                       "recent_errors": [{"time": api_v1._iso(e["ts"]), "count": e.get("count"), "msg": _err(e.get("msg"))}
                                         for e in (c.get("errors") or [])[-5:]]})
-    dbs = [{k: d.get(k) for k in ("id", "name", "type", "ok", "written", "buffered", "buffer_pct", "dropped",
-                                  "rate_out_min", "rate_in_min")} | {"error": _err(d.get("last_error"))}
+    dbs = [{k: d.get(k) for k in ("id", "name", "type", "ok", "written", "buffered", "buffer_pct", "buffer_mb",
+                                  "buffer_limit_mb", "buffer_disk_limited", "dropped",
+                                  "rate_out_min", "rate_in_min", "write_ms_avg", "write_ms_max", "busy_pct", "usage")} | {"error": _err(d.get("last_error"))}
            for d in _ctx["targets_diag"]()]
     logs = [{"time": api_v1._iso(e["ts"]), "level": e["level"], "msg": e["msg"]}
             for e in (diag.LOG.items()[-log_lines:] if log_lines else [])]

@@ -7,6 +7,10 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 Keine inkompatiblen Änderungen (kein BREAKING). Bestehende Installationen bleiben unverändert.
 
 ### Neu
+- **Auslastung der Datenbanken:** Die Diagnose-Seite zeigt je Datenbank den belegten Speicher, das Wachstum pro Tag und eine Schätzung, wann sie voll ist, dazu Schreiblast (Anteil der Zeit, in der geschrieben wird) und Schreibdauer. Der belegte Speicher steht auch im Reiter Datenbanken.
+  - Grenze: interne Datenbank = eingestellte Höchstgröße bzw. freier Speicher auf dem Datenträger; SQL Server = Express Edition (10 GB, ab SQL Server 2025 50 GB) oder Höchstgröße der Dateien. InfluxDB, PostgreSQL und MariaDB melden nur die Größe, keine Grenze.
+  - Abfrage alle 10 Minuten aus den Systemtabellen, mit Zeitgrenze; gestörte Datenbanken werden nicht zusätzlich abgefragt. Fehlt das Recht (z. B. InfluxDB-Token nur mit Schreibrecht), steht das in der Anzeige, das Schreiben läuft normal weiter. MariaDB zählt nur Tabellen, die der Benutzer sehen darf. InfluxDB 1.x meldet keine Größe.
+  - Schnittstellen (nur ergänzt): `GET /api/v1/targets` und MCP `list_databases`/`get_diagnostics` liefern zusätzlich `usage`; Prometheus: `datacollector_target_size_bytes`, `_size_limit_bytes`, `_busy_ratio`, `_write_duration_seconds`.
 - **Interne Datenbank (SQLite) als Schreibziel:** Messwerte landen ohne eigenen Datenbankserver in einer Datei im Datenordner (Standard `messwerte.db` neben `collector.db`). Verlauf, Verbrauch, Dashboard-Sparklines, Berichte, REST-API/MCP (`get_history`, `get_summary`, `list_stored_variables`) und Aufbewahrung/Verdichtung funktionieren wie bei den anderen Zielen, mit denselben Grenzen für gleichzeitige Abfragen und 30 s Zeitgrenze je Leseabfrage. Gedacht für den Einstieg und kleine bis mittlere Anlagen; für viele Variablen im Sekundentakt über Jahre bleiben InfluxDB, PostgreSQL oder SQL Server die bessere Wahl.
   - Kompaktes Format (Tabellen `serien` und `werte`, Zeit in ms UTC), gemessen ca. 26 Byte je Wert: 1,3 Mio. Werte (50 Variablen, 3 Tage im 10-s-Takt) = 34 MB; Verlauf aller 50 Variablen über 3 Tage 0,3 s, exakte Min/Max 0,2 s. Ein erneut geschriebener Wert (gleiche Reihe, gleicher Zeitpunkt, z. B. aus dem Puffer) ersetzt den alten statt doppelt zu landen.
   - **Höchstgröße** (Standard 1024 MB): Ist sie erreicht, löscht das Ziel die ältesten Werte, bis wieder 10 % frei sind (die letzte Stunde bleibt immer), gibt den Platz in der Datei frei und meldet es im Protokoll. 0 = unbegrenzt.
@@ -15,6 +19,19 @@ Keine inkompatiblen Änderungen (kein BREAKING). Bestehende Installationen bleib
   - Dateiname nur als Name im Datenordner (keine Pfade, Endung `.db`/`.sqlite`/`.sqlite3`, nicht `collector.db`); neue Datei nur für den Collector-Benutzer lesbar (0600). Lesende Abfragen laufen über eine eigene, schreibgeschützte Verbindung.
   - Hinweis: Die Sicherung der Konfiguration enthält die Messwerte nicht (wie bei den anderen Datenbanken). In Docker liegt die Datei im Volume `/data`.
 - **Info-Button** oben rechts in der Oberfläche: zeigt die Änderungen der laufenden Version aus dem mitgelieferten `CHANGELOG.md` (auch ohne Internet), dazu einen Link auf alle Versionen auf GitHub. Ist eine neuere Version bekannt, steht der Hinweis darauf mit im Fenster. Neuer Endpunkt `GET /api/changelog` (Bearbeiter und Admin). `CHANGELOG.md` liegt dafür jetzt im Docker-Image, in der Windows-EXE und bei der Linux-Installation bei.
+
+### Geändert
+- **Festplatten-Puffer für große Anlagen:**
+  - **Freier Speicherplatz:** Der Puffer lässt auf dem Datenträger eine Reserve frei (1 GB, auf kleinen Datenträgern 5 %), weil dort auch die Konfiguration liegt. Reicht der Platz nicht für die eingestellte Größe, verwirft er vorher die ältesten Werte. Füllstand und Warnung („Warnen ab“) beziehen sich dann auf den tatsächlich verfügbaren Platz. Zusätzliche Störmeldung „Speicherplatz im Datenordner“, wenn weniger als das Doppelte der Reserve frei ist. Der Reiter Datenbanken zeigt den freien Platz und einen Hinweis, wenn die eingestellte Größe nicht passt.
+  - **Datei wird verkleinert:** Ist der Puffer leer, gibt die Datei ihren Platz wieder frei (gemessen: 30 GB in 4,5 s, das Lesen der Geräte läuft weiter). Gilt auch für große leere Dateien aus älteren Versionen.
+  - **Schneller Start:** Beim Start werden nicht mehr alle Datensätze gezählt (gemessen mit 200 Mio. Datensätzen, 30 GB: 0,01 s statt 18 s).
+  - Ist der Puffer voll, werden die ältesten Werte in kleinen Schritten verworfen statt 5 % auf einmal.
+  - Bestehende Puffer-Dateien laufen ohne Umwandlung weiter.
+  - Schnittstellen (nur ergänzt): `buffer_mb`, `buffer_limit_mb` und `buffer_disk_limited` in `GET /api/v1/targets` (`usage`) und MCP `list_databases`/`get_diagnostics`; Prometheus `datacollector_target_buffer_limit_bytes`. `buffer_pct` bezieht sich auf `buffer_limit_mb`, das nur bei knappem Speicherplatz unter der eingestellten Größe liegt.
+
+### Behoben
+- Ließ sich der Festplatten-Puffer nicht beschreiben (z. B. Datenträger voll), gingen die Werte sofort verloren. Sie bleiben jetzt im Speicher (bis 200 000 je Datenbank) und werden später erneut gesichert.
+- Ein Fehler beim Löschen aus der Puffer-Datei konnte den Schreib-Thread der Datenbank bis zum Neustart beenden.
 
 ## [0.29.0] – 2026-12-22
 

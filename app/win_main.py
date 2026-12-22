@@ -476,7 +476,7 @@ def main():
         need = {"s7plus", "s7putget", "modbus_tcp", "mqtt", "opcua", "simulator", "mssql", "mariadb", "postgres",
                 "http_json", "shelly", "tasmota", "homeassistant", "ipsymcon",
                 "modbus_rtu", "snmp", "sml_d0", "tasmota_meter", "aiontheedge", "fronius_api", "evcc", "keba", "goe", "knx", "formula", "bacnet", "enip", "creality"}
-        return 0 if need <= set(plugins) and len(ttypes) == 4 and ok_ui and ok_gui and ok_drivers and ok_auth else 2
+        return 0 if need <= set(plugins) and len(ttypes) == 5 and ok_ui and ok_gui and ok_drivers and ok_auth else 2
 
     if args.no_window:
         try:

@@ -1,4 +1,4 @@
-"""Schreibziele: InfluxDB, Microsoft SQL Server, MariaDB/MySQL, PostgreSQL.
+"""Schreibziele: InfluxDB, Microsoft SQL Server, MariaDB/MySQL, PostgreSQL, interne Datenbank (app/internal_db.py).
 
 Jedes Ziel hat einen eigenen Puffer und Schreib-Thread. Ist ein Ziel nicht
 erreichbar, puffert es – erst im Speicher, dann auf der Festplatte (Größe
@@ -1635,3 +1635,6 @@ class TargetManager:
 
 
 targets = TargetManager()
+
+# Interne Datenbank (app/internal_db.py) trägt sich beim Import selbst in TARGET_TYPES ein
+from . import internal_db  # noqa: E402,F401

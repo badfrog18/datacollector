@@ -788,10 +788,15 @@ async function loadBuffer() {
   const f = $("#bufferForm"); if (!f) return;
   const b = await api("/api/buffer");
   f.elements.max_mb.value = b.max_mb; f.elements.warn_pct.value = b.warn_pct;
+  const gb = mb => (mb / 1024).toLocaleString(undefined, {maximumFractionDigits: 1});
+  const sp = $("#bufferSpace");
+  sp.innerHTML = b.disk_free_mb == null ? "" : `<span>${esc(`Frei auf dem Datenträger: ${gb(b.disk_free_mb)} GB, davon bleiben ${gb(b.disk_reserve_mb)} GB reserviert.`)}</span>` +
+    (b.fits ? "" : ` <span class="dwarn">Die eingestellte Größe passt derzeit nicht auf den Datenträger. Ist der Platz bis auf die Reserve belegt, werden die ältesten Werte verworfen.</span>`);
   f.onsubmit = async e => {
     e.preventDefault();
     try {
       await api("/api/buffer", {method: "PUT", body: {max_mb: Number(f.elements.max_mb.value), warn_pct: Number(f.elements.warn_pct.value)}});
+      await loadBuffer();
       $(".result", f).textContent = "Gespeichert.";
     } catch (err) { $(".result", f).textContent = "Fehler: " + err.message; }
   };

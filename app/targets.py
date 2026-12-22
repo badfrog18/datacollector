@@ -21,12 +21,13 @@ import threading
 import time
 
 from . import store
-from .diskqueue import DiskQueue
+from .diskqueue import DiskQueue, disk_space
 from .plugins.base import Field, safe_path
 
 log = logging.getLogger(__name__)
 MEM_MAX = 20_000          # ab so vielen Datensätzen im Speicher lagert der Schreib-Thread auf die Platte aus
 MEM_HARD_MAX = 60_000     # Notbremse, falls der Schreib-Thread hängt: dann lagert der aufrufende Thread aus
+DISK_RETRY_S = 10         # nach einem Schreibfehler des Festplatten-Puffers so lange nur im Speicher puffern
 SPILL_AFTER_S = 30        # schlägt das Schreiben so lange fehl, wandert der Speicherpuffer auf die Platte
 BATCH = 5000
 DEFAULT_BUFFER_MB = 3072  # Festplatten-Puffer pro Datenbank
@@ -43,6 +44,18 @@ def buffer_settings() -> dict:
 
 def buffer_dir() -> str:
     return os.path.join(os.path.dirname(os.path.abspath(store.DB_PATH)), "puffer")
+
+
+def buffer_space() -> dict:
+    """Platz für die Puffer: frei und Reserve in MB (None = nicht zu ermitteln); fits = alle aktiven Puffer
+    könnten auf die eingestellte Größe wachsen, ohne die Reserve anzutasten."""
+    sp = disk_space(buffer_dir())
+    if sp is None:
+        return {"disk_free_mb": None, "disk_reserve_mb": None, "fits": True}
+    free, reserve = sp
+    growth = sum(max(0, w.disk.max_bytes - w.disk.file_bytes()) for w in list(targets.workers.values()) if w.disk is not None)
+    return {"disk_free_mb": round(free / 1048576), "disk_reserve_mb": round(reserve / 1048576),
+            "fits": growth <= max(0, free - reserve)}
 
 
 def _api_msg(e) -> str:
@@ -1360,6 +1373,9 @@ class TargetWorker:
             self.disk = None
         self._stop = threading.Event()
         self._wake = threading.Event()
+        self._disk_pause = 0.0        # bis dahin kein Versuch auf der Platte (zuletzt gescheitert)
+        self._disk_err = None
+        self._drop_log = [0, 0.0]     # noch nicht gemeldete verworfene Datensätze, Zeitpunkt der letzten Meldung
         self._inflight = 0   # so viele Datensätze vom Anfang des Speicherpuffers schreibt _flush_once gerade
         self.thread = threading.Thread(target=self._run, name=f"target-{self.id}", daemon=True)
         self.thread.start()
@@ -1373,12 +1389,14 @@ class TargetWorker:
             self.buffer.extend(records)
             n = len(self.buffer)
             spill = None
-            if n > MEM_HARD_MAX:   # Schreib-Thread hängt (z. B. lange Zeitüberschreitung): Speicher schützen
+            if n > MEM_HARD_MAX and self._disk_usable():   # Schreib-Thread hängt (z. B. lange Zeitüberschreitung): Speicher schützen
                 # den Stapel, den der Schreib-Thread gerade schreibt, im Speicher lassen (sonst doppelt/verloren)
                 keep = self._inflight
                 spill = [self.buffer[i] for i in range(keep, n)]
                 for _ in range(n - keep):
                     self.buffer.pop()
+            elif n > MEM_MAX * 10:   # Platte nicht nutzbar: nur Speicher, älteste verwerfen
+                self._trim_memory()
         if spill:
             self._to_disk(spill)
         elif not self.fail_since and (n > MEM_MAX or (self.disk is not None and len(self.disk))):
@@ -1386,35 +1404,59 @@ class TargetWorker:
             # je add() einen neuen Verbindungs-/Anmeldeversuch (Anmeldeflut, Kontosperre)
             self._wake.set()
 
-    def _to_disk(self, records):
-        if self.disk is None:
-            with self.lock:  # Notfall: nur Speicher, älteste verwerfen
-                self.buffer.extend(records)
-                over = len(self.buffer) - MEM_MAX * 10
-                for _ in range(max(0, over)):
-                    self.buffer.popleft()
-                if over > 0:
-                    self.status["dropped"] += over
+    def _disk_usable(self) -> bool:
+        return self.disk is not None and time.monotonic() >= self._disk_pause
+
+    def _trim_memory(self):
+        """Notfall ohne Platte (self.lock gehalten): älteste verwerfen, aber nicht den Stapel in Arbeit."""
+        over = len(self.buffer) - MEM_MAX * 10
+        if over <= 0:
             return
+        self.buffer.rotate(-self._inflight)
+        for _ in range(over):
+            self.buffer.popleft()
+        self.buffer.rotate(self._inflight)
+        self._count_dropped(over, "Speicherpuffer voll")
+
+    def _count_dropped(self, n: int, why: str):
+        self.status["dropped"] += n
+        self._drop_log[0] += n
+        if time.monotonic() - self._drop_log[1] >= 60 or not self._drop_log[1]:   # sonst je Runde eine Zeile
+            log.warning("[%s] %s: %s älteste Datensätze verworfen", self.cfg["name"], why, self._drop_log[0])
+            self._drop_log = [0, time.monotonic()]
+
+    def _to_disk(self, records):
         try:
             dropped = self.disk.put(records)
-        except Exception as e:
-            log.error("[%s] Festplatten-Puffer: %s", self.cfg["name"], e)
-            self.status["dropped"] += len(records)
-            return
+        except Exception as e:   # z. B. Datenträger voll: im Speicher behalten und später erneut versuchen
+            if self._disk_err != str(e):
+                self._disk_err = str(e)
+                log.error("[%s] Festplatten-Puffer: %s – Werte bleiben vorerst im Speicher.", self.cfg["name"], e)
+                self._note(f"Festplatten-Puffer: {e}"[:400])
+            self._disk_pause = time.monotonic() + DISK_RETRY_S
+            dropped = getattr(e, "dropped", 0)
+            with self.lock:   # wieder an ihren Platz: vor alles, was inzwischen dazukam, hinter den Stapel in Arbeit
+                self.buffer.rotate(-self._inflight)
+                self.buffer.extendleft(reversed(records))
+                self.buffer.rotate(self._inflight)
+                self._trim_memory()
+        else:
+            self._disk_err = None
         if dropped:
-            self.status["dropped"] += dropped
-            log.warning("[%s] Puffer voll (%s MB): %s älteste Datensätze verworfen", self.cfg["name"], self.max_mb, dropped)
+            self._count_dropped(dropped, f"Puffer voll ({self.disk.limit_bytes() / 1048576:.0f} MB"
+                                         + (", begrenzt durch den freien Speicherplatz)" if self.disk.disk_limited() else ")"))
 
     def _spill_if_needed(self):
         """Im Schreib-Thread: Speicher gebündelt auf die Platte, wenn dort schon etwas wartet (Reihenfolge
         wahren: Platte = älter, Speicher = neuer) oder der Speicherpuffer voll ist."""
-        if self.disk is None or not self.buffer:
+        if not self._disk_usable() or not self.buffer:
             return
         if len(self.disk) or len(self.buffer) > MEM_MAX:
             self._spill_memory()
 
     def _spill_memory(self):
+        if self.disk is None:
+            return
         with self.lock:
             recs = list(self.buffer)
             self.buffer.clear()
@@ -1431,9 +1473,12 @@ class TargetWorker:
             self._wake.clear()
             if self._stop.is_set():
                 break
-            self.flush()
-            if self.fail_since and time.time() - self.fail_since > SPILL_AFTER_S and self.buffer:
-                self._spill_memory()
+            try:
+                self.flush()
+                if self.fail_since and time.time() - self.fail_since > SPILL_AFTER_S and self.buffer and self._disk_usable():
+                    self._spill_memory()
+            except Exception as e:  # noqa: BLE001 - der Schreib-Thread darf nie enden
+                log.exception("[%s] Schreib-Thread: %s", self.cfg["name"], e)
         if getattr(self, "discard", False):  # Ziel gelöscht -> Puffer wegwerfen
             self.target.close()
             if self.disk is not None:
@@ -1444,14 +1489,21 @@ class TargetWorker:
                     except OSError:
                         pass
             return
-        self.flush()
+        try:
+            self.flush()
+        except Exception as e:  # noqa: BLE001 - der Rest muss trotzdem gesichert werden
+            log.exception("[%s] Schreib-Thread: %s", self.cfg["name"], e)
         self._spill_memory()  # Rest sichern, damit nach einem Neustart nichts fehlt
+        if self.buffer:
+            log.error("[%s] %s Datensätze konnten beim Beenden nicht gesichert werden", self.cfg["name"], len(self.buffer))
         self.target.close()
         if self.disk is not None:
             self.disk.close()
 
     def flush(self):
         with _FLUSH_LOCKS[self.id]:
+            if self.disk is not None:
+                self.disk.refresh()
             self._spill_if_needed()
             # erst die ältesten Daten von der Platte, dann den Speicher
             for _ in range(20):  # max. 20 Pakete pro Runde, damit Stop nicht hängt
@@ -1476,7 +1528,7 @@ class TargetWorker:
         except PartialWrite as e:
             # der Anfang des Stapels ist erledigt: aus dem Puffer nehmen, den Rest beim nächsten Versuch
             if from_disk:
-                self.disk.remove_upto(ids[e.done - 1], e.done)
+                self.disk.remove_upto(ids[e.done - 1])
             with self.lock:
                 if not from_disk:
                     for _ in range(min(e.done, len(self.buffer))):
@@ -1511,7 +1563,7 @@ class TargetWorker:
                 self._inflight = 0
             return False
         if from_disk:
-            self.disk.remove_upto(ids[-1], len(ids))
+            self.disk.remove_upto(ids[-1])
         else:
             with self.lock:   # zusammen mit _inflight, damit add() nicht dazwischen auslagert
                 for _ in range(min(len(batch), len(self.buffer))):
@@ -1551,9 +1603,13 @@ class TargetWorker:
             mem = len(self.buffer)
         disk = len(self.disk) if self.disk is not None else 0
         used = self.disk.used_bytes() if self.disk is not None and disk else 0
+        # Füllstand gegen das, was wirklich noch passt: der freie Speicherplatz kann enger sein als die Einstellung
+        limit = self.disk.limit_bytes() if self.disk is not None else self.max_mb * 1048576
         return {**self.status, "buffered": mem + disk, "buffer_disk": disk,
                 "buffer_mb": round(used / 1048576, 1), "buffer_max_mb": self.max_mb,
-                "buffer_pct": round(100 * used / (self.max_mb * 1048576), 1)}
+                "buffer_limit_mb": round(limit / 1048576, 1),
+                "buffer_disk_limited": self.disk is not None and self.disk.disk_limited(),
+                "buffer_pct": round(100 * used / max(1, limit), 1)}
 
 
 RATE_WINDOW_S = 300
@@ -1621,7 +1677,7 @@ class TargetManager:
             w = self.workers.get(t["id"])
             out[t["id"]] = {"name": t["name"], "type": t["type"], "enabled": t["enabled"],
                             **(w.snapshot() if w else {"ok": None, "written": 0, "buffered": 0, "dropped": 0,
-                                                       "buffer_pct": 0, "buffer_mb": 0,
+                                                       "buffer_pct": 0, "buffer_mb": 0, "buffer_disk_limited": False,
                                                        "last_error": None})}
         return out
 

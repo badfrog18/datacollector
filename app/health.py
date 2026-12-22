@@ -204,6 +204,8 @@ def metrics(version: str, conns: list[dict], tgts: list[dict], system: dict) -> 
         o.add(P + "target_dropped_total", "counter", "Verworfene Datensätze seit dem Start", t.get("dropped") or 0, lb)
         o.add(P + "target_buffered_records", "gauge", "Datensätze im Puffer (Speicher und Datei)", t.get("buffered") or 0, lb)
         o.add(P + "target_buffer_bytes", "gauge", "Belegter Pufferspeicher auf dem Datenträger", round((t.get("buffer_mb") or 0) * 1048576), lb)
+        o.add(P + "target_buffer_limit_bytes", "gauge", "Größe, die der Puffer derzeit erreichen darf (Einstellung bzw. freier Speicherplatz)",
+              round((t.get("buffer_limit_mb") or 0) * 1048576), lb)
         o.add(P + "target_buffer_ratio", "gauge", "Puffer-Füllstand (0 bis 1)", (t.get("buffer_pct") or 0) / 100, lb)
         o.add(P + "target_write_rate_per_minute", "gauge", "Geschriebene Datensätze pro Minute (Mittel 5 min)", t.get("rate_out_min") or 0, lb)
         o.add(P + "target_input_rate_per_minute", "gauge", "Eingehende Datensätze pro Minute (Mittel 5 min)", t.get("rate_in_min") or 0, lb)

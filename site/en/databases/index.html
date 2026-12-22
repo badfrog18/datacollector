@@ -1999,9 +1999,10 @@
 <ul>
 <li><strong>Fresh install:</strong> if there is neither a connection nor a database at the first start, the collector creates "Internal database" once (if you delete it, it does not come back). Set the environment variable <code>INTERNAL_DB=0</code> to skip this; with <code>INFLUX_URL</code> only InfluxDB is created, as before. Existing installations stay unchanged; add the internal database there with <strong>+ New database</strong>.</li>
 <li><strong>Factory values:</strong> maximum size <strong>1024 MB</strong> (0 = unlimited), retention on: raw values 30 days, then 5-minute means, hourly means from 365 days, never delete by age. All changeable in the form.</li>
+<li><strong>Reserve:</strong> the internal database keeps 1 GB free on the disk (5 % on small disks) because the configuration lives there too. Once the reserve is reached, new values replace the oldest ones, even with maximum size 0.</li>
 <li><strong>Maximum size reached:</strong> the target deletes the oldest values until 10 % is free again (the last hour is kept) and logs it.</li>
 <li><strong>Format:</strong> tables <code>serien</code> and <code>werte</code> (time in ms UTC), about 26 bytes per value (1.3 M values ≈ 34 MB). A value written again (same series, same time, e.g. from the buffer) replaces the old one.</li>
-<li><strong>File name:</strong> a name inside the data folder only (extension <code>.db</code>, <code>.sqlite</code>, <code>.sqlite3</code>, not <code>collector.db</code>); the file is readable by the collector user only.</li>
+<li><strong>File name:</strong> a name inside the data folder only (extension <code>.db</code>, <code>.sqlite</code>, <code>.sqlite3</code>, not <code>collector.db</code>, no names reserved on Windows such as <code>nul</code>); each file can be used by one target only; the file is readable by the collector user only.</li>
 <li>Measurement values are <strong>not</strong> part of the <a href="../backup/">configuration backup</a>. Grafana: only via a SQLite plugin (e.g. <code>frser-sqlite-datasource</code>), no ready-made dashboards.</li>
 </ul>
 <h2 id="influxdb-2x">InfluxDB 2.x<a class="headerlink" href="#influxdb-2x" title="Permanent link">&para;</a></h2>

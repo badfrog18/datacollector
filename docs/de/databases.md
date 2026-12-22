@@ -8,9 +8,10 @@ Der Einstieg ohne eigenen Datenbankserver: Die Messwerte liegen in einer Datei i
 
 * **Neuinstallation:** Gibt es beim ersten Start weder Verbindung noch Datenbank, legt der Collector „Interne Datenbank“ einmalig an (wird sie gelöscht, kommt sie nicht wieder). Mit der Umgebungsvariable `INTERNAL_DB=0` unterbleibt das; mit `INFLUX_URL` wird wie bisher nur InfluxDB angelegt. Bestehende Installationen bleiben unverändert, die interne Datenbank lässt sich dort über **+ Neue Datenbank** ergänzen.
 * **Werte ab Werk:** Höchstgröße **1024 MB** (0 = unbegrenzt), Aufbewahrung eingeschaltet: Rohwerte 30 Tage, dann 5-min-Mittel, ab 365 Tagen Stundenmittel, nie nach Alter löschen. Alles im Formular änderbar.
+* **Reserve:** Die interne Datenbank lässt auf dem Datenträger 1 GB frei (auf kleinen Datenträgern 5 %), weil dort auch die Konfiguration liegt. Ist die Reserve erreicht, ersetzen neue Werte die ältesten, auch bei Höchstgröße 0.
 * **Höchstgröße erreicht:** Das Ziel löscht die ältesten Werte, bis wieder 10 % frei sind (die letzte Stunde bleibt) und meldet das im Protokoll.
 * **Format:** Tabellen `serien` und `werte` (Zeit in ms UTC), ca. 26 Byte je Wert (1,3 Mio. Werte ≈ 34 MB). Ein erneut geschriebener Wert (gleiche Reihe, gleicher Zeitpunkt, z. B. aus dem Puffer) ersetzt den alten.
-* **Dateiname:** nur ein Name im Datenordner (Endung `.db`, `.sqlite`, `.sqlite3`, nicht `collector.db`); die Datei ist nur für den Collector-Benutzer lesbar.
+* **Dateiname:** nur ein Name im Datenordner (Endung `.db`, `.sqlite`, `.sqlite3`, nicht `collector.db`, keine unter Windows reservierten Namen wie `nul`); jede Datei kann nur ein Ziel verwenden; die Datei ist nur für den Collector-Benutzer lesbar.
 * Die Messwerte sind **nicht** in der [Konfig-Sicherung](backup.md). Grafana: nur über ein SQLite-Plugin (z. B. `frser-sqlite-datasource`), keine fertigen Dashboards.
 
 ## InfluxDB 2.x

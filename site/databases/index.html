@@ -1999,9 +1999,10 @@
 <ul>
 <li><strong>Neuinstallation:</strong> Gibt es beim ersten Start weder Verbindung noch Datenbank, legt der Collector „Interne Datenbank“ einmalig an (wird sie gelöscht, kommt sie nicht wieder). Mit der Umgebungsvariable <code>INTERNAL_DB=0</code> unterbleibt das; mit <code>INFLUX_URL</code> wird wie bisher nur InfluxDB angelegt. Bestehende Installationen bleiben unverändert, die interne Datenbank lässt sich dort über <strong>+ Neue Datenbank</strong> ergänzen.</li>
 <li><strong>Werte ab Werk:</strong> Höchstgröße <strong>1024 MB</strong> (0 = unbegrenzt), Aufbewahrung eingeschaltet: Rohwerte 30 Tage, dann 5-min-Mittel, ab 365 Tagen Stundenmittel, nie nach Alter löschen. Alles im Formular änderbar.</li>
+<li><strong>Reserve:</strong> Die interne Datenbank lässt auf dem Datenträger 1 GB frei (auf kleinen Datenträgern 5 %), weil dort auch die Konfiguration liegt. Ist die Reserve erreicht, ersetzen neue Werte die ältesten, auch bei Höchstgröße 0.</li>
 <li><strong>Höchstgröße erreicht:</strong> Das Ziel löscht die ältesten Werte, bis wieder 10 % frei sind (die letzte Stunde bleibt) und meldet das im Protokoll.</li>
 <li><strong>Format:</strong> Tabellen <code>serien</code> und <code>werte</code> (Zeit in ms UTC), ca. 26 Byte je Wert (1,3 Mio. Werte ≈ 34 MB). Ein erneut geschriebener Wert (gleiche Reihe, gleicher Zeitpunkt, z. B. aus dem Puffer) ersetzt den alten.</li>
-<li><strong>Dateiname:</strong> nur ein Name im Datenordner (Endung <code>.db</code>, <code>.sqlite</code>, <code>.sqlite3</code>, nicht <code>collector.db</code>); die Datei ist nur für den Collector-Benutzer lesbar.</li>
+<li><strong>Dateiname:</strong> nur ein Name im Datenordner (Endung <code>.db</code>, <code>.sqlite</code>, <code>.sqlite3</code>, nicht <code>collector.db</code>, keine unter Windows reservierten Namen wie <code>nul</code>); jede Datei kann nur ein Ziel verwenden; die Datei ist nur für den Collector-Benutzer lesbar.</li>
 <li>Die Messwerte sind <strong>nicht</strong> in der <a href="../backup/">Konfig-Sicherung</a>. Grafana: nur über ein SQLite-Plugin (z. B. <code>frser-sqlite-datasource</code>), keine fertigen Dashboards.</li>
 </ul>
 <h2 id="influxdb-2x">InfluxDB 2.x<a class="headerlink" href="#influxdb-2x" title="Permanent link">&para;</a></h2>

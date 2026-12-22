@@ -8,9 +8,10 @@ The easy start without a database server: values are stored in a file in the dat
 
 * **Fresh install:** if there is neither a connection nor a database at the first start, the collector creates "Internal database" once (if you delete it, it does not come back). Set the environment variable `INTERNAL_DB=0` to skip this; with `INFLUX_URL` only InfluxDB is created, as before. Existing installations stay unchanged; add the internal database there with **+ New database**.
 * **Factory values:** maximum size **1024 MB** (0 = unlimited), retention on: raw values 30 days, then 5-minute means, hourly means from 365 days, never delete by age. All changeable in the form.
+* **Reserve:** the internal database keeps 1 GB free on the disk (5 % on small disks) because the configuration lives there too. Once the reserve is reached, new values replace the oldest ones, even with maximum size 0.
 * **Maximum size reached:** the target deletes the oldest values until 10 % is free again (the last hour is kept) and logs it.
 * **Format:** tables `serien` and `werte` (time in ms UTC), about 26 bytes per value (1.3 M values ≈ 34 MB). A value written again (same series, same time, e.g. from the buffer) replaces the old one.
-* **File name:** a name inside the data folder only (extension `.db`, `.sqlite`, `.sqlite3`, not `collector.db`); the file is readable by the collector user only.
+* **File name:** a name inside the data folder only (extension `.db`, `.sqlite`, `.sqlite3`, not `collector.db`, no names reserved on Windows such as `nul`); each file can be used by one target only; the file is readable by the collector user only.
 * Measurement values are **not** part of the [configuration backup](backup.md). Grafana: only via a SQLite plugin (e.g. `frser-sqlite-datasource`), no ready-made dashboards.
 
 ## InfluxDB 2.x

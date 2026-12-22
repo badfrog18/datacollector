@@ -16,7 +16,7 @@ Page **`/dashboard`** (tab **Dashboard** in settings and history): freely arrang
 | **Heatmap** | mean per weekday and hour over 1–12 weeks |
 | **Fill level**, **Status lamp** | level bar; lamp with adjustable colours, texts and inversion |
 | **Open alarms** | only variables of the dashboard or all; viewers do not see fault texts |
-| **Plant image with values** | your own image (PNG, JPEG, WebP, GIF, SVG, max. 2 MB, 20 images) with values placed by tapping |
+| **Plant image with values** | your own image (PNG, JPEG, WebP, GIF, SVG, max. 2 MB each, 20 images, 20 MB in total) with values placed by tapping |
 
 * Per tile: title, width 1–4, height 1–3, decimals, warning limits *below*/*above* (the tile changes colour; gauge and sparkline also show a mark or band).
 * Values come every 5 s directly from the connections (no database needed), sparklines every minute. Background tabs do not poll.

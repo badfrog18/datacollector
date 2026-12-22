@@ -16,7 +16,7 @@ Seite **`/dashboard`** (Reiter **Dashboard** in Einstellungen und Verlauf): frei
 | **Heatmap** | Mittel je Wochentag und Stunde über 1–12 Wochen |
 | **Füllstand**, **Statuslampe** | Füllstandsbalken; Lampe mit einstellbaren Farben, Texten und Umkehrung |
 | **Offene Alarme** | nur Variablen des Dashboards oder alle; Betrachter sehen bei Störungen keine Fehlertexte |
-| **Anlagenbild mit Werten** | eigenes Bild (PNG, JPEG, WebP, GIF, SVG, max. 2 MB, 20 Bilder) mit per Tippen platzierten Werten |
+| **Anlagenbild mit Werten** | eigenes Bild (PNG, JPEG, WebP, GIF, SVG, max. 2 MB je Bild, 20 Bilder, zusammen höchstens 20 MB) mit per Tippen platzierten Werten |
 
 * Je Kachel: Titel, Breite 1–4, Höhe 1–3, Nachkommastellen, Warngrenzen *unter*/*über* (Kachel wird farbig; bei Anzeige und Verlaufslinie zusätzlich als Marke bzw. Fläche).
 * Werte kommen alle 5 s direkt von den Verbindungen (ohne Datenbank), Verlaufslinien jede Minute. Im Hintergrund-Tab wird nicht abgefragt.

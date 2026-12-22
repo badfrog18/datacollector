@@ -4,6 +4,9 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+### Intern
+- **`app/main.py` aufgeteilt:** Die rund 3.100 Zeilen liegen jetzt nach Themen getrennt in `app/web/` (Anmeldung, Verbindungen, Variablen, Datenbanken, Verlauf, Dashboards usw.), `main.py` baut daraus nur noch die App zusammen. Die Routen für HTML-Seiten sind in einer Tabelle zusammengefasst (`app/web/pages.py`), Pfade dort laufen über `pathlib`. Module und Funktionen sind kommentiert. Keine Änderung an Adressen, REST-API, MCP, Konfiguration oder Verhalten.
+
 ## [0.30.0] – 2026-12-22
 
 Keine inkompatiblen Änderungen (kein BREAKING). Bestehende Installationen bleiben unverändert.

@@ -7,6 +7,7 @@ import pytest
 
 os.environ.setdefault("COLLECTOR_DB", os.path.join(tempfile.mkdtemp(), "collector.db"))
 
+from app.web import guard  # noqa: E402
 from app import condition, formula as fx  # noqa: E402
 
 
@@ -147,7 +148,7 @@ def test_api_prueft_bedingung(monkeypatch):
     monkeypatch.setattr(main.manager, "restart_if_running", lambda cid: None)
     monkeypatch.setattr(main.manager, "start", lambda cid: None)
     monkeypatch.setattr(main.manager, "stop", lambda cid: None)
-    monkeypatch.setattr(main, "_current_user", lambda request: {"id": 1, "username": "t", "role": "admin"})
+    monkeypatch.setattr(guard, "current_user", lambda request: {"id": 1, "username": "t", "role": "admin"})
     monkeypatch.setattr(main.auth, "audit", lambda *a, **k: None)
     cl = TestClient(main.app, headers={"X-DC": "1"})
     r = cl.post("/api/connections", json={"name": "A", "type": "simulator", "write": {"condition": "1 +"}})

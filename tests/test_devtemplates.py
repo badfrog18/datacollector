@@ -7,6 +7,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+from app.web import guard  # noqa: E402
 from app import devtemplates as dt, store  # noqa: E402
 from app.plugins import load_plugins  # noqa: E402
 from app.plugins import _modbus_templates as mt  # noqa: E402
@@ -106,7 +107,7 @@ def client(tmp_path, monkeypatch):
     uid = auth.create_user({"username": "edit", "role": "bearbeiter"})
     vid = auth.create_user({"username": "view", "role": "betrachter"})
     c = TestClient(main.app, headers={"X-DC": "1"})
-    c.cookies.set(main.COOKIE, auth.new_session(uid))
+    c.cookies.set(guard.COOKIE, auth.new_session(uid))
     c.viewer = auth.new_session(vid)
     yield c
     store._db.close()

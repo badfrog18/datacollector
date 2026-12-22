@@ -10,6 +10,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+from app.web import watch  # noqa: E402
 from app import anomaly  # noqa: E402
 from app.anomaly import Engine, clean_rule, message, robust  # noqa: E402
 
@@ -235,7 +236,7 @@ def api(tmp_path, monkeypatch):
                                    "measurement": "", "tags": {}, "params": {}})
     v1 = store.create_variable(cid, {"name": "Leistung", "params": {}, "unit": "W"})
     v2 = store.create_variable(cid, {"name": "Einstrahlung", "params": {}, "unit": "W/m²"})
-    main.monitor.anomaly.st.clear()
+    watch.monitor.anomaly.st.clear()
     ta, _ = apitokens.create(admin, "a", "write", 30)
     te, _ = apitokens.create(editor, "e", "write", 30)
     yield TestClient(main.app), {"Authorization": f"Bearer {ta}"}, {"Authorization": f"Bearer {te}"}, v1, v2, store

@@ -1,4 +1,4 @@
-"""Grenzen für Datenbank-Leseabfragen (app/main.py _db_run), Zeitgrenze PostgreSQL, Sofort-Sichern (store.durable)."""
+"""Grenzen für Datenbank-Leseabfragen (app/web/dbquery.py run), Zeitgrenze PostgreSQL, Sofort-Sichern (store.durable)."""
 import asyncio
 import json
 import os
@@ -10,6 +10,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+from app.web import dbquery  # noqa: E402
 from app import apitokens, auth, store  # noqa: E402
 
 
@@ -23,57 +24,55 @@ def _run(coro):
 
 def test_db_run_limits(monkeypatch):
     from fastapi import HTTPException
-    from app import main
-    monkeypatch.setattr(main, "DB_WAIT_S", 0.2)
-    monkeypatch.setattr(main, "_db_busy", {"_total": 0})
+    monkeypatch.setattr(dbquery, "DB_WAIT_S", 0.2)
+    monkeypatch.setattr(dbquery, "_db_busy", {"_total": 0})
 
     async def call(key, deadline, fn):
-        main._db_req.set((key, deadline))
-        return await main._db_run(_T(), fn)
+        dbquery._db_req.set((key, deadline))
+        return await dbquery.run(_T(), fn)
     # normal: läuft, Zähler wieder bei 0
     assert _run(call("a:1", time.monotonic() + 60, lambda: 42)) == 42
-    assert main._db_busy == {"_total": 0}
+    assert dbquery._db_busy == {"_total": 0}
     # je Benutzer voll -> nach kurzer Wartezeit 429, andere Benutzer gehen weiter
-    main._db_busy.update({"_total": main.DB_MAX_USER, "a:1": main.DB_MAX_USER})
+    dbquery._db_busy.update({"_total": dbquery.DB_MAX_USER, "a:1": dbquery.DB_MAX_USER})
     with pytest.raises(HTTPException) as e:
         _run(call("a:1", time.monotonic() + 60, lambda: 1))
     assert e.value.status_code == 429
     assert _run(call("b:2", time.monotonic() + 60, lambda: 7)) == 7
     # insgesamt voll -> auch andere warten
-    main._db_busy.update({"_total": main.DB_MAX_TOTAL})
+    dbquery._db_busy.update({"_total": dbquery.DB_MAX_TOTAL})
     with pytest.raises(HTTPException):
         _run(call("c:3", time.monotonic() + 60, lambda: 1))
-    main._db_busy.clear()
-    main._db_busy["_total"] = 0
+    dbquery._db_busy.clear()
+    dbquery._db_busy["_total"] = 0
     # Gesamtfrist überschritten -> 504
     with pytest.raises(TimeoutError) as e:
         _run(call("a:1", time.monotonic() - 1, lambda: 1))
-    assert main._db_http(e.value).status_code == 504
+    assert dbquery.http_error(e.value).status_code == 504
     # Frist wird an das Ziel weitergereicht (Einzelabfragen prüfen sie zwischen den Schritten)
     t = _T()
 
     dl = time.monotonic() + 30
 
     async def call2():
-        main._db_req.set(("a:1", dl))
-        return await main._db_run(t, lambda: t.deadline)
+        dbquery._db_req.set(("a:1", dl))
+        return await dbquery.run(t, lambda: t.deadline)
     assert _run(call2()) == dl
 
 
 def test_db_run_wait_then_go(monkeypatch):
     """Ist ein Platz nur kurz belegt, wird gewartet statt sofort 429."""
-    from app import main
-    monkeypatch.setattr(main, "DB_WAIT_S", 5)
-    monkeypatch.setattr(main, "_db_busy", {"_total": main.DB_MAX_TOTAL})
+    monkeypatch.setattr(dbquery, "DB_WAIT_S", 5)
+    monkeypatch.setattr(dbquery, "_db_busy", {"_total": dbquery.DB_MAX_TOTAL})
 
     async def go():
-        main._db_req.set(("x:1", time.monotonic() + 60))
+        dbquery._db_req.set(("x:1", time.monotonic() + 60))
 
         async def free():
             await asyncio.sleep(0.2)
-            main._db_busy["_total"] -= 1
+            dbquery._db_busy["_total"] -= 1
         asyncio.get_running_loop().create_task(free())
-        return await main._db_run(_T(), lambda: "ok")
+        return await dbquery.run(_T(), lambda: "ok")
     assert _run(go()) == "ok"
 
 
@@ -152,7 +151,7 @@ def test_limits_reach_requests(tmp_path, monkeypatch):
     seen = []
 
     def fake(self, meas, conn, fields, s, e, b, agg="mean"):
-        seen.append((self.deadline, dict(main._db_busy)))
+        seen.append((self.deadline, dict(dbquery._db_busy)))
         return {f: [] for f in fields}
     monkeypatch.setattr(TARGET_TYPES["influxdb"], "history", fake)
     c = TestClient(main.app)
@@ -161,6 +160,6 @@ def test_limits_reach_requests(tmp_path, monkeypatch):
     dl, busy = seen[0]
     assert dl is not None and 50 < dl - time.monotonic() <= 60
     assert busy["_total"] == 1 and busy.get(f"a:{info['id']}") == 1
-    assert main._db_busy == {"_total": 0}
+    assert dbquery._db_busy == {"_total": 0}
     store._db.close()
     store._db = None

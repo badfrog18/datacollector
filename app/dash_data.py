@@ -1,7 +1,7 @@
 """Daten der Dashboard-Kacheln, die aus der Datenbank lesen: Verbrauchsbalken, Heatmap, Zustands-Zeitleiste.
 
-Nur reine Rechenfunktionen und ein kleiner Zwischenspeicher; die Abfragen selbst laufen in main über
-_history/_consumption und damit über die Grenzen für gleichzeitige Datenbank-Abfragen (main._db_run).
+Nur reine Rechenfunktionen und ein kleiner Zwischenspeicher; die Abfragen selbst laufen in app/web/dashboards.py über
+dbquery.history/consumption und damit über die Grenzen für gleichzeitige Datenbank-Abfragen (app/web/dbquery.py run).
 Der Zwischenspeicher gilt für alle Benutzer: zehn offene Handys mit demselben Dashboard fragen die
 Datenbank nicht zehnmal ab, und Balken/Heatmap ändern sich ohnehin nur langsam.
 """

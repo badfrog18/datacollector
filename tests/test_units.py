@@ -8,6 +8,7 @@ import pytest
 
 os.environ.setdefault("COLLECTOR_DB", os.path.join(tempfile.mkdtemp(), "collector.db"))
 
+from app.web import guard  # noqa: E402
 from app import units  # noqa: E402
 
 
@@ -91,7 +92,7 @@ def client(monkeypatch):
     for c in store.list_connections():
         store.delete_connection(c["id"])
     monkeypatch.setattr(main.manager, "restart_if_running", lambda cid: None)
-    monkeypatch.setattr(main, "_current_user", lambda request: {"id": 1, "username": "t", "role": "admin"})
+    monkeypatch.setattr(guard, "current_user", lambda request: {"id": 1, "username": "t", "role": "admin"})
     monkeypatch.setattr(main.auth, "audit", lambda *a, **k: None)
     cl = TestClient(main.app, headers={"X-DC": "1"})
     cid = store.create_connection({"name": "Sim", "type": "simulator", "params": {}})

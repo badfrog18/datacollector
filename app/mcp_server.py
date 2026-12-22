@@ -181,14 +181,6 @@ def _num(x):
     return isinstance(x, (int, float)) and not isinstance(x, bool) and x == x
 
 
-def _stats(points: list) -> dict:
-    vals = [p[1] for p in points if _num(p[1])]
-    if not vals:
-        return {"n": 0}
-    return {"n": len(vals), "min": min(vals), "max": max(vals), "mean": round(sum(vals) / len(vals), 6),
-            "first": vals[0], "last": vals[-1]}
-
-
 def _target_names() -> dict:
     return {t["id"]: t["name"] for t in store.list_targets()}
 
@@ -287,8 +279,9 @@ async def get_history(connection: Annotated[str, Field(description="Connection n
                       measurement: Annotated[Optional[str], Field(max_length=200, description="Only for deleted/renamed variables "
                                                                   "from list_stored_variables: query stored names in this measurement")] = None,
                       target: Annotated[Optional[int], Field(description="Database id (default: first database with history)")] = None) -> Any:
-    """Time series from the database. stats per variable are exact over the whole range (min/max of all stored values
-    with the bucket time they occurred in, mean, count n), first/last are bucket means. Points are [ISO time, mean]."""
+    """Time series from the database. stats per variable are exact over the whole range (min/max of all stored values,
+    min_time/max_time = start of the bucket they occurred in, bucket_s long; mean, count n), first/last are bucket
+    means. Points are [ISO time, mean]. Means are not time-weighted (matters for variables written only on change)."""
     r = await api_v1.history(connection=connection, variable=list(variables), start=start, end=end,
                              points=points, target=target, agg="minmax", measurement=measurement)
     out = {"database": _target_names().get(r.target, r.target), "connection": r.connection,
@@ -309,13 +302,19 @@ async def get_summary(connection: Annotated[str, Field(description="Connection n
                       start: Annotated[str, Field(description="Start: ISO 8601, unix seconds, 'now' or relative like -24h, -14d")] = "-7d",
                       end: Annotated[str, Field(description="End, same formats")] = "now",
                       target: Annotated[Optional[int], Field(description="Database id (default: first database with history)")] = None) -> Any:
-    """Overview of ALL variables of one connection in one call: exact min/max (with time)/mean/count per variable over
-    the range. Good first step (e.g. 'look at the heat pump of the last 2 weeks'), then get_history for details."""
+    """Overview of ALL variables of one connection in one call: exact min/max with the exact time of their first
+    occurrence, mean and count n per variable over the range. Good first step (e.g. 'look at the heat pump of the last
+    2 weeks'), then get_history for details. mean is the plain mean of stored values: with on_change=true (written only
+    on change) it is not time-weighted. For meters (meter=kind) the mean is meaningless: use increase (highest minus
+    lowest reading) or get_consumption."""
     r = await api_v1.summary(connection=connection, start=start, end=end, target=target)
     return {"database": _target_names().get(r.target, r.target), "connection": r.connection,
             "start": api_v1._iso(r.start), "end": api_v1._iso(r.end),
             "variables": {v.variable: {"unit": v.unit, **({} if v.enabled else {"disabled": True}),
-                                       **v.stats.model_dump(exclude_none=True)} for v in r.variables},
+                                       **v.stats.model_dump(exclude_none=True),
+                                       **({"on_change": True} if v.on_change else {}),
+                                       **({"meter": v.meter, "increase": v.increase} if v.meter else {})}
+                          for v in r.variables},
             "without_values": r.without_values}
 
 

@@ -13,7 +13,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Optional
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from . import store
@@ -38,6 +38,23 @@ with name `Authorization` and value `Bearer dct_…`), Method GET, URL as above.
 
 router = APIRouter(prefix="/api/v1", tags=["v1"])
 _ctx: dict = {}
+DB_RATE_PER_MIN = 120   # Datenbank-Abfragen (history/summary/stored/consumption) je Benutzer/Token und Minute
+
+
+def _db_rate(request: Request):
+    """Teure Datenbank-Abfragen begrenzen (wie /mcp), damit ein Token sie nicht beliebig stapeln kann."""
+    from .mcp_server import _Rate
+    global _DB_RATE
+    if _DB_RATE is None:
+        _DB_RATE = _Rate(DB_RATE_PER_MIN)
+    u = getattr(request.state, "user", None) or {}
+    key = f"{u.get('username', '?')}:{(u.get('_token') or {}).get('id', '')}"
+    if not _DB_RATE.allow(key):
+        raise HTTPException(429, f"Too many database queries (max. {DB_RATE_PER_MIN}/min)", headers={"Retry-After": "30"})
+
+
+_DB_RATE = None
+_LIMITED = [Depends(_db_rate)]
 
 
 def bind(**kw):
@@ -107,9 +124,11 @@ class Stats(BaseModel):
     n: int = Field(description="Number of stored values in the range")
     min: Optional[float] = Field(None, description="Lowest stored value (exact, not a bucket mean)")
     max: Optional[float] = Field(None, description="Highest stored value (exact, not a bucket mean)")
-    mean: Optional[float] = Field(None, description="Mean of all stored values")
-    min_time: Optional[str] = Field(None, description="Start of the bucket that contains the minimum, ISO 8601 UTC")
-    max_time: Optional[str] = Field(None, description="Start of the bucket that contains the maximum, ISO 8601 UTC")
+    mean: Optional[float] = Field(None, description="Mean of all stored values (not time-weighted: with "
+                                                    "'write on change' busy phases weigh more)")
+    min_time: Optional[str] = Field(None, description="When the minimum occurred, ISO 8601 UTC (/summary: exact first "
+                                                      "occurrence; /history: start of its bucket)")
+    max_time: Optional[str] = Field(None, description="When the maximum occurred, same as min_time")
 
 
 class Series(BaseModel):
@@ -134,6 +153,11 @@ class VariableSummary(BaseModel):
     unit: str = ""
     enabled: bool
     stats: Stats
+    on_change: bool = Field(False, description="Written only on change: mean is per stored value, not time-weighted")
+    meter: Optional[str] = Field(None, description="Meter kind; the mean of meter readings means nothing, "
+                                                   "use increase or /consumption")
+    increase: Optional[float] = Field(None, description="Meters only: highest minus lowest reading in the range "
+                                                        "(= consumption unless the meter was reset)")
 
 
 class Summary(BaseModel):
@@ -408,7 +432,7 @@ def targets_list():
                    history=bool(tt.get(t["type"]) and tt[t["type"]].supports_history)) for t in store.list_targets()]
 
 
-@router.get("/history", response_model=History, summary="Historic values from a database",
+@router.get("/history", dependencies=_LIMITED, response_model=History, summary="Historic values from a database",
             description="Mean per bucket (bucket = (end-start)/points). With agg=minmax also the real lowest/highest "
                         "value and count per bucket plus exact stats over the whole range. "
                         "Times: unix seconds/milliseconds, ISO 8601 (without zone = local time of the collector), "
@@ -459,7 +483,7 @@ async def history(connection: str = Query(description="Connection id or name"),
 SUMMARY_MAX = 200
 
 
-@router.get("/summary", response_model=Summary, summary="Overview of all variables of a connection",
+@router.get("/summary", dependencies=_LIMITED, response_model=Summary, summary="Overview of all variables of a connection",
             description="Exact min/max/mean/count per variable over the time range, for all configured variables "
                         "(also disabled ones, max. 200) in one request. Default: last 7 days.")
 async def summary(connection: str = Query(description="Connection id or name"),
@@ -480,18 +504,28 @@ async def summary(connection: str = Query(description="Connection id or name"),
     for meas, group in by_meas.items():
         for i in range(0, len(group), 50):       # Abfragen klein halten (Flux-Filter, SQL IN-Liste)
             part = group[i:i + 50]
-            data, _ = await _ctx["history"](tid, c["name"], meas, [v["name"] for v in part], s, e, 24, agg="stats")
+            data = await _ctx["extremes"](tid, c["name"], meas, [v["name"] for v in part], s, e)
             for v in part:
-                st = stats_of(data.get(v["name"], []))
+                x = data.get(v["name"])
+                st = Stats(n=x["n"], min=x["min"], max=x["max"],
+                           mean=round(x["mean"], 6) if x.get("mean") is not None else None,
+                           min_time=_iso(x["min_ms"] / 1000) if x.get("min_ms") is not None else None,
+                           max_time=_iso(x["max_ms"] / 1000) if x.get("max_ms") is not None else None) if x else Stats(n=0)
                 if st.n:
-                    out.append(VariableSummary(variable=v["name"], measurement=meas, unit=unit_of(v),
-                                               enabled=bool(v.get("enabled", True)), stats=st))
+                    from . import meter as meter_mod
+                    from .collector import write_policy
+                    m = v.get("meter") or {}
+                    is_meter = meter_mod.active(m)
+                    out.append(VariableSummary(
+                        variable=v["name"], measurement=meas, unit=unit_of(v), enabled=bool(v.get("enabled", True)),
+                        stats=st, on_change=write_policy(c, v)[0], meter=m.get("kind") if is_meter else None,
+                        increase=round(st.max - st.min, 6) if is_meter and st.max is not None else None))
                 else:
                     empty.append(v["name"])
     return Summary(target=tid, connection=c["name"], start=s, end=e, variables=out, without_values=empty)
 
 
-@router.get("/stored", response_model=Stored, summary="Variables stored in a database for a connection",
+@router.get("/stored", dependencies=_LIMITED, response_model=Stored, summary="Variables stored in a database for a connection",
             description="What is actually in the database for this connection, including deleted or renamed "
                         "variables (configured=false). Query those with /history?measurement=…. "
                         "Default: last 365 days. For a connection that no longer exists pass its old name and measurement.")
@@ -520,7 +554,7 @@ async def stored(connection: str = Query(description="Connection id or name (or 
     return Stored(target=tid, connection=c["name"], start=s, end=e, fields=out)
 
 
-@router.get("/consumption", response_model=Consumption, summary="Consumption per period from meter readings",
+@router.get("/consumption", dependencies=_LIMITED, response_model=Consumption, summary="Consumption per period from meter readings",
             description="Like History → Consumption in the web UI: consumption per hour/day/week/month/year "
                         "from the cleaned meter reading. Period boundaries in local time. Default: last 7 days.")
 async def consumption(connection: str = Query(description="Connection id or name"),

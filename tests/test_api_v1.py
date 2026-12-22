@@ -113,6 +113,10 @@ def test_history_and_consumption(env, monkeypatch):
     async def fake_cons(tid, conn, meas, fields, s, e, period):
         return {f: [[s, s + 86400, 2.5, 10.0, 12.5]] for f in fields}
     monkeypatch.setitem(main.api_v1._ctx, "history", fake_hist)
+
+    async def fake_ext(tid, conn, meas, fields, s, e):
+        return {f: {"n": 3, "mean": 2.0, "min": 1.0, "max": 3.0, "min_ms": 0, "max_ms": 5000} for f in fields}
+    monkeypatch.setitem(main.api_v1._ctx, "extremes", fake_ext)
     monkeypatch.setitem(main.api_v1._ctx, "consumption", fake_cons)
     tok, _ = apitokens.create(ids["admin"], "x")
     h = bearer(tok)
@@ -128,6 +132,14 @@ def test_history_and_consumption(env, monkeypatch):
     r = c.get("/api/v1/summary?connection=SPS&start=-14d", headers=h)
     assert r.status_code == 200 and {v["variable"] for v in r.json()["variables"]} == {"Leistung", "Zähler"}
     assert c.get("/api/v1/summary?connection=Nix", headers=h).status_code == 404
+    # Datenbank-Abfragen je Token begrenzt
+    from app.mcp_server import _Rate
+    monkeypatch.setattr(main.api_v1, "_DB_RATE", _Rate(1))
+    assert c.get("/api/v1/history?connection=SPS&variable=Leistung", headers=h).status_code == 200
+    r = c.get("/api/v1/summary?connection=SPS", headers=h)
+    assert r.status_code == 429 and r.headers.get("retry-after") == "30"
+    assert c.get("/api/v1/values", headers=h).status_code == 200            # übrige Endpunkte nicht
+    monkeypatch.setattr(main.api_v1, "_DB_RATE", None)
     assert c.get("/api/v1/history?connection=SPS&variable=Nix", headers=h).status_code == 404
     assert c.get("/api/v1/history?connection=SPS&variable=Leistung&start=quatsch", headers=h).status_code == 400
     assert c.get("/api/v1/history?connection=SPS&variable=Leistung&start=-1h&end=-2h", headers=h).status_code == 400

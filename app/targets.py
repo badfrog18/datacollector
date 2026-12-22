@@ -101,6 +101,10 @@ class Target:
         agg="stats" = [[ts_ms, mittel, min, max, anzahl], ...] (echte Spitzen je Raster, nur lesend)"""
         raise NotImplementedError
 
+    def extremes(self, measurement: str, connection: str, fields: list[str], start: float, end: float) -> dict:
+        """-> {feld: {"n", "mean", "min", "max", "min_ms", "max_ms"}} über den ganzen Zeitraum (exakt, nur lesend)"""
+        raise NotImplementedError
+
     def stored_fields(self, measurements: list[str], connection: str, start: float, end: float) -> list[dict]:
         """Was in der Datenbank zu dieser Verbindung liegt (auch gelöschte/umbenannte Variablen), nur lesend.
         -> [{"measurement", "field", "count"?, "last_ms"?}]"""
@@ -166,45 +170,112 @@ class InfluxTarget(Target):
         # auch ${ entschärfen: Flux wertet ${…} in Zeichenketten sonst als Ausdruck aus
         return '"' + str(x).replace("\\", "\\\\").replace('"', '\\"').replace("${", "\\${") + '"'
 
-    def history(self, measurement, connection, fields, start, end, bucket_s, agg="mean"):
+    def _src(self, measurement, connection, fields, start, end, numeric):
+        """Quelle mit Filtern. numeric=False: ohne Typfilter/Umwandlung, damit InfluxDB Fenster-Aggregate in der
+        Speicher-Engine rechnet (Pushdown, ~100x schneller). Scheitert das an Text- oder Bool-Feldern, fragt
+        _typed() diese Felder einzeln mit numeric=True ab (Text fällt weg, Bool wird 0/1)."""
         fs = self._fs
         flt = " or ".join(f"r._field == {fs(f)}" for f in fields)
-        every = max(1, int(bucket_s))
-        base = f"""from(bucket: {fs(self.params['bucket'].strip())})
+        q = f"""from(bucket: {fs(self.params['bucket'].strip())})
   |> range(start: {int(start)}, stop: {int(end) + 1})
-  |> filter(fn: (r) => r._measurement == {fs(measurement)} and r.connection == {fs(connection)})
-  |> filter(fn: (r) => {flt})
+  |> filter(fn: (r) => r._measurement == {fs(measurement)} and r.connection == {fs(connection)} and ({flt}))"""
+        if numeric:
+            q += """
   |> filter(fn: (r) => types.isType(v: r._value, type: "float") or types.isType(v: r._value, type: "int") or types.isType(v: r._value, type: "bool"))
-  |> map(fn: (r) => ({{r with _value: float(v: r._value)}}))"""
-        if agg == "stats":
-            def win(fn):
-                return (f"data |> aggregateWindow(every: {every}s, fn: {fn}, createEmpty: false, timeSrc: \"_start\")"
-                        f" |> map(fn: (r) => ({{_time: r._time, _field: r._field, _value: float(v: r._value), a: \"{fn}\"}}))")
-            q = (f'import "types"\ndata = {base}\n'
-                 f'union(tables: [{win("mean")}, {win("min")}, {win("max")}, {win("count")}])')
-        else:
-            fn = "max" if agg == "max" else "mean"
-            q = (f'import "types"\n{base}\n'
-                 f'  |> aggregateWindow(every: {every}s, fn: {fn}, createEmpty: false, timeSrc: "_start")\n'
-                 f'  |> keep(columns: ["_time", "_field", "_value"])')
-        out = {f: [] for f in fields}
-        acc: dict = {}
-        idx = {"mean": 1, "min": 2, "max": 3, "count": 4}
+  |> map(fn: (r) => ({r with _value: float(v: r._value)}))"""
+        return q
+
+    def _typed(self, fields, build, collect):
+        """build(fields, numeric) -> Flux; collect(records) sammelt. Erst alle Felder schnell, bei Typfehler je Feld,
+        nur wo nötig langsam. Verbindungsfehler/Zeitüberschreitung werden nicht wiederholt."""
+        from influxdb_client.rest import ApiException
+        org = (self.params.get("org") or "").strip()
         with self._client(timeout=30000) as c:
-            for table in c.query_api().query(q, org=(self.params.get("org") or "").strip()):
-                for rec in table.records:
-                    ts = int(rec.get_time().timestamp() * 1000)
-                    if agg == "stats":
-                        row = acc.setdefault((rec.get_field(), ts), [ts, None, None, None, 0])
-                        v = rec.get_value()
-                        row[idx[rec.values.get("a")]] = int(v) if rec.values.get("a") == "count" else v
-                    else:
-                        out.setdefault(rec.get_field(), []).append([ts, rec.get_value()])
-        for (f, _), row in acc.items():
-            if row[1] is not None:
-                out.setdefault(f, []).append(row)
+            qa = c.query_api()
+
+            def run(fl, numeric):
+                recs = [r for t in qa.query(build(fl, numeric), org=org) for r in t.records]
+                collect(recs)
+            try:
+                run(fields, False)
+                return
+            except ApiException as e:
+                if e.status in (401, 403, 404):   # Token/Bucket: Wiederholen hilft nicht
+                    raise
+            for f in fields:
+                try:
+                    run([f], False)
+                except ApiException:
+                    run([f], True)
+
+    @staticmethod
+    def _series_key(rec):
+        return tuple(sorted((k, str(v)) for k, v in rec.values.items()
+                            if k not in ("_time", "_value", "result", "table", "a", "_start", "_stop")))
+
+    def history(self, measurement, connection, fields, start, end, bucket_s, agg="mean"):
+        every = max(1, int(bucket_s))
+        fns = ["mean", "min", "max", "count"] if agg == "stats" else ["max" if agg == "max" else "mean"]
+
+        def build(fl, numeric):
+            src = self._src(measurement, connection, fl, start, end, numeric)
+            parts = [f"""{src}
+  |> aggregateWindow(every: {every}s, fn: {fn}, createEmpty: false, timeSrc: "_start")
+  |> map(fn: (r) => ({{r with _value: float(v: r._value), a: "{fn}"}}))""" for fn in fns]
+            return 'import "types"\n' + (parts[0] if len(parts) == 1 else f"union(tables: [{', '.join(parts)}])")
+        acc: dict = {}   # (feld, ts, serie) -> {fn: wert}
+
+        def collect(recs):
+            for rec in recs:
+                ts = int(rec.get_time().timestamp() * 1000)
+                acc.setdefault((rec.get_field(), ts, self._series_key(rec)), {})[rec.values.get("a")] = rec.get_value()
+        self._typed(fields, build, collect)
+        merged: dict = {}   # (feld, ts) -> Liste je Serie
+        for (f, ts, _), d in acc.items():
+            merged.setdefault((f, ts), []).append(d)
+        out = {f: [] for f in fields}
+        for (f, ts), lst in merged.items():
+            if agg == "stats":
+                lst = [d for d in lst if d.get("count") and d.get("mean") is not None]
+                if not lst:
+                    continue
+                n = sum(int(d["count"]) for d in lst)
+                out.setdefault(f, []).append([ts, sum(d["mean"] * int(d["count"]) for d in lst) / n,
+                                              min(d["min"] for d in lst), max(d["max"] for d in lst), n])
+            else:
+                vals = [d[fns[0]] for d in lst if d.get(fns[0]) is not None]
+                if vals:
+                    out.setdefault(f, []).append([ts, max(vals) if agg == "max" else sum(vals) / len(vals)])
         for v in out.values():
             v.sort()
+        return out
+
+    def extremes(self, measurement, connection, fields, start, end):
+        fns = ["min", "max", "sum", "count"]
+
+        def build(fl, numeric):
+            src = self._src(measurement, connection, fl, start, end, numeric)
+            # group + Selektor/Summe/Anzahl rechnet InfluxDB in der Speicher-Engine; min/max behalten _time
+            parts = [f"""{src}
+  |> group(columns: ["_field"])
+  |> {fn}()
+  |> map(fn: (r) => ({{_field: r._field, _time: {"r._time" if fn in ("min", "max") else "r._stop"}, _value: float(v: r._value), a: "{fn}"}}))"""
+                     for fn in fns]
+            return f'import "types"\nunion(tables: [{", ".join(parts)}])'
+        acc: dict = {}
+
+        def collect(recs):
+            for rec in recs:
+                acc.setdefault(rec.get_field(), {})[rec.values.get("a")] = (rec.get_value(), rec.get_time())
+        self._typed(fields, build, collect)
+        out = {}
+        for f, d in acc.items():
+            n = int(d.get("count", (0,))[0] or 0)
+            if not n or "min" not in d or "max" not in d:
+                continue
+            out[f] = {"n": n, "mean": d["sum"][0] / n if "sum" in d else None,
+                      "min": d["min"][0], "max": d["max"][0],
+                      "min_ms": int(d["min"][1].timestamp() * 1000), "max_ms": int(d["max"][1].timestamp() * 1000)}
         return out
 
     def stored_fields(self, measurements, connection, start, end):
@@ -215,7 +286,6 @@ class InfluxTarget(Target):
         q = f"""from(bucket: {fs(self.params['bucket'].strip())})
   |> range(start: {int(start)}, stop: {int(end) + 1})
   |> filter(fn: (r) => ({mf}) and r.connection == {fs(connection)})
-  |> keep(columns: ["_time", "_measurement", "_field", "_value"])
   |> group(columns: ["_measurement", "_field"])
   |> last()
   |> keep(columns: ["_time", "_measurement", "_field"])"""
@@ -704,9 +774,11 @@ class SqlTarget(Target):
             self._prepare_session(cur)
             if not self.wide:
                 fl = ",".join([ph] * len(fields))
+                # measurement zuerst: Index (measurement, feld, zeit)
                 cur.execute(f"SELECT feld, {bucket} AS t, {sel('wert_num')} FROM {self.q(t)} "
-                            f"WHERE verbindung = {ph} AND feld IN ({fl}) AND zeit >= {ph} AND zeit <= {ph} AND wert_num IS NOT NULL "
-                            f"GROUP BY feld, {bucket} ORDER BY 2", (connection, *fields, t0, t1))
+                            f"WHERE measurement = {ph} AND feld IN ({fl}) AND zeit >= {ph} AND zeit <= {ph} "
+                            f"AND verbindung = {ph} AND wert_num IS NOT NULL "
+                            f"GROUP BY feld, {bucket} ORDER BY 2", (measurement, *fields, t0, t1, connection))
                 for feld, ts, *v in cur.fetchall():
                     out.setdefault(feld, []).append(row(ts, *v))
             else:
@@ -723,6 +795,62 @@ class SqlTarget(Target):
                     except Exception:   # z. B. Textspalte
                         c.rollback()
                         self._prepare_session(cur)
+        finally:
+            cur.close()
+            c.rollback()
+        return out
+
+    #: erste Zeile einer sortierten Abfrage: (Präfix nach SELECT, Suffix am Ende)
+    first_row = ("", " LIMIT 1")
+
+    def extremes(self, measurement, connection, fields, start, end):
+        """Je Feld Anzahl, Mittel, Min, Max und Zeitpunkt des ersten Min/Max (exakt, nur lesend).
+        Erst eine Aggregat-Abfrage, dann je Extremwert die früheste Zeile über den Index (bricht beim ersten
+        Treffer ab, auch wenn der Wert oft vorkommt)."""
+        ph = self.paramstyle
+        t = self.table_for(measurement)
+        t0, t1 = self._hist_params(start, end)
+        pre, suf = self.first_row
+        out = {}
+        c = self._conn()
+        cur = c.cursor()
+
+        def first(where, args):
+            cur.execute(f"SELECT {pre}zeit FROM {self.q(t)} WHERE {where} ORDER BY zeit{suf}", args)
+            r = cur.fetchone()
+            cur.fetchall()
+            return self._ms(r[0]) if r else None
+        try:
+            self._prepare_session(cur)
+            if not self.wide:
+                fl = ",".join([ph] * len(fields))
+                w = f"measurement = {ph} AND feld IN ({fl}) AND zeit >= {ph} AND zeit <= {ph} AND verbindung = {ph}"
+                cur.execute(f"SELECT feld, COUNT(wert_num), AVG(wert_num), MIN(wert_num), MAX(wert_num) FROM {self.q(t)} "
+                            f"WHERE {w} AND wert_num IS NOT NULL GROUP BY feld",
+                            (measurement, *fields, t0, t1, connection))
+                for f, n, av, mn, mx in cur.fetchall():
+                    if n:
+                        out[f] = {"n": int(n), "mean": float(av), "min": float(mn), "max": float(mx)}
+                w1 = f"measurement = {ph} AND feld = {ph} AND zeit >= {ph} AND zeit <= {ph} AND verbindung = {ph} AND wert_num = {ph}"
+                for f, d in out.items():
+                    d["min_ms"] = first(w1, (measurement, f, t0, t1, connection, d["min"]))
+                    d["max_ms"] = first(w1, (measurement, f, t0, t1, connection, d["max"]))
+            else:
+                cols = self._existing_cols(cur, t)
+                for f in fields:
+                    cn = cols.get(self.col_for(f))
+                    if not cn or cn.lower() in self._text_cols.get(t, set()):
+                        continue
+                    col = self.q(cn)
+                    w = f"verbindung = {ph} AND zeit >= {ph} AND zeit <= {ph}"
+                    cur.execute(f"SELECT COUNT({col}), AVG({col}), MIN({col}), MAX({col}) FROM {self.q(t)} WHERE {w}",
+                                (connection, t0, t1))
+                    n, av, mn, mx = cur.fetchone()
+                    if not n:
+                        continue
+                    out[f] = {"n": int(n), "mean": float(av), "min": float(mn), "max": float(mx),
+                              "min_ms": first(f"{w} AND {col} = {ph}", (connection, t0, t1, mn)),
+                              "max_ms": first(f"{w} AND {col} = {ph}", (connection, t0, t1, mx))}
         finally:
             cur.close()
             c.rollback()
@@ -882,6 +1010,7 @@ SQL_DESC = ("Zeilenformat (eine Zeile pro Wert) oder Spaltenformat (eine Spalte 
 
 class MssqlTarget(SqlTarget):
     type_id = "mssql"
+    first_row = ("TOP 1 ", "")
     label = "Microsoft SQL Server"
     description = SQL_DESC
     default_port = 1433

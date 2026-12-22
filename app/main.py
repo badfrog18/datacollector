@@ -1855,7 +1855,7 @@ class HistoryQuery(BaseModel):
     target: int
     connection: str
     measurement: str
-    fields: list[str]
+    fields: list[str] = PField(max_length=50)
     start: float = PField(allow_inf_nan=False)  # Unix-Sekunden
     end: float = PField(allow_inf_nan=False)
     points: int = PField(800, ge=50, le=5000)
@@ -1916,7 +1916,7 @@ async def _consumption(target_id, connection, measurement, fields, start, end, p
     try:
         data = await run_in_threadpool(tgt.history, measurement, connection, fields, q0, min(q1, time.time() + 60), bucket, "max")
     except Exception as e:
-        raise HTTPException(400, f"{type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}"[:500])
+        raise HTTPException(400, _db_err(e))
     finally:
         tgt.close()
     return {f: meter_mod.consumption(data.get(f, []), bnds[f]) for f in fields}
@@ -1937,6 +1937,11 @@ async def history_consumption(q: ConsumptionQuery):
     return {"bars": await _consumption(q.target, q.connection, q.measurement, q.fields, q.start, q.end, q.period)}
 
 
+def _db_err(e: Exception) -> str:
+    """Fehlermeldung einer Datenbankabfrage: erste Zeile, Zugangsdaten maskiert."""
+    return f"{type(e).__name__}: {diag.redact(str(e).splitlines()[0] if str(e) else '')}"[:500]
+
+
 async def _history(target_id, connection, measurement, fields, start, end, points, agg="mean"):
     t = store.get_target(target_id)
     if not t:
@@ -1950,10 +1955,27 @@ async def _history(target_id, connection, measurement, fields, start, end, point
     try:
         data = await run_in_threadpool(tgt.history, measurement, connection, fields, start, end, bucket, agg)
     except Exception as e:
-        raise HTTPException(400, f"{type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}"[:500])
+        raise HTTPException(400, _db_err(e))
     finally:
         tgt.close()
     return data, bucket
+
+
+async def _extremes(target_id, connection, measurement, fields, start, end):
+    """Exakte Kennwerte je Variable über den Zeitraum (Übersicht /api/v1/summary, MCP get_summary)."""
+    t = store.get_target(target_id)
+    if not t:
+        raise HTTPException(404, "Datenbank nicht gefunden")
+    _check_range(start, end)
+    if not fields:
+        return {}
+    tgt = TARGET_TYPES[t["type"]](t["params"])
+    try:
+        return await run_in_threadpool(tgt.extremes, measurement, connection, fields, start, end)
+    except Exception as e:
+        raise HTTPException(400, _db_err(e))
+    finally:
+        tgt.close()
 
 
 async def _stored_fields(target_id, connection, measurements, start, end):
@@ -1966,7 +1988,7 @@ async def _stored_fields(target_id, connection, measurements, start, end):
     try:
         return await run_in_threadpool(tgt.stored_fields, measurements, connection, start, end)
     except Exception as e:
-        raise HTTPException(400, f"{type(e).__name__}: {diag.redact(str(e).splitlines()[0] if str(e) else '')}"[:500])
+        raise HTTPException(400, _db_err(e))
     finally:
         tgt.close()
 
@@ -2721,7 +2743,7 @@ def _alarm_feed() -> list[dict]:
     return out
 
 
-api_v1.bind(manager=manager, history=_history, stored_fields=_stored_fields, consumption=_consumption, unit_of=_unit_of,
+api_v1.bind(manager=manager, history=_history, stored_fields=_stored_fields, extremes=_extremes, consumption=_consumption, unit_of=_unit_of,
             target_types=TARGET_TYPES, version=VERSION, alarm_feed=_alarm_feed)
 app.include_router(api_v1.router)
 try:   # MCP-Server (/mcp); fehlt das Paket, läuft der Rest trotzdem

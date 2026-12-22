@@ -352,19 +352,25 @@ def test_summary_and_stored(env, monkeypatch):
         data = {"Leistung": [[0, 10.0, 1.0, 50.0, 3], [3600_000, 20.0, 5.0, 80.0, 1]]}
         return {f: data.get(f, []) for f in fields}, 3600
 
+    async def fake_ext(tid, conn, meas, fields, s, e):
+        calls.append((conn, meas, tuple(fields), "extremes"))
+        d = {"Leistung": {"n": 4, "mean": 12.5, "min": 1.0, "max": 80.0, "min_ms": 1000, "max_ms": 3_601_000}}
+        return {f: d[f] for f in fields if f in d}
+
     async def fake_stored(tid, conn, meas, s, e):
         calls.append(("stored", conn, tuple(meas)))
         return [{"measurement": "SPS", "field": "Leistung", "last_ms": 1000},
                 {"measurement": "SPS", "field": "Alt", "last_ms": 2000, "count": 7}]
     monkeypatch.setitem(api_v1._ctx, "history", fake_hist)
     monkeypatch.setitem(api_v1._ctx, "stored_fields", fake_stored)
+    monkeypatch.setitem(api_v1._ctx, "extremes", fake_ext)
     assert "get_summary" in tool_names(c, tok["er"]) and "list_stored_variables" in tool_names(c, tok["er"])
     d, err = call(c, tok["er"], "get_summary", connection="SPS", start="-14d")
     assert err is None, err
     v = d["variables"]["Leistung"]
     assert v["n"] == 4 and v["min"] == 1 and v["max"] == 80 and v["mean"] == 12.5 and v["unit"] == "W"
-    assert v["max_time"].startswith("1970-01-01T01:00")
-    assert d["without_values"] == ["Zähler"] and calls[0][3] == "stats"
+    assert v["max_time"] == "1970-01-01T01:00:01.000Z"
+    assert d["without_values"] == ["Zähler"] and calls[0][3] == "extremes"
     d, err = call(c, tok["er"], "list_stored_variables", connection="SPS")
     assert err is None, err
     by = {x["variable"]: x for x in d["items"]}

@@ -59,7 +59,12 @@ def test_stats_and_stored(typ, env, extra):
         if typ == "influxdb":
             assert ex["An"]["n"] == 720 and ex["An"]["max"] == 1.0 and abs(ex["An"]["mean"] - 0.5) < 1e-9
             # Bool/Text im Verlauf weiter wie bisher (Bool 0/1, Text ohne Wert)
+            from app import targets as tmod
+            tmod._SLOW_FIELDS.clear()
             hb = tgt.history(meas, "WP", ["An", "Status", "Vorlauf"], t0, t0 + 7199, 3600, "stats")
+            slow = {k[3] for k in tmod._SLOW_FIELDS if k[2] == meas}
+            assert slow == {"An", "Status"}, tmod._SLOW_FIELDS      # gemerkt: nächster Aufruf ohne Einzelversuche
+            assert tgt.history(meas, "WP", ["An", "Status", "Vorlauf"], t0, t0 + 7199, 3600, "stats") == hb
             assert hb["Status"] == [] and hb["An"][0][3] == 1.0 and hb["Vorlauf"][0][3] == 55.0
             # zweite Serie (anderer Tag-Satz) wird je Raster zusammengeführt
             tgt.write([{"measurement": meas, "tags": {"connection": "WP", "unit": "C"}, "fields": {"Vorlauf": 99.0},

@@ -1,7 +1,9 @@
 """WebUI + REST-API des Datencollectors."""
 from __future__ import annotations
 
+import asyncio
 import base64
+import contextvars
 import csv
 import io
 import json
@@ -424,6 +426,7 @@ async def _auth_mw(request: Request, call_next):
     if method not in ("GET", "HEAD", "OPTIONS") and not script and request.headers.get("x-dc") != "1":
         return JSONResponse({"detail": "Anfrage abgelehnt (X-DC fehlt)"}, status_code=403)
     request.state.user = user
+    _db_request_ctx(user)
     resp = await call_next(request)
     if method in ("POST", "PUT", "DELETE") and resp.status_code < 400 and not any(re.fullmatch(rx, path) for rx in READ_POSTS):
         who = user["username"] + (f" (Token „{tok['name']}“)" if tok else "")
@@ -1914,9 +1917,9 @@ async def _consumption(target_id, connection, measurement, fields, start, end, p
     bucket = meter_mod.bucket_for(period, q0, q1)
     tgt = TARGET_TYPES[t["type"]](t["params"])
     try:
-        data = await run_in_threadpool(tgt.history, measurement, connection, fields, q0, min(q1, time.time() + 60), bucket, "max")
+        data = await _db_run(tgt, tgt.history, measurement, connection, fields, q0, min(q1, time.time() + 60), bucket, "max")
     except Exception as e:
-        raise HTTPException(400, _db_err(e))
+        raise _db_http(e) from None
     finally:
         tgt.close()
     return {f: meter_mod.consumption(data.get(f, []), bnds[f]) for f in fields}
@@ -1937,6 +1940,59 @@ async def history_consumption(q: ConsumptionQuery):
     return {"bars": await _consumption(q.target, q.connection, q.measurement, q.fields, q.start, q.end, q.period)}
 
 
+# ---------- Grenzen für Datenbank-Leseabfragen (Verlauf, Verbrauch, Übersicht, MCP, Dashboards) ----------
+# Jede Abfrage belegt einen Thread des Threadpools. Ohne Grenze konnte ein Token mit vielen parallelen Abfragen
+# gegen eine hängende Datenbank alle Threads belegen und Oberfläche/API für alle blockieren.
+DB_MAX_TOTAL = 8        # gleichzeitige Datenbank-Abfragen insgesamt
+DB_MAX_USER = 3         # je Benutzer/Token
+DB_WAIT_S = 20          # so lange auf einen freien Platz warten, dann 429
+DB_CALL_BUDGET_S = 60   # Gesamtfrist je Aufruf (alle Einzelabfragen zusammen)
+_db_req: contextvars.ContextVar = contextvars.ContextVar("dc_db_req", default=None)   # (Schlüssel, Frist)
+_db_busy: dict = {"_total": 0}
+
+
+def _db_request_ctx(user: dict | None):
+    """Je Anfrage (Middleware): wer fragt, und bis wann alle Datenbank-Abfragen dieses Aufrufs fertig sein müssen."""
+    key = None
+    if user:
+        key = f"{user.get('username', '?')}:{(user.get('_token') or {}).get('id', '')}"
+    _db_req.set((key, time.monotonic() + DB_CALL_BUDGET_S))
+
+
+async def _db_run(tgt, fn, *args):
+    """fn(*args) im Threadpool, begrenzt (insgesamt/je Benutzer) und mit Gesamtfrist des Aufrufs."""
+    ctx = _db_req.get()
+    key, deadline = ctx if ctx else (None, None)
+    if deadline is not None and time.monotonic() > deadline:
+        raise TimeoutError("Gesamtfrist der Abfrage überschritten")
+    give_up = time.monotonic() + DB_WAIT_S
+    while _db_busy["_total"] >= DB_MAX_TOTAL or (key is not None and _db_busy.get(key, 0) >= DB_MAX_USER):
+        if time.monotonic() > give_up:
+            raise HTTPException(429, "Zu viele gleichzeitige Datenbank-Abfragen – bitte gleich noch einmal",
+                                headers={"Retry-After": "10"})
+        await asyncio.sleep(0.05)
+    _db_busy["_total"] += 1
+    if key is not None:
+        _db_busy[key] = _db_busy.get(key, 0) + 1
+    tgt.deadline = deadline
+    try:
+        return await run_in_threadpool(fn, *args)
+    finally:
+        _db_busy["_total"] -= 1
+        if key is not None:
+            _db_busy[key] -= 1
+            if _db_busy[key] <= 0:
+                _db_busy.pop(key, None)
+
+
+def _db_http(e: Exception) -> HTTPException:
+    if isinstance(e, HTTPException):
+        return e
+    if isinstance(e, TimeoutError):
+        return HTTPException(504, "Abfrage dauert zu lange (Gesamtfrist 60 s) – Zeitraum oder Variablen eingrenzen")
+    return HTTPException(400, _db_err(e))
+
+
 def _db_err(e: Exception) -> str:
     """Fehlermeldung einer Datenbankabfrage: erste Zeile, Zugangsdaten maskiert."""
     return f"{type(e).__name__}: {diag.redact(str(e).splitlines()[0] if str(e) else '')}"[:500]
@@ -1953,9 +2009,9 @@ async def _history(target_id, connection, measurement, fields, start, end, point
     bucket = max(1, int(span / points))
     tgt = TARGET_TYPES[t["type"]](t["params"])
     try:
-        data = await run_in_threadpool(tgt.history, measurement, connection, fields, start, end, bucket, agg)
+        data = await _db_run(tgt, tgt.history, measurement, connection, fields, start, end, bucket, agg)
     except Exception as e:
-        raise HTTPException(400, _db_err(e))
+        raise _db_http(e) from None
     finally:
         tgt.close()
     return data, bucket
@@ -1971,9 +2027,9 @@ async def _extremes(target_id, connection, measurement, fields, start, end):
         return {}
     tgt = TARGET_TYPES[t["type"]](t["params"])
     try:
-        return await run_in_threadpool(tgt.extremes, measurement, connection, fields, start, end)
+        return await _db_run(tgt, tgt.extremes, measurement, connection, fields, start, end)
     except Exception as e:
-        raise HTTPException(400, _db_err(e))
+        raise _db_http(e) from None
     finally:
         tgt.close()
 
@@ -1986,9 +2042,9 @@ async def _stored_fields(target_id, connection, measurements, start, end):
     _check_range(start, end)
     tgt = TARGET_TYPES[t["type"]](t["params"])
     try:
-        return await run_in_threadpool(tgt.stored_fields, measurements, connection, start, end)
+        return await _db_run(tgt, tgt.stored_fields, measurements, connection, start, end)
     except Exception as e:
-        raise HTTPException(400, _db_err(e))
+        raise _db_http(e) from None
     finally:
         tgt.close()
 

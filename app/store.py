@@ -130,6 +130,17 @@ _db = None
 _var_cache: dict = {}
 
 
+def durable():
+    """Nach sicherheitsrelevanten Änderungen (Token widerrufen, Benutzer sperren/löschen, Passwort, Sitzungen
+    beenden) sofort auf die Platte: mit WAL + synchronous=NORMAL könnte ein Stromausfall die letzten Commits
+    sonst verwerfen. Aufrufer hält store._lock oder nicht – beides geht (RLock)."""
+    with _lock:
+        try:
+            db().execute("PRAGMA wal_checkpoint(FULL)").fetchall()
+        except sqlite3.Error as e:   # z. B. kein WAL möglich: dann ist der Commit ohnehin synchron
+            logging.getLogger(__name__).debug("wal_checkpoint: %s", e)
+
+
 def _vars_changed():
     _var_cache.clear()
 

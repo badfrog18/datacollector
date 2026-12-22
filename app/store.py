@@ -109,16 +109,36 @@ def _conn():
     c = sqlite3.connect(DB_PATH, check_same_thread=False)
     c.row_factory = sqlite3.Row
     c.execute("PRAGMA foreign_keys=ON")
+    # WAL + synchronous=NORMAL: ein Commit (Zählerstände, Formelzustände, Sitzungen) wartet nicht mehr auf
+    # fsync der Hauptdatei, Lesende blockieren Schreibende nicht. Bei Stromausfall gehen höchstens die letzten
+    # Commits verloren, die Datei bleibt konsistent. Geht WAL nicht (z. B. Netzlaufwerk), bleibt es beim Journal.
+    try:
+        mode = c.execute("PRAGMA journal_mode=WAL").fetchone()[0]
+        if str(mode).lower() == "wal":
+            c.execute("PRAGMA synchronous=NORMAL")
+        else:
+            logging.getLogger(__name__).warning("collector.db: WAL nicht möglich (Modus %s)", mode)
+    except sqlite3.Error as e:
+        logging.getLogger(__name__).warning("collector.db: WAL nicht möglich: %s", e)
     return c
 
 
 _db = None
+# Variablenliste je (Verbindung, nur_aktiv): jeder Lesezyklus fragt sie ab (bei 1000 Variablen ~14 ms Parsen).
+# Geleert bei jeder Änderung an Variablen/Verbindungen hier im Modul und beim (Neu-)Öffnen der Datenbank
+# (Wiederherstellen einer Sicherung, Tests). Andere Module schreiben diese Tabellen nicht direkt.
+_var_cache: dict = {}
+
+
+def _vars_changed():
+    _var_cache.clear()
 
 
 def db():
     global _db
     with _lock:
         if _db is None:
+            _var_cache.clear()
             _db = _conn()
             _db.executescript(SCHEMA)
             cols = [r["name"] for r in _db.execute("PRAGMA table_info(connections)")]
@@ -339,6 +359,7 @@ def delete_connection(cid):
         db().execute("DELETE FROM connections WHERE id=?", (cid,))
         _drop_var_states(vids)
         db().commit()
+        _vars_changed()
 
 
 # ---------- targets ----------
@@ -379,8 +400,18 @@ def delete_target(tid):
 def list_variables(cid, only_enabled=False):
     q = "SELECT * FROM variables WHERE connection_id=?" + (" AND enabled=1" if only_enabled else "") + " ORDER BY name"
     with _lock:
-        rows = db().execute(q, (cid,)).fetchall()
-    return [_row(r) for r in rows]
+        conn = db()
+        key = (cid, bool(only_enabled))
+        hit = _var_cache.get(key)
+        if hit is None or hit[0] is not conn:
+            hit = (conn, [_row(r) for r in conn.execute(q, (cid,)).fetchall()])
+            if len(_var_cache) > 2000:
+                _var_cache.clear()
+            _var_cache[key] = hit
+        rows = hit[1]
+    # Kopien (auch der JSON-Spalten), damit Aufrufer den Zwischenspeicher nicht verändern
+    return [{**v, **{k: (dict(v[k]) if isinstance(v[k], dict) else list(v[k]) if isinstance(v[k], list) else v[k])
+                     for k in ("params", "tags", "targets", "write", "meter") if k in v}} for v in rows]
 
 
 def get_variable(vid):
@@ -395,6 +426,7 @@ def create_variable(cid, data):
     with _lock:
         cur = db().execute(f"INSERT INTO variables({','.join(d)}) VALUES({','.join('?' * len(d))})", tuple(d.values()))
         db().commit()
+        _vars_changed()
         return cur.lastrowid
 
 
@@ -405,6 +437,7 @@ def update_variable(vid, data):
     with _lock:
         db().execute(f"UPDATE variables SET {','.join(k + '=?' for k in d)} WHERE id=?", (*d.values(), vid))
         db().commit()
+        _vars_changed()
 
 
 def delete_variable(vid):
@@ -412,6 +445,7 @@ def delete_variable(vid):
         db().execute("DELETE FROM variables WHERE id=?", (vid,))
         _drop_var_states([vid])
         db().commit()
+        _vars_changed()
 
 
 # ---------- Export / Import ----------
@@ -445,6 +479,7 @@ def import_all(data, replace=False):
         if replace:
             db().execute("DELETE FROM connections")
             db().commit()
+            _vars_changed()
         if data.get("notify") and not get_setting("notify"):
             set_setting("notify", data["notify"])
         id_map, var_map = {}, {}

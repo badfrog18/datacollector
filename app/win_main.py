@@ -352,6 +352,8 @@ def main():
                 if os.path.exists(src) and not os.path.exists(dst):
                     import shutil
                     shutil.copy2(src, dst)
+                    if os.path.exists(src + "-wal"):   # WAL-Modus: noch nicht übernommene Änderungen mitnehmen
+                        shutil.copy2(src + "-wal", dst + "-wal")
                     for sub in ("opcua",):
                         if os.path.isdir(os.path.join(os.path.dirname(src), sub)):
                             shutil.copytree(os.path.join(os.path.dirname(src), sub), os.path.join(target, sub),

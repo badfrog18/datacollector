@@ -393,7 +393,8 @@ class Manager:
         for c in store.list_connections():
             w = self.workers.get(c["id"])
             out[c["id"]] = {"running": w is not None, **(w.state if w else {"state": "gestoppt"}),
-                            "values": {str(k): v for k, v in (w.values if w else {}).items()}}
+                            # Kopie: der Lese-Thread legt währenddessen neue Einträge an
+                            "values": {str(k): v for k, v in (dict(w.values) if w else {}).items()}}
         return out
 
 
@@ -406,7 +407,7 @@ class Manager:
             st = w.state if w else {"state": "gestoppt"}
             ms = list(h["read_ms"])
             nvars = [v for v in store.list_variables(c["id"]) if v["enabled"]]
-            vals = w.values if w else {}
+            vals = dict(w.values) if w else {}
             out.append({
                 "id": c["id"], "name": c["name"], "type": c["type"], "running": w is not None,
                 "state": st.get("state"), "error": st.get("error"), "interval_s": c.get("interval_s"),

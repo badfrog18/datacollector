@@ -97,7 +97,17 @@ class Target:
 
     def history(self, measurement: str, connection: str, fields: list[str], start: float, end: float,
                 bucket_s: int, agg: str = "mean") -> dict[str, list[list]]:
-        """-> {feld: [[ts_ms, mittelwert], ...]}; agg="max" = höchster Wert je Raster (Zählerstände)"""
+        """-> {feld: [[ts_ms, mittelwert], ...]}; agg="max" = höchster Wert je Raster (Zählerstände);
+        agg="stats" = [[ts_ms, mittel, min, max, anzahl], ...] (echte Spitzen je Raster, nur lesend)"""
+        raise NotImplementedError
+
+    def extremes(self, measurement: str, connection: str, fields: list[str], start: float, end: float) -> dict:
+        """-> {feld: {"n", "mean", "min", "max", "min_ms", "max_ms"}} über den ganzen Zeitraum (exakt, nur lesend)"""
+        raise NotImplementedError
+
+    def stored_fields(self, measurements: list[str], connection: str, start: float, end: float) -> list[dict]:
+        """Was in der Datenbank zu dieser Verbindung liegt (auch gelöschte/umbenannte Variablen), nur lesend.
+        -> [{"measurement", "field", "count"?, "last_ms"?}]"""
         raise NotImplementedError
 
     @classmethod
@@ -144,42 +154,165 @@ class InfluxTarget(Target):
                 p.field(k, v)
             pts.append(p.time(r["ts_ms"], WritePrecision.MS))
         try:
-            with self._client() as c:
-                c.write_api(write_options=SYNCHRONOUS).write(bucket=self.params["bucket"].strip(),
-                                                            org=(self.params.get("org") or "").strip(),
-                                                            record=pts, write_precision=WritePrecision.MS)
+            # Client je Ziel wiederverwenden (Keep-Alive statt neuer TCP-Verbindung je Stapel)
+            if getattr(self, "_wcli", None) is None:
+                self._wcli = self._client()
+                self._wapi = self._wcli.write_api(write_options=SYNCHRONOUS)
+            self._wapi.write(bucket=self.params["bucket"].strip(), org=(self.params.get("org") or "").strip(),
+                             record=pts, write_precision=WritePrecision.MS)
         except ApiException as e:
             if e.status in (400, 422):
                 raise DataRejected(f"({e.status}) {_api_msg(e)}")
+            self.close()
             raise RuntimeError(f"({e.status}) {_api_msg(e)}")
+        except Exception:
+            self.close()   # beim nächsten Versuch neu verbinden
+            raise
+
+    def close(self):
+        cli = getattr(self, "_wcli", None)
+        self._wcli = self._wapi = None
+        if cli is not None:
+            try:
+                cli.close()
+            except Exception:
+                pass
 
     supports_history = True
 
-    def history(self, measurement, connection, fields, start, end, bucket_s, agg="mean"):
-        fn = "max" if agg == "max" else "mean"
+    @staticmethod
+    def _fs(x):
+        # auch ${ entschärfen: Flux wertet ${…} in Zeichenketten sonst als Ausdruck aus
+        return '"' + str(x).replace("\\", "\\\\").replace('"', '\\"').replace("${", "\\${") + '"'
 
-        def fs(x):
-            # auch ${ entschärfen: Flux wertet ${…} in Zeichenketten sonst als Ausdruck aus
-            return '"' + str(x).replace("\\", "\\\\").replace('"', '\\"').replace("${", "\\${") + '"'
+    def _src(self, measurement, connection, fields, start, end, numeric):
+        """Quelle mit Filtern. numeric=False: ohne Typfilter/Umwandlung, damit InfluxDB Fenster-Aggregate in der
+        Speicher-Engine rechnet (Pushdown, ~100x schneller). Scheitert das an Text- oder Bool-Feldern, fragt
+        _typed() diese Felder einzeln mit numeric=True ab (Text fällt weg, Bool wird 0/1)."""
+        fs = self._fs
         flt = " or ".join(f"r._field == {fs(f)}" for f in fields)
-        q = f"""
-from(bucket: {fs(self.params['bucket'].strip())})
+        q = f"""from(bucket: {fs(self.params['bucket'].strip())})
   |> range(start: {int(start)}, stop: {int(end) + 1})
-  |> filter(fn: (r) => r._measurement == {fs(measurement)} and r.connection == {fs(connection)})
-  |> filter(fn: (r) => {flt})
+  |> filter(fn: (r) => r._measurement == {fs(measurement)} and r.connection == {fs(connection)} and ({flt}))"""
+        if numeric:
+            q += """
   |> filter(fn: (r) => types.isType(v: r._value, type: "float") or types.isType(v: r._value, type: "int") or types.isType(v: r._value, type: "bool"))
-  |> map(fn: (r) => ({{r with _value: float(v: r._value)}}))
-  |> aggregateWindow(every: {max(1, int(bucket_s))}s, fn: {fn}, createEmpty: false, timeSrc: "_start")
-  |> keep(columns: ["_time", "_field", "_value"])"""
-        q = 'import "types"\n' + q
+  |> map(fn: (r) => ({r with _value: float(v: r._value)}))"""
+        return q
+
+    def _typed(self, fields, build, collect):
+        """build(fields, numeric) -> Flux; collect(records) sammelt. Erst alle Felder schnell, bei Typfehler je Feld,
+        nur wo nötig langsam. Verbindungsfehler/Zeitüberschreitung werden nicht wiederholt."""
+        from influxdb_client.rest import ApiException
+        org = (self.params.get("org") or "").strip()
+        with self._client(timeout=30000) as c:
+            qa = c.query_api()
+
+            def run(fl, numeric):
+                recs = [r for t in qa.query(build(fl, numeric), org=org) for r in t.records]
+                collect(recs)
+            try:
+                run(fields, False)
+                return
+            except ApiException as e:
+                if e.status in (401, 403, 404):   # Token/Bucket: Wiederholen hilft nicht
+                    raise
+            for f in fields:
+                try:
+                    run([f], False)
+                except ApiException:
+                    run([f], True)
+
+    @staticmethod
+    def _series_key(rec):
+        return tuple(sorted((k, str(v)) for k, v in rec.values.items()
+                            if k not in ("_time", "_value", "result", "table", "a", "_start", "_stop")))
+
+    def history(self, measurement, connection, fields, start, end, bucket_s, agg="mean"):
+        every = max(1, int(bucket_s))
+        fns = ["mean", "min", "max", "count"] if agg == "stats" else ["max" if agg == "max" else "mean"]
+
+        def build(fl, numeric):
+            src = self._src(measurement, connection, fl, start, end, numeric)
+            parts = [f"""{src}
+  |> aggregateWindow(every: {every}s, fn: {fn}, createEmpty: false, timeSrc: "_start")
+  |> map(fn: (r) => ({{r with _value: float(v: r._value), a: "{fn}"}}))""" for fn in fns]
+            return 'import "types"\n' + (parts[0] if len(parts) == 1 else f"union(tables: [{', '.join(parts)}])")
+        acc: dict = {}   # (feld, ts, serie) -> {fn: wert}
+
+        def collect(recs):
+            for rec in recs:
+                ts = int(rec.get_time().timestamp() * 1000)
+                acc.setdefault((rec.get_field(), ts, self._series_key(rec)), {})[rec.values.get("a")] = rec.get_value()
+        self._typed(fields, build, collect)
+        merged: dict = {}   # (feld, ts) -> Liste je Serie
+        for (f, ts, _), d in acc.items():
+            merged.setdefault((f, ts), []).append(d)
         out = {f: [] for f in fields}
-        with self._client() as c:
-            for table in c.query_api().query(q, org=(self.params.get("org") or "").strip()):
-                for rec in table.records:
-                    out.setdefault(rec.get_field(), []).append([int(rec.get_time().timestamp() * 1000), rec.get_value()])
+        for (f, ts), lst in merged.items():
+            if agg == "stats":
+                lst = [d for d in lst if d.get("count") and d.get("mean") is not None]
+                if not lst:
+                    continue
+                n = sum(int(d["count"]) for d in lst)
+                out.setdefault(f, []).append([ts, sum(d["mean"] * int(d["count"]) for d in lst) / n,
+                                              min(d["min"] for d in lst), max(d["max"] for d in lst), n])
+            else:
+                vals = [d[fns[0]] for d in lst if d.get(fns[0]) is not None]
+                if vals:
+                    out.setdefault(f, []).append([ts, max(vals) if agg == "max" else sum(vals) / len(vals)])
         for v in out.values():
             v.sort()
         return out
+
+    def extremes(self, measurement, connection, fields, start, end):
+        fns = ["min", "max", "sum", "count"]
+
+        def build(fl, numeric):
+            src = self._src(measurement, connection, fl, start, end, numeric)
+            # group + Selektor/Summe/Anzahl rechnet InfluxDB in der Speicher-Engine; min/max behalten _time
+            parts = [f"""{src}
+  |> group(columns: ["_field"])
+  |> {fn}()
+  |> map(fn: (r) => ({{_field: r._field, _time: {"r._time" if fn in ("min", "max") else "r._stop"}, _value: float(v: r._value), a: "{fn}"}}))"""
+                     for fn in fns]
+            return f'import "types"\nunion(tables: [{", ".join(parts)}])'
+        acc: dict = {}
+
+        def collect(recs):
+            for rec in recs:
+                acc.setdefault(rec.get_field(), {})[rec.values.get("a")] = (rec.get_value(), rec.get_time())
+        self._typed(fields, build, collect)
+        out = {}
+        for f, d in acc.items():
+            n = int(d.get("count", (0,))[0] or 0)
+            if not n or "min" not in d or "max" not in d:
+                continue
+            out[f] = {"n": n, "mean": d["sum"][0] / n if "sum" in d else None,
+                      "min": d["min"][0], "max": d["max"][0],
+                      "min_ms": int(d["min"][1].timestamp() * 1000), "max_ms": int(d["max"][1].timestamp() * 1000)}
+        return out
+
+    def stored_fields(self, measurements, connection, start, end):
+        fs = self._fs
+        if not measurements:
+            return []
+        mf = " or ".join(f"r._measurement == {fs(m)}" for m in measurements)
+        q = f"""from(bucket: {fs(self.params['bucket'].strip())})
+  |> range(start: {int(start)}, stop: {int(end) + 1})
+  |> filter(fn: (r) => ({mf}) and r.connection == {fs(connection)})
+  |> group(columns: ["_measurement", "_field"])
+  |> last()
+  |> keep(columns: ["_time", "_measurement", "_field"])"""
+        out = {}
+        with self._client(timeout=30000) as c:
+            for table in c.query_api().query(q, org=(self.params.get("org") or "").strip()):
+                for rec in table.records:
+                    k = (rec.get_measurement(), rec.get_field())
+                    ts = int(rec.get_time().timestamp() * 1000)
+                    if k not in out or out[k] < ts:
+                        out[k] = ts
+        return [{"measurement": m, "field": f, "last_ms": ts} for (m, f), ts in sorted(out.items())]
 
     def test(self):
         from influxdb_client import Point, WritePrecision
@@ -632,12 +765,23 @@ class SqlTarget(Target):
         return (self._ts(start * 1000), self._ts(end * 1000))
 
     def history(self, measurement, connection, fields, start, end, bucket_s, agg="mean"):
-        fn = "MAX" if agg == "max" else "AVG"
+        stats = agg == "stats"
         b = max(1, int(bucket_s))
         ph = self.paramstyle
         bucket = f"FLOOR({self.epoch_sql} / {b}) * {b}"
         t = self.table_for(measurement)
         t0, t1 = self._hist_params(start, end)
+
+        def sel(col):
+            if stats:
+                return f"AVG({col}), MIN({col}), MAX({col}), COUNT({col})"
+            return f"{'MAX' if agg == 'max' else 'AVG'}({col})"
+
+        def row(ts, *v):
+            r = [int(float(ts)) * 1000, float(v[0])]
+            if stats:
+                r += [float(v[1]), float(v[2]), int(v[3])]
+            return r
         out = {f: [] for f in fields}
         c = self._conn()
         cur = c.cursor()
@@ -645,29 +789,144 @@ class SqlTarget(Target):
             self._prepare_session(cur)
             if not self.wide:
                 fl = ",".join([ph] * len(fields))
-                cur.execute(f"SELECT feld, {bucket} AS t, {fn}(wert_num) FROM {self.q(t)} "
-                            f"WHERE verbindung = {ph} AND feld IN ({fl}) AND zeit >= {ph} AND zeit <= {ph} AND wert_num IS NOT NULL "
-                            f"GROUP BY feld, {bucket} ORDER BY 2", (connection, *fields, t0, t1))
-                for feld, ts, avg in cur.fetchall():
-                    out.setdefault(feld, []).append([int(float(ts)) * 1000, float(avg)])
+                # measurement zuerst: Index (measurement, feld, zeit)
+                cur.execute(f"SELECT feld, {bucket} AS t, {sel('wert_num')} FROM {self.q(t)} "
+                            f"WHERE measurement = {ph} AND feld IN ({fl}) AND zeit >= {ph} AND zeit <= {ph} "
+                            f"AND verbindung = {ph} AND wert_num IS NOT NULL "
+                            f"GROUP BY feld, {bucket} ORDER BY 2", (measurement, *fields, t0, t1, connection))
+                for feld, ts, *v in cur.fetchall():
+                    out.setdefault(feld, []).append(row(ts, *v))
             else:
+                # alle Felder in einer Abfrage; Textspalten auslassen (AVG darauf wäre ein Fehler)
                 cols = self._existing_cols(cur, t)
-                for f in fields:
-                    cn = cols.get(self.col_for(f))
-                    if not cn:
-                        continue
-                    try:
-                        cur.execute(f"SELECT {bucket} AS t, {fn}({self.q(cn)}) FROM {self.q(t)} "
-                                    f"WHERE verbindung = {ph} AND zeit >= {ph} AND zeit <= {ph} AND {self.q(cn)} IS NOT NULL "
-                                    f"GROUP BY {bucket} ORDER BY 1", (connection, t0, t1))
-                        out[f] = [[int(float(ts)) * 1000, float(avg)] for ts, avg in cur.fetchall()]
-                    except Exception:   # z. B. Textspalte
-                        c.rollback()
-                        self._prepare_session(cur)
+                text = self._text_cols.get(t, set())
+                use = [(f, cols[self.col_for(f)]) for f in dict.fromkeys(fields)
+                       if self.col_for(f) in cols and self.col_for(f) not in text]
+                if use:
+                    width = 4 if stats else 1
+                    nn = " OR ".join(f"{self.q(cn)} IS NOT NULL" for _, cn in use)
+                    cur.execute(f"SELECT {bucket} AS t, {', '.join(sel(self.q(cn)) for _, cn in use)} FROM {self.q(t)} "
+                                f"WHERE verbindung = {ph} AND zeit >= {ph} AND zeit <= {ph} AND ({nn}) "
+                                f"GROUP BY {bucket} ORDER BY 1", (connection, t0, t1))
+                    for ts, *vals in cur.fetchall():
+                        for i, (f, _) in enumerate(use):
+                            v = vals[i * width:(i + 1) * width]
+                            if v[0] is not None:
+                                out[f].append(row(ts, *v))
         finally:
             cur.close()
             c.rollback()
         return out
+
+    #: erste Zeile einer sortierten Abfrage: (Präfix nach SELECT, Suffix am Ende)
+    first_row = ("", " LIMIT 1")
+
+    def extremes(self, measurement, connection, fields, start, end):
+        """Je Feld Anzahl, Mittel, Min, Max und Zeitpunkt des ersten Min/Max (exakt, nur lesend).
+        Erst eine Aggregat-Abfrage, dann je Extremwert die früheste Zeile über den Index (bricht beim ersten
+        Treffer ab, auch wenn der Wert oft vorkommt)."""
+        ph = self.paramstyle
+        t = self.table_for(measurement)
+        t0, t1 = self._hist_params(start, end)
+        pre, suf = self.first_row
+        out = {}
+        c = self._conn()
+        cur = c.cursor()
+
+        def first(where, args):
+            cur.execute(f"SELECT {pre}zeit FROM {self.q(t)} WHERE {where} ORDER BY zeit{suf}", args)
+            r = cur.fetchone()
+            cur.fetchall()
+            return self._ms(r[0]) if r else None
+        try:
+            self._prepare_session(cur)
+            if not self.wide:
+                fl = ",".join([ph] * len(fields))
+                w = f"measurement = {ph} AND feld IN ({fl}) AND zeit >= {ph} AND zeit <= {ph} AND verbindung = {ph}"
+                cur.execute(f"SELECT feld, COUNT(wert_num), AVG(wert_num), MIN(wert_num), MAX(wert_num) FROM {self.q(t)} "
+                            f"WHERE {w} AND wert_num IS NOT NULL GROUP BY feld",
+                            (measurement, *fields, t0, t1, connection))
+                for f, n, av, mn, mx in cur.fetchall():
+                    if n:
+                        out[f] = {"n": int(n), "mean": float(av), "min": float(mn), "max": float(mx)}
+                w1 = f"measurement = {ph} AND feld = {ph} AND zeit >= {ph} AND zeit <= {ph} AND verbindung = {ph} AND wert_num = {ph}"
+                for f, d in out.items():
+                    d["min_ms"] = first(w1, (measurement, f, t0, t1, connection, d["min"]))
+                    d["max_ms"] = first(w1, (measurement, f, t0, t1, connection, d["max"]))
+            else:
+                cols = self._existing_cols(cur, t)
+                for f in fields:
+                    cn = cols.get(self.col_for(f))
+                    if not cn or cn.lower() in self._text_cols.get(t, set()):
+                        continue
+                    col = self.q(cn)
+                    w = f"verbindung = {ph} AND zeit >= {ph} AND zeit <= {ph}"
+                    cur.execute(f"SELECT COUNT({col}), AVG({col}), MIN({col}), MAX({col}) FROM {self.q(t)} WHERE {w}",
+                                (connection, t0, t1))
+                    n, av, mn, mx = cur.fetchone()
+                    if not n:
+                        continue
+                    out[f] = {"n": int(n), "mean": float(av), "min": float(mn), "max": float(mx),
+                              "min_ms": first(f"{w} AND {col} = {ph}", (connection, t0, t1, mn)),
+                              "max_ms": first(f"{w} AND {col} = {ph}", (connection, t0, t1, mx))}
+        finally:
+            cur.close()
+            c.rollback()
+        return out
+
+    def stored_fields(self, measurements, connection, start, end):
+        """Zeilenformat: Felder mit Zahlenwerten dieser Verbindung je Tabelle; Spaltenformat: Spalten mit Werten.
+        Gleiche Tabelle für mehrere Measurements (eine Tabelle für alles) wird nur einmal abgefragt."""
+        ph = self.paramstyle
+        t0, t1 = self._hist_params(start, end)
+        tables: dict[str, list[str]] = {}
+        for m in measurements:
+            tables.setdefault(self.table_for(m), []).append(m)
+        out = []
+        c = self._conn()
+        cur = c.cursor()
+        try:
+            self._prepare_session(cur)
+            for t, ms in tables.items():
+                try:
+                    cols = self._existing_cols(cur, t)
+                except Exception:   # Tabelle gibt es (noch) nicht
+                    c.rollback()
+                    self._prepare_session(cur)
+                    continue
+                if not self.wide:
+                    ml = ",".join([ph] * len(ms))
+                    cur.execute(f"SELECT measurement, feld, COUNT(wert_num), MAX(zeit) FROM {self.q(t)} "
+                                f"WHERE measurement IN ({ml}) AND verbindung = {ph} AND zeit >= {ph} AND zeit <= {ph} "
+                                f"GROUP BY measurement, feld ORDER BY measurement, feld", (*ms, connection, t0, t1))
+                    for m, feld, n, last in cur.fetchall()[:5000]:
+                        out.append({"measurement": m, "field": feld, "count": int(n or 0),
+                                    "last_ms": self._ms(last), **({} if n else {"text": True})})
+                else:
+                    names = [cn for k, cn in cols.items() if k not in _RESERVED_COLS]
+                    if not names:
+                        continue
+                    cur.execute(f"SELECT {', '.join(f'COUNT({self.q(cn)})' for cn in names)} FROM {self.q(t)} "
+                                f"WHERE verbindung = {ph} AND zeit >= {ph} AND zeit <= {ph}", (connection, t0, t1))
+                    counts = cur.fetchone() or ()
+                    text = self._text_cols.get(t, set())
+                    for cn, n in zip(names, counts):
+                        if n:
+                            out.append({"measurement": ms[0], "field": cn, "count": int(n),
+                                        **({"text": True} if cn.lower() in text else {})})
+        finally:
+            cur.close()
+            c.rollback()
+        return out
+
+    @staticmethod
+    def _ms(v):
+        """Spalte zeit (naiv UTC bzw. mit Zone) -> ms seit 1970."""
+        if not isinstance(v, dt.datetime):
+            return None
+        if v.tzinfo is None:
+            v = v.replace(tzinfo=dt.timezone.utc)
+        return int(v.timestamp() * 1000)
 
     def _prepare_session(self, cur):
         pass
@@ -769,6 +1028,7 @@ SQL_DESC = ("Zeilenformat (eine Zeile pro Wert) oder Spaltenformat (eine Spalte 
 
 class MssqlTarget(SqlTarget):
     type_id = "mssql"
+    first_row = ("TOP 1 ", "")
     label = "Microsoft SQL Server"
     description = SQL_DESC
     default_port = 1433
@@ -901,6 +1161,7 @@ class MssqlTarget(SqlTarget):
                 tags NVARCHAR(MAX) NULL,
                 einheit NVARCHAR(16) NULL);
             CREATE INDEX [ix_{t}_feld_zeit] ON [{t}] (measurement, feld, zeit);
+            CREATE INDEX [iz_{t}] ON [{t}] (zeit);
             END"""]
 
     def _create_wide_sql(self, t):
@@ -911,6 +1172,7 @@ class MssqlTarget(SqlTarget):
                 verbindung NVARCHAR(200) NOT NULL,
                 tags NVARCHAR(MAX) NULL);
             CREATE INDEX [ix_{t}_zeit] ON [{t}] (verbindung, zeit);
+            CREATE INDEX [iz_{t}] ON [{t}] (zeit);
             END"""]
 
 
@@ -949,7 +1211,8 @@ class MariaDbTarget(SqlTarget):
                 wert_text VARCHAR(1000) NULL,
                 tags TEXT NULL,
                 einheit VARCHAR(16) NULL,
-                INDEX ix_feld_zeit (measurement(100), feld(100), zeit)
+                INDEX ix_feld_zeit (measurement(100), feld(100), zeit),
+                INDEX iz_zeit (zeit)
             ) CHARACTER SET utf8mb4"""]
 
     def _create_wide_sql(self, t):
@@ -958,7 +1221,8 @@ class MariaDbTarget(SqlTarget):
                 zeit DATETIME(3) NOT NULL,
                 verbindung VARCHAR(200) NOT NULL,
                 tags TEXT NULL,
-                INDEX ix_zeit (verbindung(100), zeit)
+                INDEX ix_zeit (verbindung(100), zeit),
+                INDEX iz_zeit (zeit)
             ) CHARACTER SET utf8mb4"""]
 
 
@@ -1000,7 +1264,8 @@ class PostgresTarget(SqlTarget):
                 wert_text VARCHAR(1000) NULL,
                 tags JSONB NULL,
                 einheit VARCHAR(16) NULL)""",
-                f'CREATE INDEX IF NOT EXISTS "ix_{t}_feld_zeit" ON "{t}" (measurement, feld, zeit)']
+                f'CREATE INDEX IF NOT EXISTS "ix_{t}_feld_zeit" ON "{t}" (measurement, feld, zeit)',
+                f'CREATE INDEX IF NOT EXISTS "iz_{t}" ON "{t}" (zeit)']   # Aufbewahrung: Bereich nur nach zeit
 
     def _create_wide_sql(self, t):
         t = t.lower()
@@ -1009,7 +1274,8 @@ class PostgresTarget(SqlTarget):
                 zeit TIMESTAMPTZ NOT NULL,
                 verbindung VARCHAR(200) NOT NULL,
                 tags JSONB NULL)""",
-                f'CREATE INDEX IF NOT EXISTS "ix_{t}_zeit" ON "{t}" (verbindung, zeit)']
+                f'CREATE INDEX IF NOT EXISTS "ix_{t}_zeit" ON "{t}" (verbindung, zeit)',
+                f'CREATE INDEX IF NOT EXISTS "iz_{t}" ON "{t}" (zeit)']
 
 
 # MSSQL: Benutzer optional (Windows-Anmeldung)

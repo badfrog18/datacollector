@@ -120,13 +120,19 @@ def test_history_and_limits(env, monkeypatch):
     from app import api_v1, mcp_server
     store.create_target({"name": "Influx", "type": "influxdb", "enabled": True, "params": {}})
 
-    async def fake_hist(tid, conn, meas, fields, s, e, points):
-        return {f: [[int((s + i * 60) * 1000), float(i)] for i in range(points)] for f in fields}, 60
+    async def fake_hist(tid, conn, meas, fields, s, e, points, agg="mean"):
+        assert agg == "stats"
+        # Mittel i, echte Spitzen i-5 / i+100 (zeigt, dass min/max nicht aus den Mittelwerten kommen)
+        return {f: [[int((s + i * 60) * 1000), float(i), i - 5.0, i + 100.0, 2] for i in range(points)] for f in fields}, 60
     monkeypatch.setitem(api_v1._ctx, "history", fake_hist)
     d, _ = call(c, tok["ar"], "get_history", connection="SPS", variables=["Leistung"], points=50)
     s = d["series"]["Leistung"]
-    assert s["unit"] == "W" and len(s["points"]) == 50 and s["stats"]["max"] == 49 and s["stats"]["min"] == 0
-    assert s["points"][0][0].endswith("Z")
+    assert s["unit"] == "W" and len(s["points"]) == 50 and s["stats"]["max"] == 149 and s["stats"]["min"] == -5
+    assert s["stats"]["n"] == 100 and s["stats"]["mean"] == 24.5 and s["stats"]["first"] == 0 and s["stats"]["last"] == 49
+    assert s["stats"]["max_time"] == s["points"][-1][0]
+    assert s["points"][0][0].endswith("Z") and len(s["points"][0]) == 2
+    d, _ = call(c, tok["ar"], "get_history", connection="SPS", variables=["Leistung"], points=50, min_max=True)
+    assert d["series"]["Leistung"]["points"][3][1:] == [3.0, -2.0, 103.0]
     d, _ = call(c, tok["ar"], "get_history", connection="SPS", variables=["Leistung"], summary_only=True)
     assert "points" not in d["series"]["Leistung"]
     d, err = call(c, tok["ar"], "get_history", connection="SPS", variables=["Leistung"], points=5000)
@@ -333,3 +339,51 @@ def test_reload_symbols(env, monkeypatch):
     assert c.post(f"/api/connections/{s7}/reload-symbols", headers=h).status_code == 409
     assert c.post(f"/api/connections/{s7}/reload-symbols",
                   headers={"Authorization": f"Bearer {tok['er']}"}).status_code == 403
+
+
+def test_summary_and_stored(env, monkeypatch):
+    c, main, tok, cid = env
+    from app import api_v1
+    store.create_target({"name": "Influx", "type": "influxdb", "enabled": True, "params": {}})
+    calls = []
+
+    async def fake_hist(tid, conn, meas, fields, s, e, points, agg="mean"):
+        calls.append((conn, meas, tuple(fields), agg))
+        data = {"Leistung": [[0, 10.0, 1.0, 50.0, 3], [3600_000, 20.0, 5.0, 80.0, 1]]}
+        return {f: data.get(f, []) for f in fields}, 3600
+
+    async def fake_ext(tid, conn, meas, fields, s, e):
+        calls.append((conn, meas, tuple(fields), "extremes"))
+        d = {"Leistung": {"n": 4, "mean": 12.5, "min": 1.0, "max": 80.0, "min_ms": 1000, "max_ms": 3_601_000}}
+        return {f: d[f] for f in fields if f in d}
+
+    async def fake_stored(tid, conn, meas, s, e):
+        calls.append(("stored", conn, tuple(meas)))
+        return [{"measurement": "SPS", "field": "Leistung", "last_ms": 1000},
+                {"measurement": "SPS", "field": "Alt", "last_ms": 2000, "count": 7}]
+    monkeypatch.setitem(api_v1._ctx, "history", fake_hist)
+    monkeypatch.setitem(api_v1._ctx, "stored_fields", fake_stored)
+    monkeypatch.setitem(api_v1._ctx, "extremes", fake_ext)
+    assert "get_summary" in tool_names(c, tok["er"]) and "list_stored_variables" in tool_names(c, tok["er"])
+    d, err = call(c, tok["er"], "get_summary", connection="SPS", start="-14d")
+    assert err is None, err
+    v = d["variables"]["Leistung"]
+    assert v["n"] == 4 and v["min"] == 1 and v["max"] == 80 and v["mean"] == 12.5 and v["unit"] == "W"
+    assert v["max_time"] == "1970-01-01T01:00:01.000Z"
+    assert d["without_values"] == ["Zähler"] and calls[0][3] == "extremes"
+    d, err = call(c, tok["er"], "list_stored_variables", connection="SPS")
+    assert err is None, err
+    by = {x["variable"]: x for x in d["items"]}
+    assert by["Leistung"]["configured"] is True and by["Alt"]["configured"] is False and by["Alt"]["count"] == 7
+    # gelöschte Variable direkt abfragen (Name wie gespeichert)
+    calls.clear()
+    d, err = call(c, tok["er"], "get_history", connection="SPS", variables=["Alt"], measurement="SPS")
+    assert err is None and calls[0][:3] == ("SPS", "SPS", ("Alt",))
+    # ohne measurement bleibt es bei den angelegten Variablen
+    d, err = call(c, tok["er"], "get_history", connection="SPS", variables=["Alt"])
+    assert d is None and "not found" in err
+    # alte Verbindung, die es nicht mehr gibt: nur mit measurement
+    d, err = call(c, tok["er"], "list_stored_variables", connection="WP alt")
+    assert d is None and "not found" in err
+    d, err = call(c, tok["er"], "list_stored_variables", connection="WP alt", measurement="waermepumpe")
+    assert err is None and calls[-1] == ("stored", "WP alt", ("waermepumpe",))

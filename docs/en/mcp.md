@@ -35,7 +35,7 @@ Runs in the same process (Docker and Windows EXE), no extra container needed.
 
 ✎ = write token only. SQL queries as a source remain admin-only.
 
-**Limits:** 120 calls per token and minute (then 429), request max. 512 KB, response max. 120,000 characters (otherwise a hint to narrow down). Error messages never contain credentials.
+**Limits:** 120 calls per token and minute (then 429), database queries at most 3 at once per token and 8 in total (then 429), 60 s per query at most, request max. 512 KB, response max. 120,000 characters (otherwise a hint to narrow down). Error messages never contain credentials.
 
 ## Setup
 

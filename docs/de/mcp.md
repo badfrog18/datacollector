@@ -35,7 +35,7 @@ Läuft im selben Prozess (Docker und Windows-EXE), kein eigener Container nötig
 
 ✎ = nur mit Schreib-Token. SQL-Abfragen als Quelle bleiben Admins vorbehalten.
 
-**Grenzen:** 120 Aufrufe je Token und Minute (danach 429), Anfrage max. 512 KB, Antwort max. 120.000 Zeichen (sonst Hinweis zum Eingrenzen). Fehlermeldungen enthalten keine Zugangsdaten.
+**Grenzen:** 120 Aufrufe je Token und Minute (danach 429), Datenbank-Abfragen höchstens 3 gleichzeitig je Token und 8 insgesamt (dann 429), je Abfrage höchstens 60 s, Anfrage max. 512 KB, Antwort max. 120.000 Zeichen (sonst Hinweis zum Eingrenzen). Fehlermeldungen enthalten keine Zugangsdaten.
 
 ## Einrichten
 

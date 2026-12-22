@@ -53,4 +53,4 @@ Unterschied zu **Export/Import**: der Export enthält nur Verbindungen, Variable
 
 ## Hinweis: WAL-Modus
 
-`collector.db` läuft im WAL-Modus; im Betrieb liegen daneben `collector.db-wal` und `collector.db-shm`. Die Datei **nicht im laufenden Betrieb von Hand kopieren** (die Kopie kann Änderungen aus der `-wal`-Datei vermissen): Collector vorher stoppen oder die eingebaute Sicherung nutzen, sie ist immer eine einzelne, konsistente Datei. Geht WAL nicht (z. B. Netzlaufwerk), bleibt der bisherige Modus, ein Hinweis steht im Log.
+`collector.db` läuft im WAL-Modus; im Betrieb liegen daneben `collector.db-wal` und `collector.db-shm`. Die Datei **nicht im laufenden Betrieb von Hand kopieren** (die Kopie kann Änderungen aus der `-wal`-Datei vermissen): Collector vorher stoppen oder die eingebaute Sicherung nutzen, sie ist immer eine einzelne, konsistente Datei. Eine doch von Hand kopierte `collector.db` lässt sich trotzdem hochladen und wiederherstellen (WAL-Reste werden entfernt). Geht WAL nicht (z. B. Netzlaufwerk), bleibt der bisherige Modus, ein Hinweis steht im Log.

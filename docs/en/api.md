@@ -34,7 +34,7 @@ HTTP Basic (`-u user:password`) for scripts keeps working.
 | `GET /api/v1/stored?connection=…` | variables stored for the connection in the database, including deleted/renamed ones (`configured: false`) |
 | `GET /api/v1/consumption?connection=…&variable=…&period=tag` | consumption per `stunde`/`tag`/`woche`/`monat`/`jahr` (hour/day/week/month/year) from meter readings (max. 8 meters) |
 
-Database queries (`history`, `summary`, `stored`, `consumption`): at most 120 per token and minute (then 429). All endpoints are read-only.
+Database queries (`history`, `summary`, `stored`, `consumption`): at most 120 per token and minute (then 429), at most 3 at the same time per token and 8 in total (above that it waits up to 20 s, then 429 with `Retry-After`); one query may take 60 s at most (then 504). All endpoints are read-only.
 
 Connection by name or id. Times as Unix seconds/milliseconds, ISO 8601 (without zone = local time), `now` or relative (`-24h`, `-7d`). Without `target`, `history`/`consumption` use the first database with history of that connection.
 

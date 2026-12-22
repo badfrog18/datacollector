@@ -26,8 +26,16 @@ Keine inkompatiblen Änderungen (kein BREAKING). Zwei Verhaltenshinweise: Bei SQ
 - SQL-Spaltenformat: Verlauf fragt alle Variablen in einer Abfrage ab statt einer je Variable. InfluxDB: Schreiben nutzt die Verbindung weiter (Keep-Alive statt neuer Verbindung je Stapel).
 - **MCP `get_history`:** Min/Max in `stats` sind jetzt die echten Extremwerte aller gespeicherten Werte (bisher aus den Mittelwerten je Raster, kurze Spitzen gingen dabei verloren), dazu `min_time`/`max_time` und `n` = Anzahl gespeicherter Werte. Neu `min_max=true` liefert Punkte als `[Zeit, Mittel, Min, Max]`.
 
+### Sicherheit
+Sicherheitsprüfung vor dem Release (Fable): kein kritischer und kein hoher Befund, `pip-audit` bis auf S6 ohne bekannte Schwachstellen. Alle Befunde bis auf S6 sind behoben.
+- **Gleichzeitige Datenbank-Abfragen begrenzt** (mittel, S1). Viele parallele Verlaufs-/Übersichts-Abfragen gegen eine hängende Datenbank konnten alle anderen Anfragen minutenlang blockieren (gemessen 29 s). Jetzt höchstens 8 gleichzeitig insgesamt und 3 je Benutzer/Token (`/api/v1`, MCP, `/api/history`, Verbrauch, Ansichten, Dashboard); darüber Warten bis 20 s, dann 429 mit `Retry-After`.
+- **PostgreSQL: Zeitgrenze für Abfragen** (mittel, S2). Lese-Abfragen brechen nach 30 s ab (`statement_timeout`), wie bei MSSQL und MariaDB; die Verdichtung ist nicht betroffen.
+- **Gesamtfrist je Abfrage** (niedrig, S3). Ein Aufruf (z. B. `/summary` mit 200 Variablen) darf höchstens 60 s dauern, danach 504. InfluxDB merkt sich Text-/Bool-Felder einen Tag und fragt sie zusammen ab, statt jedes Feld einzeln zu probieren.
+- **Hochgeladene `collector.db` von Hand kopiert** (niedrig, S4). Eine im laufenden Betrieb kopierte Datei (WAL-Modus) hinterließ beim Hochladen/Wiederherstellen `-wal`-/`-shm`-Reste, und eine Sicherung mit anderer Seitengröße scheiterte mit „attempt to write a readonly database“. Reste werden entfernt, andere Seitengrößen umgewandelt.
+- **Letzte Änderungen bei Stromausfall** (niedrig, S5). Mit `synchronous=NORMAL` konnten nach einem Stromausfall die letzten Änderungen fehlen, auch ein Token-Widerruf. Nach Sicherheitsänderungen (Token widerrufen, Benutzer sperren/löschen, Passwort/Rolle ändern, Sitzungen beenden) wird jetzt sofort auf die Platte geschrieben.
+
 ### Offene Punkte (Sicherheit)
-- Pillow 13.0.0 hat eine bekannte Schwachstelle (CVE-2026-137940, niedrig). Die betroffene Funktion nutzt der Collector nicht; ein korrigiertes Pillow-Release gibt es noch nicht, Update folgt, sobald verfügbar.
+- **S6:** Pillow 13.0.0 hat eine bekannte Schwachstelle (CVE-2026-137940, niedrig). Die betroffene Funktion nutzt der Collector nicht; ein korrigiertes Pillow-Release gibt es noch nicht, Update folgt, sobald verfügbar.
 
 ### Abhängigkeiten
 - Dependabot #63–#68 gebündelt: `uvicorn[standard]` 0.56 → 0.58, `bacpypes3` 0.1 → 0.2 (weiter MIT; BACnet-Tests mit lokalem Testgerät grün). GitHub Actions: `upload-artifact` v4 → v7.0.2, `upload-pages-artifact` 5.0.1, `action-gh-release` v2 → v3.0.6, `build-push-action` v6 → v7.4.0 (alle nur Umstieg auf Node 24, keine genutzten Eingaben entfallen), weiter auf Commit-SHAs gepinnt.

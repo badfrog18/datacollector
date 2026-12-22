@@ -34,7 +34,7 @@ HTTP-Basic (`-u benutzer:passwort`) für Skripte funktioniert weiter.
 | `GET /api/v1/stored?connection=…` | Variablen, die zur Verbindung in der Datenbank liegen, auch gelöschte/umbenannte (`configured: false`) |
 | `GET /api/v1/consumption?connection=…&variable=…&period=tag` | Verbrauch je `stunde`/`tag`/`woche`/`monat`/`jahr` aus Zählerständen (max. 8 Zähler) |
 
-Datenbank-Abfragen (`history`, `summary`, `stored`, `consumption`): höchstens 120 je Token und Minute (danach 429). Alle Endpunkte lesen nur.
+Datenbank-Abfragen (`history`, `summary`, `stored`, `consumption`): höchstens 120 je Token und Minute (danach 429), höchstens 3 gleichzeitig je Token und 8 gleichzeitig insgesamt (darüber Warten bis 20 s, dann 429 mit `Retry-After`); eine Abfrage darf höchstens 60 s dauern (danach 504). Alle Endpunkte lesen nur.
 
 Verbindung als Name oder ID. Zeiten als Unix-Sekunden/-Millisekunden, ISO 8601 (ohne Zone = Ortszeit), `now` oder relativ (`-24h`, `-7d`). Ohne `target` nimmt `history`/`consumption` die erste Datenbank mit Verlauf dieser Verbindung.
 

@@ -167,6 +167,8 @@ SELECT zeit, leistung, energie_heute FROM pv ORDER BY zeit DESC LIMIT 10;
 
 All databases can be added to Grafana directly as a data source. For InfluxDB filter by `_measurement` and `connection`; for SQL query the tables as above.
 
+Read queries to PostgreSQL, MSSQL and MariaDB are aborted after 30 s.
+
 ## History after a measurement change (SQL, row format)
 
 History filters by measurement and uses the index (measurement, field, time). With "one table for all values", values under a **former measurement name** therefore no longer show up in history automatically (like InfluxDB). They stay retrievable via `measurement` in the [API](api.md) or the [MCP tools](mcp.md) (`list_stored_variables` shows what is stored).

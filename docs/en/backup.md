@@ -53,4 +53,4 @@ Difference to **Export/Import**: the export contains only connections, variables
 
 ## Note: WAL mode
 
-`collector.db` runs in WAL mode; while running, `collector.db-wal` and `collector.db-shm` sit next to it. **Do not copy the file by hand while the collector is running** (the copy may miss changes still in the `-wal` file): stop the collector first or use the built-in backup, which is always a single consistent file. If WAL is not possible (e.g. network drive), the previous mode stays and a hint appears in the log.
+`collector.db` runs in WAL mode; while running, `collector.db-wal` and `collector.db-shm` sit next to it. **Do not copy the file by hand while the collector is running** (the copy may miss changes still in the `-wal` file): stop the collector first or use the built-in backup, which is always a single consistent file. A `collector.db` copied by hand anyway can still be uploaded and restored (WAL leftovers are removed). If WAL is not possible (e.g. network drive), the previous mode stays and a hint appears in the log.

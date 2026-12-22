@@ -126,7 +126,7 @@ def info(t: dict) -> dict | None:
 
 FULL = {"edition": "Am Limit der Express Edition nimmt der SQL Server keine neuen Werte mehr an.",
         "files": "Ist die Höchstgröße der Datenbankdateien erreicht, nimmt der SQL Server keine neuen Werte mehr an.",
-        "disk": "Ist der Datenträger voll, können keine neuen Werte mehr gespeichert werden."}
+        "disk": "Reicht der freie Speicherplatz auf dem Datenträger nicht mehr, werden die ältesten Werte gelöscht."}
 HYST_PCT = 2   # Entwarnung erst so viele Prozentpunkte unter der Schwelle
 
 

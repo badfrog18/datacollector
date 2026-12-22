@@ -81,7 +81,7 @@
 
   // ---------- Auslastung einer Datenbank (auch im Reiter Datenbanken) ----------
   const LIMIT = {max_size: "Eingestellte Höchstgröße. Wird sie erreicht, löscht der Collector die ältesten Werte.",
-    disk: "Grenze ist der freie Speicher auf dem Datenträger.",
+    disk: "Grenze ist der freie Speicher auf dem Datenträger abzüglich Reserve. Wird sie erreicht, löscht der Collector die ältesten Werte.",
     edition: "Grenze der SQL Server Express Edition je Datenbank. Ist sie erreicht, nimmt der Server keine Werte mehr an.",
     files: "In SQL Server eingestellte Höchstgröße der Datenbankdateien. Ist sie erreicht, nimmt der Server keine Werte mehr an."};
   function size(b) {

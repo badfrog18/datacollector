@@ -195,6 +195,82 @@ def test_real_size(typ, env):
         t.close()
 
 
+# ---------------------------------------------------------------- InfluxDB: /metrics mit Grenzen
+@pytest.fixture()
+def influx():
+    """Nachgebaute InfluxDB; metrics(handler) schreibt die Antwort auf /metrics."""
+    import http.server
+    import threading
+
+    class H(http.server.BaseHTTPRequestHandler):
+        metrics = None
+
+        def do_GET(self):
+            self.send_response(200)
+            if self.path.startswith("/api/v2/buckets"):
+                b = json.dumps({"buckets": [{"id": "abc", "name": "b", "retentionRules": []}]}).encode()
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(b)))
+                self.end_headers()
+                self.wfile.write(b)
+                return
+            self.end_headers()
+            try:
+                type(self).metrics(self.wfile)
+            except OSError:
+                pass
+
+        def log_message(self, *a):
+            pass
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    t = T.TARGET_TYPES["influxdb"]({"url": f"http://127.0.0.1:{srv.server_port}", "token": "t", "org": "o", "bucket": "b"})
+    t.read_timeout_s = 2
+    yield H, t
+    t.close()
+    srv.shutdown()
+    srv.server_close()
+
+
+def test_influx_size(influx):
+    H, t = influx
+
+    def ok(w):
+        w.write(b'# HELP x\nstorage_shard_disk_size{bucket="abc",id="1"} 1000\nstorage_shard_disk_size{buck')
+        w.flush()
+        time.sleep(0.1)
+        w.write(b'et="abc",id="2"} 2.5e+03\nstorage_shard_disk_size{bucket="xyz",id="3"} 7\n' + b"go_x 1\n" * 50_000)
+        w.write(b'storage_shard_disk_size{bucket="abc",id="4"} 5')   # letzte Zeile ohne Umbruch
+    H.metrics = ok
+    assert t.size() == {"used": 3505}
+
+
+def test_influx_size_endless_answers(influx, monkeypatch):
+    H, t = influx
+
+    def no_newline(w):
+        while True:
+            w.write(b"x" * 65536)
+
+    def trickle(w):
+        while True:
+            w.write(b"x")
+            w.flush()
+            time.sleep(0.05)
+
+    def many_lines(w):
+        while True:
+            w.write(b"go_x 1\n" * 10_000)
+    monkeypatch.setattr(T, "METRICS_MAX", 5 * MB)
+    for fn, err in ((no_newline, ValueError), (trickle, TimeoutError), (many_lines, ValueError)):
+        H.metrics = fn
+        t0 = time.monotonic()
+        with pytest.raises(err):
+            t.size()
+        assert time.monotonic() - t0 < 4, fn.__name__
+
+
 # ---------------------------------------------------------------- Benachrichtigung „fast voll“
 def _u(pct, kind="edition", days=11.2):
     return {"size_pct": pct, "limit_kind": kind, "size_bytes": int(pct / 100 * 10 * 1024 ** 3),

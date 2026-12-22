@@ -95,6 +95,7 @@ class DiskQueue:
         pc = self.db.execute("PRAGMA page_count").fetchone()[0]
         free = self.db.execute("PRAGMA freelist_count").fetchone()[0]
         ps = self.db.execute("PRAGMA page_size").fetchone()[0]
+        self._page = ps
         self._file = pc * ps
         self._used = (pc - free) * ps
         self._space = disk_space(self.dir)
@@ -125,6 +126,9 @@ class DiskQueue:
         lo = self._measure()
         if self._used + need <= self.limit_bytes():
             return 0
+        if self._space is not None and need > self._file - 8 * self._page + max(0, self._space[0] - self._space[1]):
+            # auch ein leerer Puffer böte nicht genug Platz: nichts verwerfen, was gespeichert ist
+            raise BufferFull("Zu wenig freier Speicherplatz auf dem Datenträger")
         slack = min(TRIM_SLACK, self.limit_bytes() * 0.05)
         dropped, until = 0, time.monotonic() + TRIM_MAX_S
         while self._count and self._used + need + slack > self.limit_bytes() and time.monotonic() < until:

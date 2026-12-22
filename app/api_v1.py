@@ -116,7 +116,8 @@ class DbUsage(BaseModel):
     size_bytes: Optional[int] = Field(None, description="Used space (null = not measured yet or not available, see error)")
     limit_bytes: Optional[int] = Field(None, description="Known maximum size (null = unknown or unlimited)")
     limit_kind: Optional[str] = Field(None, description="max_size (configured, oldest values are deleted when reached) | "
-                                                        "disk (free disk space) | edition (SQL Server Express) | "
+                                                        "disk (free disk space minus a reserve, internal database "
+                                                        "deletes its oldest values when reached) | edition (SQL Server Express) | "
                                                         "files (maximum file size in SQL Server)")
     size_pct: Optional[float] = None
     growth_bytes_day: Optional[int] = Field(None, description="Trend of the last 7 days, available after 24 h")

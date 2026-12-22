@@ -141,6 +141,111 @@ def test_trim_keeps_size(db):
     assert hi == recs[-1]["ts_ms"] and lo > recs[0]["ts_ms"]
 
 
+def fill(t, now, days=40, extra=()):
+    """20 Variablen alle 15 min über `days` Tage, dazu einzelne Zeitpunkte (Ausreißer)."""
+    recs = [rec(now - days * DAY + i * 900, {f"v{k}": float(i) for k in range(20)}) for i in range(days * 96)]
+    recs += [rec(ts, {"v0": 1.0}) for ts in extra]
+    t._next_trim = float("inf")
+    for i in range(0, len(recs), 1000):
+        t.write(recs[i:i + 1000])
+    t.validate = lambda p: None   # Mindestgröße für den Test umgehen
+    return t._conn()
+
+
+def real(c, now):
+    return c.execute("SELECT COUNT(*), MIN(zeit), MAX(zeit) FROM werte WHERE zeit > ? AND zeit <= ?",
+                     ((now - 100 * DAY) * 1000, now * 1000)).fetchone()
+
+
+@pytest.mark.parametrize("extra", [(), (0,), (86400 * 200,), ("+10y",), (0, "+10y"), ("+1h",)])
+def test_trim_ignores_wrong_clock(db, extra):
+    """Ein Wert von 1970 oder aus der Zukunft darf nicht dazu führen, dass die echten Werte gelöscht werden."""
+    now = time.time()
+    t = tgt()
+    c = fill(t, now, extra=[now + {"+10y": 3650 * DAY, "+1h": 3600}[x] if isinstance(x, str) else x for x in extra])
+    n0 = real(c, now)[0]
+    t.params["max_mb"] = SqliteTarget.used_bytes(c) * 0.99 / 1048576
+    n = t.trim()
+    n1, lo, hi = real(c, now)
+    assert n and SqliteTarget.used_bytes(c) <= t.max_bytes * internal_db.TRIM_TO
+    assert 0.80 * n0 < n1 < 0.92 * n0, (n0, n1)     # nur was zum Ziel (90 %) fehlt
+    assert hi > (now - 1800) * 1000 and lo > (now - 40 * DAY) * 1000
+    # der alte Ausreißer ist weg, der aus der Zukunft bleibt (die Uhr könnte auch jetzt falsch gehen)
+    assert c.execute("SELECT COUNT(*) FROM werte WHERE zeit < ?", ((now - 100 * DAY) * 1000,)).fetchone()[0] == 0
+    fut = [x for x in extra if isinstance(x, str)]
+    assert c.execute("SELECT COUNT(*) FROM werte WHERE zeit > ?", (now * 1000,)).fetchone()[0] == len(fut)
+    assert ("Zukunft" in t.trimmed) == ("+10y" in fut)
+    assert t.trim() == 0
+
+
+def test_trim_with_clock_in_the_past_deletes_nothing_newer(db, monkeypatch):
+    now = time.time()
+    t = tgt()
+    c = fill(t, now, days=10)
+    n0 = real(c, now)[0]
+    t.params["max_mb"] = SqliteTarget.used_bytes(c) / 2 / 1048576
+    monkeypatch.setattr(internal_db.time, "time", lambda: 1000.0)   # Raspberry Pi ohne Uhr, noch nicht synchronisiert
+    assert t.trim() == 0 and real(c, now)[0] == n0
+
+
+def test_trim_long_texts_and_burst(db):
+    """Lange Texte (viel mehr Byte je Wert) und viele Werte in derselben Minute: nicht zu viel löschen."""
+    now = time.time()
+    t = tgt()
+    t._next_trim = float("inf")
+    for d in range(10):
+        t.write([rec(now - (10 - d) * DAY + i * 60, {"s": f"{i:04d}" + "x" * 900, "z": float(i)}) for i in range(600)])
+    t.write([rec(now - 11 * DAY + i / 1000, {"b": float(i)}) for i in range(5000)])
+    t.validate = lambda p: None
+    c = t._conn()
+    n0 = c.execute("SELECT COUNT(*) FROM werte WHERE txt IS NOT NULL").fetchone()[0]
+    t.params["max_mb"] = SqliteTarget.used_bytes(c) * 0.99 / 1048576
+    assert t.trim() > 5000
+    n1 = c.execute("SELECT COUNT(*) FROM werte WHERE txt IS NOT NULL").fetchone()[0]
+    assert 0.8 * n0 < n1 < n0
+
+
+# ------------------------------------------------------------------ Datenträger
+@pytest.fixture()
+def disk(monkeypatch):
+    from app import diskqueue
+    state = {"free": 50 * 1024 ** 3}
+    monkeypatch.setattr(diskqueue.shutil, "disk_usage",
+                        lambda p: type("U", (), {"total": 100 * 1024 ** 3, "used": 0, "free": int(state["free"])}))
+    return state
+
+
+@pytest.mark.parametrize("max_mb", [0, 1024])
+def test_disk_reserve(db, disk, max_mb):
+    now = time.time()
+    t = tgt(max_mb=max_mb)
+    c = fill(t, now)
+    n0 = real(c, now)[0]
+    assert t.trim() == 0
+    assert t.size()["limit_kind"] == ("max_size" if max_mb else "disk")
+    disk["free"] = 200 * 1024 ** 2        # unter der Reserve (1 GB)
+    s = t.size()
+    file = os.path.getsize(db / "messwerte.db")
+    assert s["limit_kind"] == "disk" and s["limit"] <= max(file, c.execute("PRAGMA page_count").fetchone()[0] * 4096)
+    assert t.trim() > 0 and "Speicherplatz" in t.trimmed
+    n1 = real(c, now)[0]
+    assert n1 > 0.8 * n0
+    # Datei bleibt gleich groß und hat Platz für neue Werte; ohne neue Werte wird nicht weiter gelöscht
+    pages = c.execute("PRAGMA page_count").fetchone()[0]
+    assert t.trim() == 0 and real(c, now)[0] == n1
+    t.write([rec(now + i / 1000, {"neu": float(i)}) for i in range(1000)])
+    assert c.execute("PRAGMA page_count").fetchone()[0] == pages
+
+
+# --------------------------------------------------------------------- Dateiname
+def test_windows_device_names():
+    for bad in ("nul.db", "CON.sqlite", "com1.db", "lpt9.sqlite3", "aux.x.db", "prn.db"):
+        with pytest.raises(ValueError):
+            SqliteTarget.validate({"file": bad})
+    for ok in ("null.db", "console.db", "com10.db", "aux-1.db"):
+        SqliteTarget.validate({"file": ok})
+
+
 # -------------------------------------------------------------- Aufbewahrung
 def test_retention_compact_and_purge(db, monkeypatch):
     params = {"file": "messwerte.db", "max_mb": 1024, **internal_db.RETENTION_DEFAULTS,
@@ -257,3 +362,22 @@ def test_api(client, db):
                                                       "period": "stunde"})
     assert r.status_code == 200, r.text
     assert sum(x[2] for x in r.json()["bars"]["p"] if x[2] is not None) == pytest.approx(13.0)   # Stand 23 Uhr (59) − Stand 22 Uhr (46)
+
+
+def test_file_only_once(client):
+    def body(name, **p):
+        return {"name": name, "type": "sqlite", "enabled": False, "params": p}
+    a = client.post("/api/targets", json=body("A", file="m.db")).json()["id"]
+    r = client.post("/api/targets", json=body("B", file=" M.db "))
+    assert r.status_code == 400 and "„A“" in r.json()["detail"]
+    b = client.post("/api/targets", json=body("B")).json()["id"]              # Standardname
+    assert client.post("/api/targets", json=body("C", file="messwerte.db")).status_code == 400
+    assert client.put(f"/api/targets/{b}", json=body("B", file="m.db")).status_code == 400
+    assert client.put(f"/api/targets/{a}", json=body("A2", file="m.db", max_mb=100)).status_code == 200
+    # Import: gleiche Datei unter anderem Namen wird dem vorhandenen Ziel zugeordnet statt doppelt angelegt
+    data = {"targets": [{"id": 77, **body("Alt", file="m.db")}],
+            "connections": [{"name": "V", "type": "simulator", "enabled": False, "interval_s": 5, "params": {},
+                             "targets": [77], "variables": []}]}
+    store.import_all(data)
+    assert len(store.list_targets()) == 2
+    assert store.list_connections()[0]["targets"] == [a]

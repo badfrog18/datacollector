@@ -5,9 +5,10 @@ Export/Import sie mitnehmen. Die ID ist der Anfang des SHA-256 des Inhalts: glei
 und die Antwort darf lange im Browser bleiben.
 
 Erlaubt: PNG, JPEG, WebP, GIF und SVG, höchstens 2 MB und 8000 × 8000 Pixel. SVG kann Skripte enthalten:
-Solche Dateien werden abgelehnt (Skripte, Ereignis-Attribute, externe Verweise, eingebettetes HTML,
-DTD/Entitäten), und ausgeliefert wird jedes Bild zusätzlich mit einer Content-Security-Policy „sandbox“,
-sodass auch ein direkt im Browser geöffnetes Bild nichts ausführen kann.
+Angenommen werden nur bekannte SVG-Elemente (dazu die inaktiven Zusatzdaten der üblichen Zeichenprogramme),
+keine Skripte, Ereignis-Attribute, externen Verweise, eingebettetes HTML, DTD/Entitäten oder
+Verarbeitungsanweisungen. Ausgeliefert wird jedes Bild zusätzlich mit einer Content-Security-Policy „sandbox“
+und als Download: Direkt im Browser geöffnet wird es nicht angezeigt, in der Kachel (<image>) schon.
 """
 import base64
 import hashlib
@@ -21,18 +22,36 @@ from . import store
 PREFIX = "dash_image:"
 MAX_BYTES = 2 * 1024 * 1024
 MAX_PX = 8000
-MAX_IMAGES = 20         # zusammen höchstens 40 MB: passt noch in Export/Import und Sicherung
+MAX_IMAGES = 20
+MAX_TOTAL = 20 * 1024 * 1024   # alle Bilder zusammen: sie stecken in jeder Sicherung der Konfiguration
 KEEP_UNUSED_S = 86400   # hochgeladen, aber (noch) in keiner Kachel: einen Tag aufheben
 HEADERS = {   # beim Ausliefern
     "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
+    "Content-Disposition": "attachment",
     "X-Content-Type-Options": "nosniff",
     "Cache-Control": "private, max-age=604800, immutable",
 }
 
-_SVG_BAD_TAGS = {"script", "foreignobject", "iframe", "embed", "object", "audio", "video", "canvas", "handler",
-                 "listener", "set", "animate", "animatemotion", "animatetransform", "animatecolor", "a"}
+_SVG_NS = "http://www.w3.org/2000/svg"
+_SVG_TAGS = frozenset("""
+    svg g defs symbol use switch title desc metadata style view image path rect circle ellipse line polyline polygon
+    text tspan textpath tref linearGradient radialGradient stop pattern hatch hatchpath solidcolor clippath mask marker
+    meshgradient meshrow meshpatch flowroot flowregion flowpara flowspan flowdiv
+    filter feblend fecolormatrix fecomponenttransfer fecomposite feconvolvematrix fediffuselighting fedisplacementmap
+    fedistantlight fedropshadow feflood fefunca fefuncb fefuncg fefuncr fegaussianblur feimage femerge femergenode
+    femorphology feoffset fepointlight fespecularlighting fespotlight fetile feturbulence
+    font font-face font-face-src font-face-name glyph missing-glyph hkern vkern""".lower().split())
+# Zusatzdaten der Zeichenprogramme (Inkscape, Illustrator, Figma, Sketch, Affinity, CorelDRAW, Visio): Browser beachten sie nicht
+_EDITOR_NS = ("http://www.inkscape.org/namespaces/", "http://sodipodi.sourceforge.net/", "http://inkscape.sourceforge.net/",
+              "http://www.w3.org/1999/02/22-rdf-syntax-ns#", "http://purl.org/dc/", "http://creativecommons.org/ns#",
+              "http://web.resource.org/cc/", "http://ns.adobe.com/", "adobe:ns:meta/", "http://www.serif.com/",
+              "http://www.figma.com/figma/ns", "http://www.bohemiancoding.com/sketch/ns",
+              "http://www.corel.com/coreldraw/", "http://www.openswatchbook.org/uri/2009/osb",
+              "http://schemas.microsoft.com/visio/", "https://boxy-svg.com")
+_NO_CSS = re.compile(r"id|class|(data|aria)-.*")   # hier steht freier Text, kein CSS
 _DATA_IMG = re.compile(r"data:image/(png|jpeg|jpg|gif|webp);base64,", re.I)
-_CSS_BAD = re.compile(r"@import|expression\s*\(|javascript:|url\s*\((?!\s*['\"]?(#|data:image/(png|jpeg|jpg|gif|webp);))", re.I)
+# Backslash: CSS-Escapes könnten jede andere Prüfung umgehen (\75rl = url)
+_CSS_BAD = re.compile(r"\\|@import|expression\s*\(|image\s*\(|image-set\s*\(|src\s*\(|url\s*\((?!\s*['\"]?(#|data:image/(png|jpeg|jpg|gif|webp);))", re.I)
 _LEN = re.compile(r"^\s*([0-9]*\.?[0-9]+)\s*(px)?\s*$")
 
 
@@ -44,6 +63,25 @@ def _local(name: str) -> str:
     return name.rsplit("}", 1)[-1].rsplit(":", 1)[-1].lower()
 
 
+def _ns(name: str) -> str:
+    return name[1:].split("}", 1)[0] if name.startswith("{") else ""
+
+
+def _css_bad(css: str) -> bool:
+    # einmal wie geschrieben, einmal ohne Kommentare (split statt Regex: bleibt bei 2 MB „/*/*/*…“ schnell)
+    return bool(_CSS_BAD.search(css) or _CSS_BAD.search("".join(p.split("/*", 1)[0] for p in css.split("*/"))))
+
+
+class _Builder(ET.TreeBuilder):
+    """Merkt sich Verarbeitungsanweisungen (<?xml-stylesheet …?>), auch vor dem ersten Element."""
+    def __init__(self):
+        super().__init__()
+        self.pis = []
+
+    def pi(self, target, data=None):
+        self.pis.append(target)
+
+
 def _svg(data: bytes) -> tuple[int, int]:
     try:
         text = data.decode("utf-8-sig")
@@ -52,26 +90,33 @@ def _svg(data: bytes) -> tuple[int, int]:
     if re.search(r"<!DOCTYPE|<!ENTITY", text, re.I):
         raise ImageError("SVG mit DOCTYPE/ENTITY wird nicht angenommen – bitte als „einfaches SVG“ speichern")
     try:
-        root = ET.fromstring(text)
+        builder = _Builder()
+        root = ET.fromstring(text, parser=ET.XMLParser(target=builder))
     except ET.ParseError:
         raise ImageError("SVG lässt sich nicht lesen") from None
     if _local(root.tag) != "svg":
         raise ImageError("Keine SVG-Datei")
+    if any(p != "xpacket" for p in builder.pis):   # xpacket: Rahmen der Metadaten von Adobe-Programmen
+        raise ImageError("SVG mit Verarbeitungsanweisung (z. B. xml-stylesheet) wird nicht angenommen")
     for el in root.iter():
-        tag = _local(el.tag) if isinstance(el.tag, str) else ""
-        if tag in _SVG_BAD_TAGS:
-            raise ImageError(f"SVG enthält <{tag}> (Skripte, Links und eingebettetes HTML sind nicht erlaubt)")
-        if tag == "style" and _CSS_BAD.search(el.text or ""):
+        ns, tag = _ns(el.tag), _local(el.tag)
+        editor = ns.startswith(_EDITOR_NS)
+        if not editor and (ns not in ("", _SVG_NS) or tag not in _SVG_TAGS):
+            raise ImageError(f"SVG enthält <{tag[:40]}> (Skripte, Links und eingebettetes HTML sind nicht erlaubt)")
+        if tag == "style" and _css_bad("".join(el.itertext())):
             raise ImageError("SVG: Stilangabe mit externem Verweis oder Skript")
         for k, v in el.attrib.items():
             name = _local(k)
-            if name.startswith("on"):
+            if name.startswith("on") and not _ns(k):
                 raise ImageError(f"SVG enthält das Ereignis-Attribut {name}")
+            if _ns(k) == "http://www.w3.org/XML/1998/namespace" and name == "base":
+                raise ImageError("SVG verweist auf eine externe Datei – Bilder bitte einbetten")
             if name == "href" and not (v.startswith("#") or _DATA_IMG.match(v)):
                 raise ImageError("SVG verweist auf eine externe Datei – Bilder bitte einbetten")
-            if name == "style" and _CSS_BAD.search(v):
+            # Füllung, Filter, Mauszeiger usw. sind CSS wie style="…"
+            if not editor and not _ns(k) and name != "href" and not _NO_CSS.fullmatch(name) and _css_bad(v):
                 raise ImageError("SVG: Stilangabe mit externem Verweis oder Skript")
-            if re.search(r"javascript:", v, re.I):
+            if "javascript:" in re.sub(r"[\x00-\x20]+", "", v).lower():
                 raise ImageError("SVG enthält javascript:")
     w = h = None
     vb = (root.get("viewBox") or "").replace(",", " ").split()
@@ -133,13 +178,18 @@ def _delete(key: str):
         store.db().commit()
 
 
-def save(data: bytes, name: str = "", now: float | None = None) -> dict:
+def save(data: bytes, name: str = "", now: float | None = None, max_total: int | None = MAX_TOTAL) -> dict:
     mime, w, h = validate(data)
     iid = hashlib.sha256(data).hexdigest()[:16]
     meta = {"id": iid, "mime": mime, "w": w, "h": h, "name": str(name or "")[:100], "size": len(data)}
     keys = _keys()
     if PREFIX + iid not in keys and len(keys) >= MAX_IMAGES:
         raise ImageError(f"Höchstens {MAX_IMAGES} Bilder – nicht mehr verwendete werden nach einem Tag gelöscht")
+    if max_total is not None and PREFIX + iid not in keys:
+        used = sum(m.get("size") or 0 for m in metas(k[len(PREFIX):] for k in keys).values())
+        if used + len(data) > max_total:
+            raise ImageError(f"Alle Bilder zusammen höchstens {max_total // 1048576} MB – nicht mehr verwendete werden "
+                             f"nach einem Tag gelöscht")
     store.set_setting(PREFIX + iid, {**meta, "ts": time.time() if now is None else now,
                                      "data": base64.b64encode(data).decode()})
     return meta
@@ -187,7 +237,7 @@ def import_(items) -> int:
     for d in items if isinstance(items, list) else []:
         try:
             data = base64.b64decode(str(d.get("data") or ""), validate=True)
-            save(data, d.get("name", ""))
+            save(data, d.get("name", ""), max_total=None)   # Export mit mehr Bildern bleibt einspielbar
             n += 1
         except (ImageError, ValueError, TypeError, AttributeError):
             continue

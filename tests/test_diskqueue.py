@@ -116,6 +116,20 @@ def test_no_space_at_all_raises_and_stores_nothing(q, disk):
     assert len(q) == 1000
 
 
+def test_small_file_on_full_disk_keeps_stored_records(q, disk):
+    """Passt der neue Stapel auch in den geleerten Puffer nicht: nichts verwerfen."""
+    q.put(recs(0, 1000))
+    disk["free"] = DQ.RESERVE_MB - 10
+    for _ in range(3):
+        with pytest.raises(BufferFull) as e:
+            q.put(recs(1000, 6000))
+        assert e.value.dropped == 0
+    assert ids(q) == list(range(1000))
+    disk["free"] = 5000
+    q.put(recs(1000, 6000))
+    assert ids(q) == list(range(6000))
+
+
 def test_failed_insert_rolls_back(q):
     q.put(recs(0, 10))
     q.db.execute("CREATE TRIGGER bad BEFORE INSERT ON q WHEN new.data LIKE '%\"i\":15,%' BEGIN SELECT RAISE(ABORT, 'x'); END")

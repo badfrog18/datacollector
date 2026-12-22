@@ -50,6 +50,17 @@ Keine inkompatiblen Änderungen (kein BREAKING). Bestehende Installationen bleib
 - Ließ sich der Festplatten-Puffer nicht beschreiben (z. B. Datenträger voll), gingen die Werte sofort verloren. Sie bleiben jetzt im Speicher (bis 200 000 je Datenbank) und werden später erneut gesichert.
 - Ein Fehler beim Löschen aus der Puffer-Datei konnte den Schreib-Thread der Datenbank bis zum Neustart beenden.
 
+### Sicherheit
+Befunde der Prüfung vor v0.30.0 (kein kritischer oder hoher, 1 × mittel, 7 × niedrig):
+- **S1 (mittel), interne Datenbank:** Ein einziger Wert mit falscher Uhrzeit (z. B. 1970 oder in der Zukunft, wenn die Systemuhr einmal falsch ging) konnte beim Erreichen der Höchstgröße dazu führen, dass fast alle Werte gelöscht wurden. Gekürzt wird jetzt nach Menge statt nach Zeitspanne. Gemessen mit 2,6 Mio. Werten über 60 Tage und je einem Ausreißer: Es bleiben 42 Tage wie ohne Ausreißer (vorher 1 Stunde bzw. nichts). Werte aus der Zukunft löscht der Collector nie wegen der Größe, er weist im Protokoll darauf hin.
+- **S2, Anlagenbild:** SVG-Dateien werden gegen eine Liste erlaubter Elemente geprüft statt gegen eine Verbotsliste, dazu Stilangaben in allen Attributen und Verarbeitungsanweisungen (`xml-stylesheet`). Zusatzdaten von Inkscape, Illustrator, Visio usw. sind weiter erlaubt. Bilder werden zusätzlich als Download ausgeliefert (`Content-Disposition: attachment`), in der Kachel ändert sich nichts. Schon gespeicherte Bilder bleiben.
+- **S3, InfluxDB:** Die Größenabfrage (`/metrics`) hat jetzt eine wirksame Zeitgrenze und liest höchstens 50 MB; eine endlose Antwort konnte die Auslastungsanzeige aller Datenbanken anhalten.
+- **S4, interne Datenbank:** Sie lässt auf dem Datenträger dieselbe Reserve frei wie der Puffer (1 GB, auf kleinen Datenträgern 5 %). Ist die Reserve erreicht, ersetzen neue Werte die ältesten, die Datei wächst nicht weiter. `usage.limit_bytes` (API, MCP, Prometheus) berücksichtigt die Reserve.
+- **S5, Festplatten-Puffer:** Reicht der Platz auch nach dem Verwerfen nicht für die neuen Werte, bleiben die gespeicherten jetzt erhalten.
+- **S6, interne Datenbank:** Jede Datei kann nur ein Ziel verwenden (`POST`/`PUT /api/targets` antworten sonst mit 400; beim Import wird das vorhandene Ziel übernommen). Unter Windows reservierte Namen wie `nul.db` werden abgelehnt.
+- **S7:** Pillow steht jetzt ausdrücklich in `requirements.txt`, damit Updates gemeldet werden. **Offen (niedrig):** Für CVE-2026-137940 in Pillow 13.0.0 gibt es noch keine korrigierte Version; die betroffene Funktion nutzt der Collector nicht.
+- **S8, Anlagenbilder:** Alle Bilder zusammen dürfen höchstens 20 MB groß sein (vorher bis 40 MB), weil sie in jeder Sicherung stecken. Vorhandene Bilder und Exporte mit mehr bleiben verwendbar.
+
 ## [0.29.0] – 2026-12-22
 
 Keine inkompatiblen Änderungen (kein BREAKING). Zwei Verhaltenshinweise: Bei SQL im Zeilenformat mit „Eine Tabelle für alle Werte“ erscheinen Werte unter einem früheren Measurement-Namen nicht mehr automatisch im Verlauf (abrufbar über `measurement`), und `collector.db` läuft im WAL-Modus (nicht im laufenden Betrieb von Hand kopieren). Für bestehende SQL-Tabellen den neuen Index auf `zeit` einmalig anlegen (Befehle unter „Geändert“).

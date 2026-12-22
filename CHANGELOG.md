@@ -27,6 +27,7 @@ Keine inkompatiblen Änderungen (kein BREAKING). Bestehende Installationen bleib
 - Dashboards: Zeiträume 12 h, 2, 3 und 30 Tage auch für Verlaufslinien.
 - MCP `save_dashboard`: Kacheln behalten beim Ersetzen ihre `id` (vorher neue IDs, das Android-Widget verlor dadurch seine Auswahl).
 - Android-Widget: bietet nur Kacheln mit genau einer Variable an.
+- **Info-Button** oben rechts in der Oberfläche: zeigt die Änderungen der laufenden Version aus dem mitgelieferten `CHANGELOG.md` (auch ohne Internet), dazu einen Link auf alle Versionen auf GitHub. Ist eine neuere Version bekannt, steht der Hinweis darauf mit im Fenster. Neuer Endpunkt `GET /api/changelog` (Bearbeiter und Admin). `CHANGELOG.md` liegt dafür jetzt im Docker-Image, in der Windows-EXE und bei der Linux-Installation bei.
 
 ## [0.29.0] – 2026-12-22
 

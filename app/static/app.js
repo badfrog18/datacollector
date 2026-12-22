@@ -637,6 +637,51 @@ function manageTemplates() {
       };
     });
 }
+// ---------- Info: Änderungen der laufenden Version (CHANGELOG.md, offline) ----------
+function mdInline(s) {
+  const code = [];
+  s = esc(s).replace(/(`+) ?(.+?) ?\1/g, (_, q, c) => `\u0000${code.push(c) - 1}\u0000`);
+  s = s.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")
+       .replace(/\[([^\]]+)\]\((https:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+  return s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${code[i]}</code>`);
+}
+function mdRender(md) {
+  let out = "", depth = [];          // depth = Einrückung je offener Liste
+  const close = to => { while (depth.length > to) { out += "</li></ul>"; depth.pop(); } };
+  for (const line of md.split("\n")) {
+    const li = line.match(/^(\s*)[-*] (.*)$/), h = line.match(/^#{2,4} (.*)$/);
+    if (li) {
+      const ind = li[1].length;
+      while (depth.length && ind < depth[depth.length - 1]) close(depth.length - 1);
+      if (!depth.length || ind > depth[depth.length - 1]) { out += "<ul><li>"; depth.push(ind); }
+      else out += "</li><li>";
+      out += mdInline(li[2]);
+    } else if (!line.trim()) { close(0); }
+    else if (h) { close(0); out += `<h4>${mdInline(h[1])}</h4>`; }
+    else if (depth.length) { out += " " + mdInline(line.trim()); }
+    else out += `<p>${mdInline(line)}</p>`;
+  }
+  close(0);
+  return out;
+}
+$("#infoBtn").onclick = async () => {
+  const dlg = $("#infoDlg");
+  const upd = !$("#updBanner").classList.contains("hidden");
+  $("#infoUpd").classList.toggle("hidden", !upd);
+  $("#infoUpdText").textContent = upd ? $("#updBannerText").textContent : "";
+  $("#infoLangHint").classList.toggle("hidden", DCI18N.lang() === "de");
+  $("#infoNotes").textContent = DCI18N.t("Lade …");
+  dlg.showModal();
+  try {
+    const c = await api("/api/changelog");
+    $("#infoVer").textContent = c.version;
+    $("#infoMore").href = c.url;
+    if (c.notes) $("#infoNotes").innerHTML = mdRender(c.notes);
+    else $("#infoNotes").textContent = DCI18N.t("Für diese Version liegen keine Änderungsnotizen bei.");
+  } catch (e) { $("#infoNotes").textContent = e.message; }
+};
+$("#infoClose").onclick = () => $("#infoDlg").close();
+$("#infoUpdGo").onclick = e => { e.preventDefault(); $("#infoDlg").close(); $(".tab[data-view=backup]").click(); };
 $("#tplManage").onclick = e => { e.preventDefault(); manageTemplates(); };
 
 function flash(box, msg) { const el = $(".result", box); if (el) el.textContent = msg; }

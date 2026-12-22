@@ -41,6 +41,7 @@ curl -fsSL "https://codeload.github.com/$REPO/tar.gz/$BRANCH" | tar -xz -C "$TMP
 rm -rf "$INSTALL_DIR/app.new"
 cp -r "$TMP/app" "$INSTALL_DIR/app.new"
 cp "$TMP/requirements.txt" "$INSTALL_DIR/requirements.txt"
+cp "$TMP/CHANGELOG.md" "$INSTALL_DIR/CHANGELOG.md" 2>/dev/null || true
 rm -rf "$TMP"
 
 echo "==> Python-Umgebung (dauert auf dem Pi beim ersten Mal einige Minuten)"

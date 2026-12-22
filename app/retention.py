@@ -55,7 +55,7 @@ FIELDS = [
     Field("ret_delete_days", "Löschen nach (Tage, 0 = nie)", "number", 0,
           help="Löscht alle Werte dieses Ziels, die älter sind"),
 ]
-LOCATION_KEYS = ("url", "org", "bucket", "host", "port", "instance", "database", "table", "split", "prefix", "layout")
+LOCATION_KEYS = ("file", "url", "org", "bucket", "host", "port", "instance", "database", "table", "split", "prefix", "layout")
 
 
 class RetentionError(Exception):
@@ -565,6 +565,8 @@ class SqlBackend:
 def backend(t: dict):
     from .targets import TARGET_TYPES, InfluxTarget
     tgt = TARGET_TYPES[t["type"]](t["params"])
+    if hasattr(tgt, "retention_backend"):   # interne Datenbank (app/internal_db.py)
+        return tgt.retention_backend(t["id"])
     return InfluxBackend(tgt, t["id"]) if isinstance(tgt, InfluxTarget) else SqlBackend(tgt, t["id"])
 
 

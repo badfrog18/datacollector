@@ -20,7 +20,9 @@ Runs in the same process (Docker and Windows EXE), no extra container needed.
 | `info`, `list_connection_types` | version, available connection types with parameters |
 | `list_connections`, `get_connection` | connections (passwords, tokens and header values masked) |
 | `list_variables`, `get_current_values` | variables and current values |
-| `get_history` | history with min/max/mean/first/last value (max. 10 variables, 1000 points) |
+| `get_summary` | overview of **all** variables of a connection in one call: exact min/max with timestamp, mean, count, `increase` for meters (default 7 days, max. 200 variables) |
+| `list_stored_variables` | what the database really holds for the connection, including deleted or renamed variables (`configured: false`) |
+| `get_history` | history with real min/max (with timestamp), mean, first/last value and count (max. 10 variables, 1000 points); `min_max=true` returns `[time, mean, min, max]`; `measurement` for values under an old name |
 | `get_consumption` | consumption per hour/day/week/month/year with total |
 | `list_databases`, `get_alarms`, `get_diagnostics` | databases, alarms, diagnostics |
 | `create_connection` ✎ | new connection (stopped by default) |
@@ -33,7 +35,7 @@ Runs in the same process (Docker and Windows EXE), no extra container needed.
 
 ✎ = write token only. SQL queries as a source remain admin-only.
 
-**Limits:** 120 calls per token and minute (then 429), request max. 512 KB, response max. 120,000 characters (otherwise a hint to narrow down). Error messages never contain credentials.
+**Limits:** 120 calls per token and minute (then 429), database queries at most 3 at once per token and 8 in total (then 429), 60 s per query at most, request max. 512 KB, response max. 120,000 characters (otherwise a hint to narrow down). Error messages never contain credentials.
 
 ## Setup
 

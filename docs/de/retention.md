@@ -33,3 +33,13 @@ Jede Änderung an Tagen/Intervall oder am Ort der Daten (Server, Datenbank, Buck
 
 !!! warning "Nicht umkehrbar"
     Verdichtete und gelöschte Rohwerte lassen sich nicht wiederherstellen. Vorher die Datenbank sichern, wenn die Rohdaten noch gebraucht werden.
+
+## Index auf `zeit` (SQL, bestehende Tabellen)
+
+Neue Tabellen bekommen automatisch einen Index auf `zeit`, damit Verdichten und Löschen nicht jeden Abschnitt die ganze Tabelle lesen. **Bestehende Tabellen** bekommen ihn nicht automatisch. Einmalig anlegen, bei großen Tabellen dauert das und läuft am besten außerhalb der Hauptzeit:
+
+* PostgreSQL: `CREATE INDEX IF NOT EXISTS "iz_<tabelle>" ON "<tabelle>" (zeit);`
+* MariaDB: `` CREATE INDEX iz_zeit ON `<tabelle>` (zeit); ``
+* SQL Server: `CREATE INDEX [iz_<tabelle>] ON [<tabelle>] (zeit);`
+
+MSSQL schreibt verdichtete Werte per Bulk Copy; scheitert das, wird der Abschnitt zurückgerollt und per INSERT geschrieben.

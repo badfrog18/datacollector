@@ -20,7 +20,9 @@ Läuft im selben Prozess (Docker und Windows-EXE), kein eigener Container nötig
 | `info`, `list_connection_types` | Version, verfügbare Verbindungstypen mit Parametern |
 | `list_connections`, `get_connection` | Verbindungen (Passwörter, Tokens und Header-Werte maskiert) |
 | `list_variables`, `get_current_values` | Variablen und aktuelle Werte |
-| `get_history` | Verlauf mit Min/Max/Mittel/erstem/letztem Wert (max. 10 Variablen, 1000 Punkte) |
+| `get_summary` | Überblick über **alle** Variablen einer Verbindung in einem Aufruf: exaktes Min/Max mit Zeitpunkt, Mittel, Anzahl, bei Zählern `increase` (Standard 7 Tage, max. 200 Variablen) |
+| `list_stored_variables` | was zur Verbindung wirklich in der Datenbank liegt, auch gelöschte oder umbenannte Variablen (`configured: false`) |
+| `get_history` | Verlauf mit echtem Min/Max (mit Zeitpunkt), Mittel, erstem/letztem Wert und Anzahl (max. 10 Variablen, 1000 Punkte); `min_max=true` liefert `[Zeit, Mittel, Min, Max]`; `measurement` für Werte unter altem Namen |
 | `get_consumption` | Verbrauch je Stunde/Tag/Woche/Monat/Jahr mit Summe |
 | `list_databases`, `get_alarms`, `get_diagnostics` | Datenbanken, Alarme, Diagnose |
 | `create_connection` ✎ | neue Verbindung (standardmäßig gestoppt) |
@@ -33,7 +35,7 @@ Läuft im selben Prozess (Docker und Windows-EXE), kein eigener Container nötig
 
 ✎ = nur mit Schreib-Token. SQL-Abfragen als Quelle bleiben Admins vorbehalten.
 
-**Grenzen:** 120 Aufrufe je Token und Minute (danach 429), Anfrage max. 512 KB, Antwort max. 120.000 Zeichen (sonst Hinweis zum Eingrenzen). Fehlermeldungen enthalten keine Zugangsdaten.
+**Grenzen:** 120 Aufrufe je Token und Minute (danach 429), Datenbank-Abfragen höchstens 3 gleichzeitig je Token und 8 insgesamt (dann 429), je Abfrage höchstens 60 s, Anfrage max. 512 KB, Antwort max. 120.000 Zeichen (sonst Hinweis zum Eingrenzen). Fehlermeldungen enthalten keine Zugangsdaten.
 
 ## Einrichten
 

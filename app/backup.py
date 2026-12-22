@@ -203,6 +203,28 @@ def _vtuple(v):
     return tuple(int(x) for x in m.groups()) if m else None
 
 
+def _drop_sidecars(p: str):
+    """-wal/-shm, die SQLite beim Lesen einer Datei im WAL-Format anlegt, wieder entfernen."""
+    for suf in ("-wal", "-shm", "-journal"):
+        try:
+            os.remove(p + suf)
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            log.debug("%s%s nicht gelöscht: %s", p, suf, e)
+
+
+def _to_rollback_journal(p: str):
+    """Von Hand kopierte collector.db (WAL-Format, Kopfbytes 18/19 = 2) auf das klassische Format umstellen,
+    damit Lesen keine -wal/-shm-Dateien neben der Sicherung anlegt. Eine fehlende -wal-Datei enthielte nur
+    Änderungen, die ohnehin nicht mitkopiert wurden."""
+    with open(p, "r+b") as f:
+        f.seek(18)
+        if f.read(2) == b"\x02\x02":
+            f.seek(18)
+            f.write(b"\x01\x01")
+
+
 def check_file(p: str) -> dict:
     """Ist das eine Sicherung des Datencollectors, unbeschädigt und nicht von einer neueren Version?"""
     try:
@@ -242,10 +264,14 @@ def save_upload(data: bytes) -> dict:
         f.write(data)
     _chmod(tmp)
     try:
+        if data[:16] == b"SQLite format 3\x00":
+            _to_rollback_journal(tmp)
         check_file(tmp)
     except Exception:
         os.remove(tmp)
         raise
+    finally:
+        _drop_sidecars(tmp)
     os.replace(tmp, p)
     return {"name": name}
 
@@ -254,6 +280,7 @@ def save_upload(data: bytes) -> dict:
 def restore(name: str, before=None, after=None) -> dict:
     """before(): Verbindungen stoppen; after(): Caches leeren, alles neu starten (auch bei Fehler)."""
     p = _path(name)
+    _to_rollback_journal(p)   # ältere Uploads einer von Hand kopierten collector.db
     check_file(p)
     with _lock:
         safety = _create_locked("vor-wiederherstellung")["name"]
@@ -261,10 +288,24 @@ def restore(name: str, before=None, after=None) -> dict:
             before()
         try:
             src = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
+            conv = None
             try:
                 with store._lock:
                     live = store.db()
                     live.commit()
+                    # andere Seitengröße: backup() in die laufende WAL-Datenbank ginge nicht ("readonly database");
+                    # dann über VACUUM INTO mit der Seitengröße der laufenden Datenbank umkopieren
+                    ps = live.execute("PRAGMA page_size").fetchone()[0]
+                    if src.execute("PRAGMA page_size").fetchone()[0] != ps:
+                        conv = p + ".conv"
+                        _drop_sidecars(conv)
+                        if os.path.exists(conv):
+                            os.remove(conv)
+                        src.execute(f"PRAGMA page_size={int(ps)}")
+                        src.execute("VACUUM INTO ?", (conv,))
+                        src.close()
+                        src = sqlite3.connect(conv)
+                        src.execute("PRAGMA journal_mode=DELETE")
                     # Laufzeitdaten statt Konfiguration: Änderungsprotokoll, Zählerstände und Formel-Summen bleiben aktuell
                     audit = live.execute("SELECT ts,username,action,detail FROM audit ORDER BY id").fetchall()
                     meters = live.execute("SELECT key,value FROM settings WHERE key LIKE 'meter_state:%' "
@@ -285,6 +326,14 @@ def restore(name: str, before=None, after=None) -> dict:
                     live.commit()
             finally:
                 src.close()
+                _drop_sidecars(p)
+                if conv:
+                    for x in (conv,):
+                        try:
+                            os.remove(x)
+                        except OSError:
+                            pass
+                    _drop_sidecars(conv)
         finally:
             if after:
                 after()

@@ -1580,7 +1580,7 @@
  "Wärmespeicher [°C]": "Heat storage [°C]",
  "XML nicht lesbar: {0}": "XML not readable: {0}",
  "Zahl; bei „gleich“/„ungleich“ auch Text": "Number; text is also allowed for “equal to”/“not equal to”",
- "Zeigt aus der Datenbank, wann etwas eingeschaltet war, mit Laufzeit und Anzahl der Starts (≈ = geschätzt, weil kurz hintereinander geschaltet wurde).": "Shows from the database when something was on, with runtime and number of starts (≈ = estimated because of rapid switching).",
+ "Zeigt aus der Datenbank, wann etwas eingeschaltet war, mit Laufzeit und Anzahl der Starts (≈, ≥ = geschätzt, weil kurz hintereinander geschaltet wurde).": "Shows from the database when something was on, with runtime and number of starts (≈, ≥ = estimated because of rapid switching).",
  "Zeilen": "Rows",
  "Zeilen: eine Zeile pro Wert": "Rows: one row per value",
  "Zeilenformat (eine Zeile pro Wert) oder Spaltenformat (eine Spalte pro Variable), in eine Tabelle oder eine Tabelle je Measurement. Fehlende Tabellen/Spalten werden automatisch angelegt.": "Row format (one row per value) or column format (one column per variable), in one table or one table per measurement. Missing tables/columns are created automatically.",

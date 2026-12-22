@@ -1580,7 +1580,7 @@
  "Wärmespeicher [°C]": "Zasobnik ciepła [°C]",
  "XML nicht lesbar: {0}": "Nie można odczytać XML: {0}",
  "Zahl; bei „gleich“/„ungleich“ auch Text": "Liczba; przy „równe”/„różne od” także tekst",
- "Zeigt aus der Datenbank, wann etwas eingeschaltet war, mit Laufzeit und Anzahl der Starts (≈ = geschätzt, weil kurz hintereinander geschaltet wurde).": "Pokazuje z bazy danych, kiedy coś było włączone, z czasem pracy i liczbą startów (≈ = szacunek z powodu szybkiego przełączania).",
+ "Zeigt aus der Datenbank, wann etwas eingeschaltet war, mit Laufzeit und Anzahl der Starts (≈, ≥ = geschätzt, weil kurz hintereinander geschaltet wurde).": "Pokazuje z bazy danych, kiedy coś było włączone, z czasem pracy i liczbą startów (≈, ≥ = szacunek z powodu szybkiego przełączania).",
  "Zeilen": "Wiersze",
  "Zeilen: eine Zeile pro Wert": "Wiersze: jeden wiersz na wartość",
  "Zeilenformat (eine Zeile pro Wert) oder Spaltenformat (eine Spalte pro Variable), in eine Tabelle oder eine Tabelle je Measurement. Fehlende Tabellen/Spalten werden automatisch angelegt.": "Format wierszy (jeden wiersz na wartość) lub kolumn (jedna kolumna na zmienną), w jednej tabeli lub jednej tabeli na measurement. Brakujące tabele/kolumny są tworzone automatycznie.",

@@ -370,7 +370,7 @@ function timeline(t, L, warn, sz) {
     const seg = (r.seg || []).filter(s => s[2] === 1 || s[2] === 2).map(s =>
       `<i class="${s[2] === 1 ? "on" : "mix"}" style="left:${pct(s[0])}%;width:max(1px,${((s[1] - s[0]) / span * 100).toFixed(2)}%)${s[2] === 2 ? `;opacity:${Math.max(0.35, s[3]).toFixed(2)}` : ""}" title="${esc(axisTime(s[0], span) + " – " + axisTime(s[1], span))}"></i>`).join("");
     const gap = (r.seg || []).filter(s => s[2] == null).map(s => `<i class="nodata" style="left:${pct(s[0])}%;width:${((s[1] - s[0]) / span * 100).toFixed(2)}%"></i>`).join("");
-    const stat = r.error ? T(r.error) : r.seg && r.seg.length ? dur(r.on_s) + " · " + (r.approx ? "≈ " : "") + r.starts + "×" : "–";
+    const stat = r.error ? T(r.error) : r.seg && r.seg.length ? (r.approx ? "≈ " : "") + dur(r.on_s) + " · " + (r.approx ? "≥ " : "") + r.starts + "×" : "–";
     return `<div class="tlrow" style="height:${rh}px"><span class="tllbl" title="${esc(x.c + " · " + x.f)}"><em class="dot ${on == null ? "" : on ? "on" : "off"}"></em>${esc(itemLbl(x))}</span>
       <span class="tlbar">${gap}${seg}</span>${wide ? `<span class="tlstat" title="${esc(T("Laufzeit und Starts im Zeitraum"))}">${esc(stat)}</span>` : ""}</div>`;
   }).join("");
@@ -606,7 +606,7 @@ function tileDialog(t) {
     <p ${onlyF("gauge", "level").replace('"full', '"help full')}>Skala von Min bis Max (Standard 0 bis 100).</p>
     <p ${onlyF("spark", "multi", "bars", "heatmap").replace('"full', '"help full')}>Werte aus der Datenbank des Dashboards; Min/Max leer = automatische Skala.</p>
     <p ${onlyF("bars", "heatmap").replace('"full', '"help full')}>Bei Zählern der Verbrauch je Zeitraum, bei anderen Variablen der Mittelwert.</p>
-    <p ${onlyF("timeline").replace('"full', '"help full')}>Zeigt aus der Datenbank, wann etwas eingeschaltet war, mit Laufzeit und Anzahl der Starts (≈ = geschätzt, weil kurz hintereinander geschaltet wurde).</p>
+    <p ${onlyF("timeline").replace('"full', '"help full')}>Zeigt aus der Datenbank, wann etwas eingeschaltet war, mit Laufzeit und Anzahl der Starts (≈, ≥ = geschätzt, weil kurz hintereinander geschaltet wurde).</p>
     <p ${onlyF("flow").replace('"full', '"help full')}>Vorzeichen: Netz + = Bezug, Batterie + = Entladen. Passt es nicht, „±“ ankreuzen. Ohne Hausverbrauch wird er aus der Bilanz berechnet. Alle Leistungen in derselben Einheit wählen.</p>
     <p ${onlyF("value", "gauge", "spark", "level").replace('"full', '"help full')}>Liegt der Wert außerhalb der Warngrenzen, wird die Kachel farbig markiert.</p>`,
   async f => {

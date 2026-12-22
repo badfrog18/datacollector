@@ -1580,7 +1580,7 @@
  "Wärmespeicher [°C]": "Zásobník tepla [°C]",
  "XML nicht lesbar: {0}": "XML nelze přečíst: {0}",
  "Zahl; bei „gleich“/„ungleich“ auch Text": "Číslo; u „rovno“/„různé od“ i text",
- "Zeigt aus der Datenbank, wann etwas eingeschaltet war, mit Laufzeit und Anzahl der Starts (≈ = geschätzt, weil kurz hintereinander geschaltet wurde).": "Ukazuje z databáze, kdy bylo něco zapnuté, s dobou chodu a počtem startů (≈ = odhad kvůli rychlému spínání).",
+ "Zeigt aus der Datenbank, wann etwas eingeschaltet war, mit Laufzeit und Anzahl der Starts (≈, ≥ = geschätzt, weil kurz hintereinander geschaltet wurde).": "Ukazuje z databáze, kdy bylo něco zapnuté, s dobou chodu a počtem startů (≈, ≥ = odhad kvůli rychlému spínání).",
  "Zeilen": "Řádky",
  "Zeilen: eine Zeile pro Wert": "Řádky: jeden řádek na hodnotu",
  "Zeilenformat (eine Zeile pro Wert) oder Spaltenformat (eine Spalte pro Variable), in eine Tabelle oder eine Tabelle je Measurement. Fehlende Tabellen/Spalten werden automatisch angelegt.": "Řádkový formát (jeden řádek na hodnotu) nebo sloupcový formát (jeden sloupec na proměnnou), v jedné tabulce nebo jedné tabulce pro každý measurement. Chybějící tabulky/sloupce se vytvoří automaticky.",

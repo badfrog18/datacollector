@@ -26,7 +26,7 @@ def ttl(t: dict) -> float:
         return {"stunde": 120, "tag": 300, "woche": 600}.get(t.get("period"), 900)
     if k == "heatmap":
         return 1800
-    return max(55.0, t.get("range_s", 3600) / 480)
+    return min(900.0, max(55.0, t.get("range_s", 3600) / 480))
 
 
 def cache_key(target: int, t: dict, extra=None) -> str:
@@ -120,13 +120,39 @@ def _state(p, thr):
     return ("m", min(1.0, max(0.0, frac)))
 
 
+def _thin(seg: list[list], s_ms: float, e_ms: float, n: int = 480) -> list[list]:
+    """Abschnitte für die Anzeige auf n Raster zusammenfassen (Laufzeit und Starts sind da schon gezählt)."""
+    w = (e_ms - s_ms) / n
+    on, known = [0.0] * n, [0.0] * n
+    for a, b, st, fr in seg:
+        if st is None:
+            continue
+        k = max(0, min(n - 1, int((a - s_ms) / w)))
+        while k < n and s_ms + k * w < b:
+            part = min(b, s_ms + (k + 1) * w) - max(a, s_ms + k * w)
+            if part > 0:
+                known[k] += part
+                on[k] += part * (1.0 if st == 1 else fr if st == 2 else 0.0)
+            k += 1
+    out: list[list] = []
+    for k in range(n):
+        fr = on[k] / known[k] if known[k] else 0.0
+        code = None if known[k] < w / 2 else 1 if fr > 0.99 else 0 if fr < 0.01 else 2
+        a, b = s_ms + k * w, s_ms + (k + 1) * w
+        if out and code != 2 and out[-1][2] == code:
+            out[-1][1] = b
+        else:
+            out.append([a, b, code, round(fr, 3)])
+    return out
+
+
 def timeline(points: list[list], start: float, end: float, bucket: int, thr: float = 0.5,
              max_gap: float | None = None) -> dict:
     """Ein/Aus-Abschnitte aus Rasterwerten agg="stats" ([[ts_ms, mittel, min, max, n], ...], darf vor start beginnen).
 
     Lücken (Aufzeichnung nur bei Änderung) füllt der Zustand, der danach wieder gemeldet wird; ist das ein
     gemischtes Raster, gilt der Zustand davor. Ein Raster mit Wechsel darin heißt "gemischt": Laufzeit dann
-    anteilig und Starts geschätzt ("approx").
+    anteilig, Starts sind dann die Mindestzahl ("approx").
     Lücken länger als max_gap Sekunden bleiben „keine Daten“ (Verbindung oder Collector war weg).
     -> {"seg": [[von_ms, bis_ms, zustand(0/1/2/None), anteil]], "on_s", "starts", "approx"}"""
     b_ms = bucket * 1000
@@ -150,7 +176,13 @@ def timeline(points: list[list], start: float, end: float, bucket: int, thr: flo
     on_s, starts, approx = 0.0, 0, False
     seg = []
     last_def = None    # letzter eindeutiger Zustand
-    in_mixed = None    # Zustand vor einem Block gemischter Raster
+    in_mixed = None    # (Zustand vor einem Block gemischter Raster, Zahl der gemischten Raster)
+
+    def mixed_starts(before, n, after):
+        """Mindestzahl der Starts in n gemischten Rastern: je Raster mindestens ein Wechsel, passend zu Anfang und Ende."""
+        a_, b_ = before or 0, after or 0
+        n += (n + a_ + b_) % 2
+        return (n + b_ - a_) // 2
     for a, b, st, fr in raw:
         a2, b2 = max(a, s_ms), min(b, e_ms)
         inside = b2 > a2
@@ -162,13 +194,11 @@ def timeline(points: list[list], start: float, end: float, bucket: int, thr: flo
         if st == "m":
             if inside:
                 approx = True
-            if in_mixed is None:
-                in_mixed = ("x", last_def, a >= s_ms)
+            if a >= s_ms:
+                in_mixed = (in_mixed[0], in_mixed[1] + 1) if in_mixed else (last_def, 1)
         elif st in (0, 1):
             if in_mixed is not None:
-                _, before, counted = in_mixed
-                if counted and not (before == 1 and st == 0):
-                    starts += 1
+                starts += mixed_starts(*in_mixed, st)
                 in_mixed = None
             elif last_def == 0 and st == 1 and a >= s_ms:
                 starts += 1
@@ -179,6 +209,8 @@ def timeline(points: list[list], start: float, end: float, bucket: int, thr: flo
                 seg[-1][1] = b2
             else:
                 seg.append([a2, b2, code, round(fr, 3)])
-    if in_mixed is not None and in_mixed[2] and in_mixed[1] != 1:
-        starts += 1
+    if in_mixed is not None:
+        starts += mixed_starts(*in_mixed, 1 if in_mixed[0] == 0 else 0)
+    if len(seg) > 1000:
+        seg = _thin(seg, s_ms, e_ms)
     return {"seg": seg, "on_s": round(on_s), "starts": starts, "approx": approx}

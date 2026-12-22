@@ -2312,17 +2312,35 @@ async def _dash_extra(target: int, t: dict, idx: dict, now: float) -> dict:
         else [dash_mod.var_ref(t["c"], t["f"], idx)]
     mcfg = [meter_mod.active((r[2].get("meter") or {})) and (r[2].get("meter") or {}) for r in refs if r]
     key = dash_data.cache_key(target, t, [[r[0], r[1], _unit_of(r[2]), r[2].get("meter")] if r else None for r in refs])
-    hit = dash_data.cache_get(key, now)
-    if hit is not None:
-        return hit
-    if t["kind"] == "timeline":
-        res = await _dash_timeline(target, t, refs, now)
-    elif refs[0] is None:
-        res = {"error": "Variable nicht gefunden"}
-    elif t["kind"] == "bars":
-        res = await _dash_bars(target, t, refs[0], mcfg[0], now)
-    else:
-        res = await _dash_heatmap(target, t, refs[0], mcfg[0], now)
+    # Öffnen mehrere Geräte dasselbe Dashboard gleichzeitig, rechnet nur der erste Aufruf, die anderen warten auf ihn
+    lk = (id(asyncio.get_running_loop()), key)
+    lock = _dash_locks.setdefault(lk, asyncio.Lock())
+    try:
+        async with lock:
+            hit = dash_data.cache_get(key, now)
+            return hit if hit is not None else await _dash_compute(target, t, refs, mcfg, key, now)
+    finally:
+        if not lock.locked():
+            _dash_locks.pop(lk, None)
+
+
+_dash_locks: dict = {}
+
+
+async def _dash_compute(target: int, t: dict, refs: list, mcfg: list, key: str, now: float) -> dict:
+    try:
+        if t["kind"] == "timeline":
+            res = await _dash_timeline(target, t, refs, now)
+        elif refs[0] is None:
+            res = {"error": "Variable nicht gefunden"}
+        elif t["kind"] == "bars":
+            res = await _dash_bars(target, t, refs[0], mcfg[0], now)
+        else:
+            res = await _dash_heatmap(target, t, refs[0], mcfg[0], now)
+    except HTTPException as e:
+        if e.status_code == 400:   # eine langsame/fehlerhafte Kachel soll nicht bei jedem Abruf alle anderen ausbremsen
+            dash_data.cache_put(key, {"error": str(e.detail)}, 120, now)
+        raise
     if all(refs):
         dash_data.cache_put(key, res, dash_data.ttl(t), now)
     return res
@@ -2374,7 +2392,8 @@ def _max_gap(conn: dict, var: dict, bucket: int, target: int) -> float | None:
 
 async def _dash_timeline(target, t, refs, now):
     rng = t["range_s"]
-    bucket = max(1, int(rng / dash_mod.TIMELINE_POINTS))
+    # höchstens 5 min, sonst verschwinden bei langen Zeiträumen die einzelnen Starts
+    bucket = max(1, min(300, int(rng / dash_mod.TIMELINE_POINTS)))
     start = now - rng
     q0 = (start - max(rng * 0.25, 3600)) // bucket * bucket   # davor: Zustand am Anfang (Aufzeichnung bei Änderung)
     groups = {}

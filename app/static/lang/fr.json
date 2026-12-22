@@ -1580,7 +1580,7 @@
  "Wärmespeicher [°C]": "Accumulateur de chaleur [°C]",
  "XML nicht lesbar: {0}": "XML illisible : {0}",
  "Zahl; bei „gleich“/„ungleich“ auch Text": "Nombre ; texte aussi possible pour « égal à »/« différent de »",
- "Zeigt aus der Datenbank, wann etwas eingeschaltet war, mit Laufzeit und Anzahl der Starts (≈ = geschätzt, weil kurz hintereinander geschaltet wurde).": "Montre d'après la base quand un élément était en marche, avec durée et nombre de démarrages (≈ = estimé, commutations rapprochées).",
+ "Zeigt aus der Datenbank, wann etwas eingeschaltet war, mit Laufzeit und Anzahl der Starts (≈, ≥ = geschätzt, weil kurz hintereinander geschaltet wurde).": "Montre d'après la base quand un élément était en marche, avec durée et nombre de démarrages (≈, ≥ = estimé, commutations rapprochées).",
  "Zeilen": "Lignes",
  "Zeilen: eine Zeile pro Wert": "Lignes : une ligne par valeur",
  "Zeilenformat (eine Zeile pro Wert) oder Spaltenformat (eine Spalte pro Variable), in eine Tabelle oder eine Tabelle je Measurement. Fehlende Tabellen/Spalten werden automatisch angelegt.": "Format lignes (une ligne par valeur) ou format colonnes (une colonne par variable), dans une table ou une table par measurement. Les tables/colonnes manquantes sont créées automatiquement.",

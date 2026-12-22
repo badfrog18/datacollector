@@ -1580,7 +1580,7 @@
  "Wärmespeicher [°C]": "Warmteopslag [°C]",
  "XML nicht lesbar: {0}": "XML niet leesbaar: {0}",
  "Zahl; bei „gleich“/„ungleich“ auch Text": "Getal; bij „gelijk aan”/„ongelijk aan” ook tekst",
- "Zeigt aus der Datenbank, wann etwas eingeschaltet war, mit Laufzeit und Anzahl der Starts (≈ = geschätzt, weil kurz hintereinander geschaltet wurde).": "Toont uit de database wanneer iets aan was, met looptijd en aantal starts (≈ = geschat door snel schakelen).",
+ "Zeigt aus der Datenbank, wann etwas eingeschaltet war, mit Laufzeit und Anzahl der Starts (≈, ≥ = geschätzt, weil kurz hintereinander geschaltet wurde).": "Toont uit de database wanneer iets aan was, met looptijd en aantal starts (≈, ≥ = geschat door snel schakelen).",
  "Zeilen": "Regels",
  "Zeilen: eine Zeile pro Wert": "Rijen: één rij per waarde",
  "Zeilenformat (eine Zeile pro Wert) oder Spaltenformat (eine Spalte pro Variable), in eine Tabelle oder eine Tabelle je Measurement. Fehlende Tabellen/Spalten werden automatisch angelegt.": "Rijformaat (één rij per waarde) of kolomformaat (één kolom per variabele), in één tabel of één tabel per measurement. Ontbrekende tabellen/kolommen worden automatisch aangemaakt.",

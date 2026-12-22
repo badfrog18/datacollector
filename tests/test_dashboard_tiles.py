@@ -279,3 +279,44 @@ def test_http_image_rights_headers_export_gc(client):
     assert dash_images.get(m["id"]) is None
     store.import_all(data, replace=True)
     assert dash_images.get(m["id"]) and dashboard.load()[0]["tiles"][0]["img"] == m["id"]
+
+
+def test_timeline_long_range_counts_each_mixed_bucket_and_thins():
+    # drei gemischte Raster hintereinander, davor aus, danach ein: mindestens 3 Wechsel = 2 Starts
+    pts = [P(0, 0)] + [P(i * 10, .5, 0, 1) for i in (1, 2, 3)] + [P(40, 1)]
+    r = dash_data.timeline(pts, 0, 50, 10)
+    assert r["starts"] == 2 and r["approx"]
+    pts = [P(i * 300, i % 2) for i in range(8640)]      # 30 Tage, alle 5 min umgeschaltet
+    r = dash_data.timeline(pts, 0, 8640 * 300, 300)
+    assert r["starts"] == 4320 and r["on_s"] == 4320 * 300 and len(r["seg"]) <= 480
+
+
+def test_parallel_requests_compute_once(client, monkeypatch):
+    import asyncio
+    m, n = client.main, []
+
+    async def slow(*a):
+        n.append(1)
+        await asyncio.sleep(0.05)
+        return {"rows": []}
+    monkeypatch.setattr(m, "_dash_timeline", slow)
+    t = one({"kind": "timeline", "items": [W("Verdichter")]})
+
+    async def go():
+        return await asyncio.gather(*[m._dash_extra(client.tid, t, dashboard.var_index(), time.time()) for _ in range(10)])
+    assert asyncio.run(go()) == [{"rows": []}] * 10 and len(n) == 1 and not m._dash_locks
+
+
+def test_failing_tile_is_not_retried_every_poll(client, monkeypatch):
+    m, n = client.main, []
+
+    async def bad(*a):
+        n.append(1)
+        raise m.HTTPException(400, "kaputt")
+    monkeypatch.setattr(m, "_dash_timeline", bad)
+    d = client.post("/api/dashboards", headers=H("bea"), json={"name": "F", "target": client.tid, "tiles": [
+        {"kind": "timeline", "items": [W("Verdichter")]}, {"kind": "bars", **W("Strom"), "count": 3}]}).json()
+    for _ in range(2):
+        e = client.post(f"/api/dashboards/{d['id']}/spark", json={}, headers=H("bea")).json()["extra"]
+        assert e[d["tiles"][0]["id"]] == {"error": "kaputt"} and len(e[d["tiles"][1]["id"]]["bars"]) == 3
+    assert len(n) == 1

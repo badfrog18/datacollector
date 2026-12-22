@@ -1580,7 +1580,7 @@
  "Wärmespeicher [°C]": "Accumulo di calore [°C]",
  "XML nicht lesbar: {0}": "XML non leggibile: {0}",
  "Zahl; bei „gleich“/„ungleich“ auch Text": "Numero; con «uguale a»/«diverso da» anche testo",
- "Zeigt aus der Datenbank, wann etwas eingeschaltet war, mit Laufzeit und Anzahl der Starts (≈ = geschätzt, weil kurz hintereinander geschaltet wurde).": "Mostra dal database quando qualcosa era acceso, con tempo di funzionamento e numero di avvii (≈ = stimato per commutazioni ravvicinate).",
+ "Zeigt aus der Datenbank, wann etwas eingeschaltet war, mit Laufzeit und Anzahl der Starts (≈, ≥ = geschätzt, weil kurz hintereinander geschaltet wurde).": "Mostra dal database quando qualcosa era acceso, con tempo di funzionamento e numero di avvii (≈, ≥ = stimato per commutazioni ravvicinate).",
  "Zeilen": "Righe",
  "Zeilen: eine Zeile pro Wert": "Righe: una riga per valore",
  "Zeilenformat (eine Zeile pro Wert) oder Spaltenformat (eine Spalte pro Variable), in eine Tabelle oder eine Tabelle je Measurement. Fehlende Tabellen/Spalten werden automatisch angelegt.": "Formato righe (una riga per valore) o formato colonne (una colonna per variabile), in una tabella o una tabella per measurement. Tabelle/colonne mancanti vengono create automaticamente.",

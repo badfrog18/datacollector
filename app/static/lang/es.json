@@ -1580,7 +1580,7 @@
  "Wärmespeicher [°C]": "Acumulador de calor [°C]",
  "XML nicht lesbar: {0}": "XML ilegible: {0}",
  "Zahl; bei „gleich“/„ungleich“ auch Text": "Número; con «igual a»/«distinto de» también texto",
- "Zeigt aus der Datenbank, wann etwas eingeschaltet war, mit Laufzeit und Anzahl der Starts (≈ = geschätzt, weil kurz hintereinander geschaltet wurde).": "Muestra desde la base de datos cuándo estuvo algo encendido, con tiempo en marcha y número de arranques (≈ = estimado por conmutación rápida).",
+ "Zeigt aus der Datenbank, wann etwas eingeschaltet war, mit Laufzeit und Anzahl der Starts (≈, ≥ = geschätzt, weil kurz hintereinander geschaltet wurde).": "Muestra desde la base de datos cuándo estuvo algo encendido, con tiempo en marcha y número de arranques (≈, ≥ = estimado por conmutación rápida).",
  "Zeilen": "Filas",
  "Zeilen: eine Zeile pro Wert": "Filas: una fila por valor",
  "Zeilenformat (eine Zeile pro Wert) oder Spaltenformat (eine Spalte pro Variable), in eine Tabelle oder eine Tabelle je Measurement. Fehlende Tabellen/Spalten werden automatisch angelegt.": "Formato de filas (una fila por valor) o de columnas (una columna por variable), en una tabla o una tabla por measurement. Las tablas/columnas que faltan se crean automáticamente.",

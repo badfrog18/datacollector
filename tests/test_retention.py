@@ -45,7 +45,8 @@ def test_aus_ist_standard():
     assert c["enabled"] is False
     for cls in TARGET_TYPES.values():
         f = {x.key: x for x in cls.fields}
-        assert f["ret_enabled"].default is False
+        # Ausnahme interne Datenbank: eigene Datei des Collectors, Aufbewahrung ab Werk an (tests/test_internal_db.py)
+        assert f["ret_enabled"].default is (cls.type_id == "sqlite")
 
 
 def test_pruefung():

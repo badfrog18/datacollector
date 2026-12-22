@@ -115,7 +115,7 @@ class Value(BaseModel):
 class Target(BaseModel):
     id: int
     name: str
-    type: str = Field(description="influxdb | postgres | mariadb | mssql")
+    type: str = Field(description="sqlite (internal database) | influxdb | postgres | mariadb | mssql")
     enabled: bool
     history: bool = Field(description="Can be queried with /api/v1/history")
 

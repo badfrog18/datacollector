@@ -58,6 +58,29 @@ def buffer_space() -> dict:
             "fits": growth <= max(0, free - reserve)}
 
 
+METRICS_MAX = 50 * 1048576   # /metrics von InfluxDB: höchstens so viel lesen …
+METRICS_LINE = 65536         # … und so lange Zeilen
+
+
+def _bounded_lines(raw, until: float):
+    """Zeilen einer HTTP-Antwort (urllib3) mit Gesamtgrenze für Zeit und Menge. read1 liefert, was gerade da ist:
+    So greift die Zeitgrenze auch, wenn die Gegenstelle tröpfelt oder nie einen Zeilenumbruch schickt."""
+    rest, total = b"", 0
+    while True:
+        block = raw.read1(65536, decode_content=False)
+        if time.monotonic() > until:
+            raise TimeoutError("Zeitüberschreitung bei /metrics")
+        if not block:
+            break
+        total += len(block)
+        *lines, rest = (rest + block).split(b"\n")
+        if total > METRICS_MAX or len(rest) > METRICS_LINE:
+            raise ValueError("Antwort von /metrics ist zu groß oder kein Metrik-Text")
+        yield from lines
+    if rest:
+        yield rest
+
+
 def _api_msg(e) -> str:
     try:
         return json.loads(e.body).get("message") or str(e.reason)
@@ -423,11 +446,9 @@ class InfluxTarget(Target):
         with requests.Session() as s:
             s.trust_env = False   # wie der InfluxDB-Client; der Token geht nicht mit
             with s.get(self.params["url"].strip().rstrip("/") + "/metrics", timeout=limit_s, stream=True,
-                       allow_redirects=False) as r:
+                       allow_redirects=False, headers={"Accept-Encoding": "identity"}) as r:
                 if r.status_code == 200:
-                    for line in r.iter_lines(chunk_size=65536):
-                        if time.monotonic() > until:
-                            raise TimeoutError("Zeitüberschreitung bei /metrics")
+                    for line in _bounded_lines(r.raw, until):
                         if line.startswith(b"storage_shard_disk_size{") and key in line.decode("utf-8", "replace"):
                             total += float(line.rsplit(b" ", 1)[1])
                             hit = True

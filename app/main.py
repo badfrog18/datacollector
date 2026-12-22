@@ -1734,7 +1734,7 @@ def list_targets():
     return [_mask_target(t) for t in store.list_targets()]
 
 
-def _check_target(t: TargetIn):
+def _check_target(t: TargetIn, tid: int | None = None):
     if t.type not in TARGET_TYPES:
         raise HTTPException(400, f"Unbekannter Zieltyp {t.type}")
     for f in TARGET_TYPES[t.type].fields:
@@ -1746,6 +1746,9 @@ def _check_target(t: TargetIn):
             check(t.params)
         except ValueError as e:
             raise HTTPException(400, str(e))
+    if t.type == internal_db.TYPE_ID and (other := internal_db.file_owner(t.params, tid)):
+        raise HTTPException(400, f"Diese Datei verwendet schon die Datenbank „{other['name']}“ – bitte einen anderen "
+                                 f"Dateinamen wählen")
     try:
         retention.cfg(t.params)
     except retention.RetentionError as e:
@@ -1774,7 +1777,7 @@ def update_target(tid: int, t: TargetIn):
     old = store.get_target(tid)
     if not old:
         raise HTTPException(404)
-    _check_target(t)
+    _check_target(t, tid)
     data = t.model_dump()
     data["params"] = _merge_secrets(_clean(data["params"]), old["params"])
     try:

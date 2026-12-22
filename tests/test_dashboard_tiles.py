@@ -145,6 +145,70 @@ def test_image_rejected(data):
         dash_images.validate(data)
 
 
+@pytest.mark.parametrize("inner", [
+    '<h:meta xmlns:h="http://www.w3.org/1999/xhtml" http-equiv="refresh" content="0;url=http://x"/>',
+    '<h:form xmlns:h="http://www.w3.org/1999/xhtml" action="http://x"/>', '<metadata><h:img xmlns:h="http://www.w3.org/1999/xhtml" src="http://x"/></metadata>',
+    '<m:math xmlns:m="http://www.w3.org/1998/Math/MathML"/>', '<x:y xmlns:x="urn:unbekannt"/>', "<iframe/>", "<unbekannt/>",
+    '<?xml-stylesheet href="http://x/a.css"?>', "<style><title/>@import 'http://x';</style>",
+    r"<style>a{fill:\75rl(http://x)}</style>", r"<style>@\69mport 'http://x';</style>", "<style>a{fill:u/**/rl(http://x)}</style>",
+    '<style>a{background:image-set("http://x" 1x)}</style>', '<style>a{background:image("http://x")}</style>',
+    '<rect fill="url(http://x#a)"/>', '<rect filter="url(//x/a.svg#f)"/>', '<rect cursor="url(http://x), auto"/>',
+    r'<rect fill="\75rl(http://x)"/>', '<rect class="a" data-x="java&#9;script:alert(1)"/>', '<g xml:base="http://x/"><use href="#a"/></g>'])
+def test_svg_bypasses_rejected(inner):
+    with pytest.raises(dash_images.ImageError):
+        dash_images.validate(SVG.replace(b"</svg>", inner.encode() + b"</svg>"))
+
+
+def test_svg_stylesheet_before_root_rejected():
+    with pytest.raises(dash_images.ImageError):
+        dash_images.validate(b'<?xml version="1.0"?><?xml-stylesheet type="text/xsl" href="http://x"?>' + SVG)
+
+
+def test_svg_from_drawing_programs_accepted():
+    """Übliche Ausgabe von Inkscape, Illustrator und Visio darf die Erlaubnisliste nicht treffen."""
+    svg = """<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- Created with Inkscape -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+ xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+ xmlns:cc="http://creativecommons.org/ns#" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:x="adobe:ns:meta/"
+ xmlns:v="http://schemas.microsoft.com/visio/2003/SVGExtensions/" width="210mm" height="297mm" viewBox="0 0 210 297" xml:space="preserve"
+ inkscape:export-filename="C:\\Bilder\\heizung.png" sodipodi:docname="heizung.svg">
+<sodipodi:namedview pagecolor="#fff"><inkscape:grid type="xygrid"/></sodipodi:namedview>
+<metadata><?xpacket begin="" id="W5M0"?><x:xmpmeta/><?xpacket end="w"?><rdf:RDF><cc:Work rdf:about=""><dc:format>image/svg+xml</dc:format>
+<cc:license rdf:resource="http://creativecommons.org/licenses/by/4.0/"/></cc:Work></rdf:RDF></metadata>
+<v:documentProperties v:langID="1031"/>
+<style type="text/css"><![CDATA[ /* Farben */ .st0{fill:url(#g);stroke:#000;font-family:'Arial'} ]]></style>
+<defs><linearGradient id="g" xlink:href="#h"><stop offset="0" stop-color="red"/></linearGradient>
+<filter id="f"><feGaussianBlur stdDeviation="2"/><feMerge><feMergeNode in="SourceGraphic"/></feMerge></filter>
+<clipPath id="c"><rect width="9" height="9"/></clipPath><marker id="m"><path d="M0 0L9 9"/></marker></defs>
+<g inkscape:groupmode="layer" inkscape:label="Kessel \\ 1" clip-path="url(#c)" filter="url('#f')" id="a\\b" class="st0">
+<text style="-inkscape-font-specification:'Arial, Normal'"><tspan>Vorlauf °C</tspan></text><use xlink:href="#m"/>
+<image xlink:href="data:image/png;base64,AAAA"/></g></svg>"""
+    assert dash_images.validate(svg.encode())[0] == "image/svg+xml"
+
+
+def test_svg_check_stays_fast():
+    t0 = time.monotonic()
+    for part in ("/*", "url", "url( ", "@"):
+        body = "<style>" + part * (1_900_000 // len(part)) + "</style>"
+        try:
+            dash_images.validate(SVG.replace(b"</svg>", body.encode() + b"</svg>"))
+        except dash_images.ImageError:
+            pass
+    assert time.monotonic() - t0 < 5
+
+
+def test_images_total_size(client, monkeypatch):
+    monkeypatch.setattr(dash_images.save, "__defaults__", ("", None, 3 * len(SVG)))
+    svgs = [SVG.replace(b'width="9"', b'width="%d"' % i) for i in range(1, 5)]
+    for s in svgs[:3]:
+        dash_images.save(s)
+    dash_images.save(svgs[0])                         # schon vorhanden: zählt nicht doppelt
+    with pytest.raises(dash_images.ImageError, match="zusammen"):
+        dash_images.save(svgs[3])
+    assert dash_images.import_([{"data": base64.b64encode(svgs[3]).decode()}]) == 1   # alter Export bleibt einspielbar
+
+
 # ---------- HTTP mit interner Datenbank ----------
 @pytest.fixture()
 def client(tmp_path, monkeypatch):
@@ -269,6 +333,7 @@ def test_http_image_rights_headers_export_gc(client):
     assert r.status_code == 200 and r.content == SVG and r.headers["content-type"] == "image/svg+xml"
     assert "sandbox" in r.headers["content-security-policy"] and "script-src 'self'" not in r.headers["content-security-policy"]
     assert r.headers["x-content-type-options"] == "nosniff"
+    assert r.headers["content-disposition"] == "attachment"
     assert c.get("/api/dashboards", headers=H("bet")).json()["images"][m["id"]]["w"] == 200
     # Export/Import nimmt das Bild mit
     data = store.export_all()

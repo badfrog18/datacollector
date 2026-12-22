@@ -500,6 +500,9 @@ def import_all(data, replace=False):
         for t in data.get("targets", []):
             old = t.pop("id", None)
             ex = db().execute("SELECT id FROM targets WHERE name=?", (t["name"],)).fetchone()
+            if not ex and t.get("type") == "sqlite":   # gleiche Datei = gleiche Datenbank, nicht doppelt anlegen
+                from .internal_db import file_owner
+                ex = file_owner(t.get("params"))
             id_map[old] = ex["id"] if ex else create_target(t)
         for c in data.get("connections", []):
             c["targets"] = [id_map.get(x, x) for x in c.get("targets", [])]

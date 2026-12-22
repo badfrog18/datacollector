@@ -10,7 +10,8 @@ Ein erneut geschriebener Wert (gleiche Reihe, gleicher Zeitpunkt, z. B. nach Neu
 ersetzt den alten, statt doppelt zu landen.
 
 Damit die Platte nicht vollläuft, hat die Datei eine Höchstgröße (Standard 1024 MB). Wird sie erreicht,
-löscht das Ziel die ältesten Werte, bis wieder 10 % frei sind, und meldet das im Protokoll.
+löscht das Ziel die ältesten Werte, bis wieder 10 % frei sind, und meldet das im Protokoll. Dasselbe gilt,
+wenn der freie Platz auf dem Datenträger die Reserve erreicht (diskqueue.disk_space): dort liegt auch collector.db.
 """
 from __future__ import annotations
 
@@ -20,12 +21,12 @@ import logging
 import math
 import os
 import re
-import shutil
 import sqlite3
 import threading
 import time
 
 from . import store
+from .diskqueue import disk_space
 from .plugins.base import Field
 from . import targets as _targets
 from .targets import Target
@@ -42,11 +43,14 @@ BUSY_MS = 30_000          # so lange wartet ein Schreiber, wenn gerade ein ander
 TRIM_EVERY_S = 60         # Größe höchstens so oft prüfen
 TRIM_TO = 0.9             # nach dem Kürzen so viel der Höchstgröße belegt
 KEEP_NEWEST_MS = 3600_000  # die letzte Stunde wird nie wegen der Größe gelöscht
+TRIM_RES_MS = 60_000      # so genau wird der Schnittpunkt beim Kürzen gesucht
+TRIM_ROW_BYTES = 1000     # Annahme für den ersten Schritt (Text); danach zählt, was wirklich frei wurde
 
 #: Aufbewahrung ab Werk (bei Neuinstallation bereits bestätigt, siehe seed())
 RETENTION_DEFAULTS = {"ret_enabled": True, "ret_raw_days": 30, "ret_step": "5 min", "ret_hour_days": 365,
                       "ret_delete_days": 0}
 _FILE_RX = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,60}\.(db|sqlite|sqlite3)")
+_WIN_DEVICE = re.compile(r"(con|prn|aux|nul|com[0-9]|lpt[0-9])", re.I)   # unter Windows Geräte, auch mit Endung
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS serien (
@@ -70,6 +74,14 @@ CREATE TABLE IF NOT EXISTS werte (
 
 def _tags_json(tags: dict) -> str:
     return json.dumps(tags, ensure_ascii=False, sort_keys=True)
+
+
+def file_owner(params: dict, except_id: int | None = None) -> dict | None:
+    """Anderes Ziel, das schon dieselbe Datei verwendet (ohne Groß-/Kleinschreibung wie unter Windows)."""
+    def name(p):
+        return str((p or {}).get("file") or DEFAULT_FILE).strip().lower()
+    return next((t for t in store.list_targets()
+                 if t["type"] == TYPE_ID and t["id"] != except_id and name(t["params"]) == name(params)), None)
 
 
 def _clean(s) -> str:
@@ -120,6 +132,8 @@ class SqliteTarget(Target):
         f = str(params.get("file") or DEFAULT_FILE).strip()
         if not _FILE_RX.fullmatch(f):
             raise ValueError("Dateiname nur aus Buchstaben, Ziffern, _ . - und mit Endung .db, .sqlite oder .sqlite3")
+        if _WIN_DEVICE.fullmatch(f.split(".", 1)[0]):
+            raise ValueError(f"Der Dateiname {f} ist unter Windows reserviert")
         if f.lower() == os.path.basename(store.DB_PATH).lower() or f.lower() == "collector.db":
             raise ValueError("Die Konfigurationsdatei kann nicht als Messwert-Datenbank verwendet werden")
         mb = SqliteTarget._max_mb_of(params)
@@ -254,20 +268,28 @@ class SqliteTarget(Target):
         ps = c.execute("PRAGMA page_size").fetchone()[0]
         return (pc - fl) * ps
 
-    def size(self):
+    def _limit(self, c) -> tuple[int, bool]:
+        """(wirksame Grenze in Byte, durch den Datenträger bestimmt?); 0 = keine Grenze. Vom Datenträger zählt die
+        vorhandene Datei plus der freie Platz ohne Reserve. Nie weniger als die Datei: Belegen andere Programme den
+        Platz, bleibt sie gleich groß, statt dass nach und nach der ganze Verlauf gelöscht wird."""
         limit = self.max_bytes
+        sp = disk_space(os.path.dirname(self.path))
+        if sp is None:
+            return limit, False
+        file = 0 if c is None else (c.execute("PRAGMA page_count").fetchone()[0]
+                                    * c.execute("PRAGMA page_size").fetchone()[0])
+        disk = file + max(0, sp[0] - sp[1])
+        return (limit, False) if limit and limit <= disk else (disk, True)
+
+    def size(self):
         c = self._open(create=False)
-        used = free_pages = 0
-        if c is not None:
-            try:
-                used = self.used_bytes(c)
-                free_pages = c.execute("PRAGMA freelist_count").fetchone()[0] * c.execute("PRAGMA page_size").fetchone()[0]
-            finally:
+        try:
+            limit, by_disk = self._limit(c)
+            return {"used": 0 if c is None else self.used_bytes(c), "limit": limit or None,
+                    "limit_kind": "disk" if by_disk else "max_size" if limit else None}
+        finally:
+            if c is not None:
                 c.close()
-        # was auf dem Datenträger noch Platz hat (freie Seiten in der Datei werden wiederverwendet)
-        disk = used + free_pages + shutil.disk_usage(os.path.dirname(self.path)).free
-        return {"used": used, "limit": min(limit, disk) if limit else disk,
-                "limit_kind": "max_size" if limit and limit <= disk else "disk"}
 
     @staticmethod
     def _sid_list(c) -> list[int]:
@@ -305,29 +327,78 @@ class SqliteTarget(Target):
         except sqlite3.Error:
             pass
 
+    @classmethod
+    def _cut_for(cls, c, end_ms: int, rows: int) -> int | None:
+        """Zeitpunkt (höchstens end_ms), vor dem etwa `rows` Werte liegen; None = vor end_ms liegt nichts.
+        Gesucht wird nach Menge, nicht nach Zeitspanne: Einzelne Werte mit falscher Uhrzeit (1970, Zukunft)
+        verschieben den Schnitt nicht. Die Zählung bricht bei `rows` ab, liest also nie die ganze Datei."""
+        sids = cls._sid_list(c)
+        lo, _ = cls._bounds(c)
+        if lo is None or lo >= end_ms:
+            return None
+
+        def count(a, b, cap):
+            n = 0
+            for sid in sids:
+                n += c.execute("SELECT COUNT(*) FROM (SELECT 1 FROM werte WHERE sid=? AND zeit>=? AND zeit<? LIMIT ?)",
+                               (sid, a, b, cap - n + 1)).fetchone()[0]
+                if n > cap:
+                    break
+            return n
+        if count(lo, end_ms, rows) <= rows:
+            return end_ms
+        a, b, n = lo, end_ms, 0          # vor a liegen n <= rows Werte, vor b mehr als rows
+        while b - a > TRIM_RES_MS:
+            m = (a + b) // 2
+            k = count(a, m, rows - n)
+            if n + k <= rows:
+                a, n = m, n + k
+            else:
+                b = m
+        return a if n else b
+
     def trim(self) -> int:
-        """Höchstgröße einhalten: älteste Werte löschen, bis höchstens 90 % belegt sind."""
-        limit = self.max_bytes
-        if not limit:
-            return 0
+        """Grenze (Höchstgröße bzw. Datenträger) einhalten: älteste Werte löschen, bis höchstens 90 % belegt sind."""
         c = self._conn()
-        used = self.used_bytes(c)
-        if used <= limit:
+        limit, by_disk = self._limit(c)
+        start = used = self.used_bytes(c)
+        if not limit or used < limit or (used == limit and not by_disk):
             return 0
-        lo, hi = self._bounds(c)
-        if lo is None:
+        _, hi = self._bounds(c)
+        if hi is None:
             return 0
-        step = max(3600_000, (hi - lo) // 50)
-        cut, n = lo, 0
-        while used > limit * TRIM_TO and cut < hi - KEEP_NEWEST_MS:
-            cut = min(cut + step, hi - KEEP_NEWEST_MS)
-            n += self.delete_before(c, cut)
-            used = self.used_bytes(c)
-        self.vacuum(c)
-        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(cut / 1000))
-        self.trimmed = (f"Höchstgröße {self._max_mb_of(self.params):.0f} MB erreicht: {n} Werte vor {when} "
-                        f"gelöscht. Höchstgröße erhöhen oder Aufbewahrung kürzer einstellen.")
-        log.warning("Interne Datenbank %s: %s", os.path.basename(self.path), self.trimmed)
+        now = int(time.time() * 1000)
+        end = min(hi, now) - KEEP_NEWEST_MS   # Werte aus der Zukunft (Uhr war falsch) zählen nicht als „jüngste“
+        goal = limit * TRIM_TO
+        n, cut, per = 0, None, 0.0            # per: höchste bisher beobachtete Zahl frei gewordener Byte je Wert
+        first = rows = max(1, int((used - goal) / TRIM_ROW_BYTES))
+        while used > goal:
+            at = self._cut_for(c, end, rows)
+            d = self.delete_before(c, at) if at is not None else 0
+            if not d:
+                break
+            n, cut = n + d, at
+            before, used = used, self.used_bytes(c)
+            # nächster Schritt: was nach der bisher frei gewordenen Menge je Wert noch fehlt, höchstens doppelt so viel
+            per = max(per, (before - used) / d, (start - used) / n)
+            want = (used - goal) / per if per > 0 else math.inf
+            rows = int(max(first, min(want, rows * 2)))
+        if not by_disk:
+            self.vacuum(c)   # bei knappem Datenträger bleiben die freien Seiten in der Datei für neue Werte
+        why = ("Der freie Speicherplatz auf dem Datenträger ist bis auf die Reserve belegt" if by_disk else
+               f"Höchstgröße {self._max_mb_of(self.params):.0f} MB erreicht")
+        if n:
+            when = time.strftime("%Y-%m-%d %H:%M", time.localtime(max(0, cut) / 1000))
+            msg = f"{why}: {n} Werte vor {when} gelöscht. "
+            msg += "Speicherplatz schaffen " if by_disk else "Höchstgröße erhöhen "
+            msg += "oder Aufbewahrung kürzer einstellen."
+        else:
+            msg = f"{why}, es gibt aber keine Werte, die älter als eine Stunde sind."
+        if hi > now + 86400_000:
+            msg += " Die Datei enthält Werte mit einem Zeitpunkt in der Zukunft (Systemuhr war falsch gestellt?)."
+        if n or msg != self.trimmed:
+            log.warning("Interne Datenbank %s: %s", os.path.basename(self.path), msg)
+        self.trimmed = msg
         return n
 
     # ------------------------------------------------------------------- Lesen

@@ -14,6 +14,7 @@ Keine inkompatiblen Änderungen (kein BREAKING). Bestehende Installationen bleib
   - **Neuinstallation:** Gibt es beim ersten Start noch keine Verbindung und kein Ziel, legt der Collector „Interne Datenbank“ an, mit bestätigter Aufbewahrung. Das passiert nur einmal; wird das Ziel gelöscht, kommt es nicht wieder. Abschalten mit der Umgebungsvariable `INTERNAL_DB=0`. Mit `INFLUX_URL` wird wie bisher nur InfluxDB angelegt.
   - Dateiname nur als Name im Datenordner (keine Pfade, Endung `.db`/`.sqlite`/`.sqlite3`, nicht `collector.db`); neue Datei nur für den Collector-Benutzer lesbar (0600). Lesende Abfragen laufen über eine eigene, schreibgeschützte Verbindung.
   - Hinweis: Die Sicherung der Konfiguration enthält die Messwerte nicht (wie bei den anderen Datenbanken). In Docker liegt die Datei im Volume `/data`.
+- **Info-Button** oben rechts in der Oberfläche: zeigt die Änderungen der laufenden Version aus dem mitgelieferten `CHANGELOG.md` (auch ohne Internet), dazu einen Link auf alle Versionen auf GitHub. Ist eine neuere Version bekannt, steht der Hinweis darauf mit im Fenster. Neuer Endpunkt `GET /api/changelog` (Bearbeiter und Admin). `CHANGELOG.md` liegt dafür jetzt im Docker-Image, in der Windows-EXE und bei der Linux-Installation bei.
 
 ## [0.29.0] – 2026-12-22
 

@@ -27,6 +27,7 @@
   </nav>
   <div id="targetBadge" class="badge">Datenbanken: ?</div>
   <div class="row usermenu"><span class="langSlot"></span><span id="who" class="muted notr"></span>
+    <button id="infoBtn" title="Info und Änderungen dieser Version">ⓘ Info</button>
     <button id="pwBtn" class="hidden">Passwort ändern</button><button id="logoutBtn" class="hidden">Abmelden</button></div>
 </header>
 <div id="updBanner" class="banner hidden"><span id="updBannerText"></span><a href="#" id="updBannerGo">Details</a></div>
@@ -371,6 +372,14 @@
     <div class="browseList"></div>
   </div>
 </template>
+
+<dialog id="infoDlg" class="infodlg">
+  <div class="row space"><b>Datencollector <span id="infoVer" translate="no"></span></b><button id="infoClose">Schließen</button></div>
+  <p id="infoUpd" class="hidden"><span id="infoUpdText"></span> <a href="#" id="infoUpdGo">Details</a></p>
+  <div class="row space"><h3>Änderungen in dieser Version</h3><a id="infoMore" href="https://github.com/badfrog18/datacollector/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Alle Versionen auf GitHub</a></div>
+  <p id="infoLangHint" class="muted hidden">Die Änderungsnotizen gibt es nur auf Deutsch.</p>
+  <div id="infoNotes" class="changelog" translate="no"></div>
+</dialog>
 
 <dialog id="dlg">
   <form method="dialog" id="dlgForm" class="grid"></form>

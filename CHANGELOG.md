@@ -4,6 +4,9 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+### Behoben
+- **Windows-Dienst:** Beendet sich der Dienst beim Start mit einem Fehler, startet Windows ihn jetzt nach 5 Sekunden neu (bisher nur nach einem Absturz). Eine nicht schreibbare Meldung im Windows-Ereignisprotokoll verhindert den Start nicht mehr, und Startfehler stehen in `datacollector.log`. Bereits installierte Dienste bekommen den Neustart erst, wenn der Dienst neu installiert wird (`--service-install`).
+
 ### Intern
 - **`app/main.py` aufgeteilt:** Die rund 3.100 Zeilen liegen jetzt nach Themen getrennt in `app/web/` (Anmeldung, Verbindungen, Variablen, Datenbanken, Verlauf, Dashboards usw.), `main.py` baut daraus nur noch die App zusammen. Die Routen für HTML-Seiten sind in einer Tabelle zusammengefasst (`app/web/pages.py`), Pfade dort laufen über `pathlib`. Module und Funktionen sind kommentiert. Keine Änderung an Adressen, REST-API, MCP, Konfiguration oder Verhalten.
 

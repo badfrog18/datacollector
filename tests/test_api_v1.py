@@ -7,6 +7,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+from app.web import guard, watch  # noqa: E402
 from app import apitokens, auth, store  # noqa: E402
 
 
@@ -281,14 +282,14 @@ def test_read_token_cannot_run_tests(env):
 
 def test_request_size_limits(env):
     client, main, ids = env
-    big = "x" * (main.MAX_PUBLIC_BODY + 1)
+    big = "x" * (guard.MAX_PUBLIC_BODY + 1)
     assert client.post("/api/login", json={"username": "admin", "password": big}).status_code == 413
     assert client.post("/api/setup", json={"code": big, "username": "a", "password": "b"}).status_code == 413
     r = client.post("/api/login", content=iter([b'{"username":"admin",', b'"password":"geheim123"}']),
                     headers={"Content-Type": "application/json"})     # ohne Content-Length (chunked)
     assert r.status_code == 411
     assert client.post("/api/login", json={"username": "admin", "password": "geheim123"}).status_code == 200
-    assert client.post("/api/import", headers={"X-DC": "1", "Content-Length": str(main.MAX_BODY + 1)},
+    assert client.post("/api/import", headers={"X-DC": "1", "Content-Length": str(guard.MAX_BODY + 1)},
                        content=b"{}").status_code in (400, 413)
 
 
@@ -328,10 +329,10 @@ def test_v1_alarms(env, monkeypatch):
     rule = alarms_mod.clean_rule({"name": "Leistung hoch", "vid": ids["v1"], "op": ">", "limit": 1000})
     alarms_mod.save_rules([rule])
     t0 = time.time() - 300
-    monkeypatch.setattr(main.monitor, "alarm_snapshot",
+    monkeypatch.setattr(watch.monitor, "alarm_snapshot",
                         lambda: {rule["id"]: {"status": "Alarm", "value": 1234.5, "since_min": 5, "came": t0}})
-    monkeypatch.setattr(main.monitor, "snapshot", lambda: {"disturbed": {f"c{ids['cid']}": 2.0}, "alerted": [], "last_send": None})
-    monkeypatch.setattr(main, "_monitor_states", lambda: {f"c{ids['cid']}": ("Verbindung „SPS“", True, "Timeout password=geheim")})
+    monkeypatch.setattr(watch.monitor, "snapshot", lambda: {"disturbed": {f"c{ids['cid']}": 2.0}, "alerted": [], "last_send": None})
+    monkeypatch.setattr(watch, "_monitor_states", lambda: {f"c{ids['cid']}": ("Verbindung „SPS“", True, "Timeout password=geheim")})
     tok, _ = apitokens.create(ids["editor"], "handy")
     r = c.get("/api/v1/alarms", headers=bearer(tok))
     assert r.status_code == 200

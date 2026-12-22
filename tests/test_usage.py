@@ -9,6 +9,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+from app.web import notifications, watch  # noqa: E402
 from app import api_v1, health, store, usage  # noqa: E402
 from app import targets as T  # noqa: E402
 
@@ -295,15 +296,15 @@ def test_full_notification(db, monkeypatch):
     u = _u(95)
     monkeypatch.setattr(usage, "info", lambda _t: u)
     monkeypatch.setattr(main.manager, "status", lambda: {})
-    mon = notify.Monitor(main._monitor_states)
-    monkeypatch.setattr(main, "monitor", mon)
+    mon = notify.Monitor(watch._monitor_states)
+    monkeypatch.setattr(watch, "monitor", mon)
     sent = []
     monkeypatch.setattr(notify, "send", lambda ch, title, body, **k: sent.append((title, body)) or {})
     notify.save_cfg({**notify.DEFAULTS, "delay_min": 0, "channels": [{"id": "x", "name": "x", "type": "ntfy", "params": {}}]})
     mon.check()
     mon.check()
     assert len(sent) == 1 and sent[0][0] == "⚠️ Datencollector: Datenbank „DB“ fast voll" and "gestört" not in sent[0][1]
-    feed = [x for x in main._alarm_feed() if x["key"] == f"fault:s{t['id']}"]
+    feed = [x for x in watch.alarm_feed() if x["key"] == f"fault:s{t['id']}"]
     assert feed and "95 %" in feed[0]["detail"] and feed[0]["name"] == "Speicherplatz für „DB“"
     u.update(_u(50))
     mon.check()
@@ -328,7 +329,7 @@ def test_full_texts_translated():
 
 
 def test_settings_keep_threshold(db):
-    from app import main, notify
-    main.put_notify_settings(main.NotifySettings(db_warn_pct=75))
-    main.put_notify_settings(main.NotifySettings(delay_min=3))   # älterer Client ohne das Feld
+    from app import notify
+    notifications.put_notify_settings(notifications.NotifySettings(db_warn_pct=75))
+    notifications.put_notify_settings(notifications.NotifySettings(delay_min=3))   # älterer Client ohne das Feld
     assert notify.get_cfg()["db_warn_pct"] == 75 and notify.get_cfg()["delay_min"] == 3

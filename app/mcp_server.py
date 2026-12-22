@@ -1,7 +1,7 @@
 """MCP-Server (Model Context Protocol) unter /mcp für Claude & Co.
 
 Transport: Streamable HTTP, zustandslos mit JSON-Antworten (keine Sitzungen, kein SSE-Strom).
-Anmeldung und Rechte macht die Middleware in main wie bei /api/v1 (API-Token, Basic, Sitzung);
+Anmeldung und Rechte macht die Middleware in app/web/guard.py wie bei /api/v1 (API-Token, Basic, Sitzung);
 Betrachter haben keinen Zugriff. Lese-Werkzeuge für Admins und Bearbeiter. Konfig-Werkzeuge
 (Verbindung anlegen/ändern/testen, durchsuchen, Variablen anlegen/ändern, Dashboard speichern) nur mit Schreib-Token bzw.
 ohne Token mit Anmeldung – mit Lese-Token sind sie unsichtbar. Es gibt bewusst kein Löschen und kein
@@ -445,7 +445,7 @@ def list_dashboards() -> Any:
 
 # ---------------------------------------------------------------- Konfig-Werkzeuge (Schreib-Token)
 def _req(u: dict):
-    """Minimales Request-Objekt für die Prüfungen in main (z. B. SQL-Quellen nur Admin)."""
+    """Minimales Request-Objekt für die Prüfungen in app/web (z. B. SQL-Quellen nur Admin)."""
     return SimpleNamespace(state=SimpleNamespace(user=u))
 
 

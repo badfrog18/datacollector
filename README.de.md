@@ -27,7 +27,8 @@ Alles wird über die Weboberfläche eingerichtet: Verbindung anlegen, Variablen 
 
 | Pfad | Zweck |
 |---|---|
-| `app/main.py` | WebUI-Server und REST-API (FastAPI) |
+| `app/main.py` | Startpunkt: baut WebUI-Server und REST-API (FastAPI) zusammen, Versionsnummer |
+| `app/web/` | Endpunkte der WebUI und REST-API, je Thema eine Datei; Zugriffsrechte in `guard.py` |
 | `app/collector.py` | Ein Lese-Thread pro Verbindung, automatische Wiederverbindung |
 | `app/targets.py` | Schreibziele (InfluxDB, MSSQL, MariaDB, PostgreSQL), je Ziel eigener Schreib-Thread und Puffer |
 | `app/diskqueue.py` | Festplatten-Puffer bei Datenbank-Ausfall (`/data/puffer/`) |

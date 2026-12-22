@@ -1,0 +1,238 @@
+"""Verbindungen zu Geräten: anlegen, ändern, starten/stoppen, testen, durchsuchen, dazu der Live-Status."""
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field as PField
+
+from .. import devtemplates, diag, secretutil, store
+from ..collector import browse_connection, manager, test_connection
+from ..plugins import REGISTRY
+from ..targets import targets
+from . import common
+
+router = APIRouter()
+
+
+class ConnectionIn(BaseModel):
+    name: str
+    type: str
+    enabled: bool = False
+    interval_s: float = PField(5, ge=0.1)
+    measurement: str = ""
+    tags: dict[str, str] = {}
+    params: dict[str, Any] = {}
+    targets: list[int] = []
+    write: dict[str, Any] = {}   # {"mode": "immer"|"aenderung", "deadband": 0.5, "heartbeat_s": 900}
+
+
+def _validate(c: ConnectionIn):
+    """Typ, Schreibmodus und Pflichtfelder prüfen."""
+    if c.type not in REGISTRY:
+        raise HTTPException(400, f"Unbekannter Verbindungstyp {c.type}")
+    try:
+        common.check_write(c.write)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    for f in REGISTRY[c.type].connection_fields:
+        if f.required and not str(c.params.get(f.key, "")).strip():
+            raise HTTPException(400, f"Feld '{f.label}' fehlt")
+
+
+@router.get("/api/plugins")
+def plugins():
+    """Verfügbare Verbindungstypen mit ihren Feldern. Daraus baut die Oberfläche die Formulare."""
+    out = [cls.describe() for cls in REGISTRY.values()]
+    own = [t["name"] for t in devtemplates.list_templates() if t["family"] == "modbus"]
+    for p in out:   # eigene Modbus-Vorlagen in der Auswahl „Gerätevorlage“ anbieten
+        p["templates"] = devtemplates.allowed_type(p["type_id"])
+        for f in p["connection_fields"]:
+            if f["key"] == "template" and devtemplates.family(p["type_id"]) == "modbus":
+                f["options"] = f["options"] + [devtemplates.PREFIX + n for n in own]
+    return out
+
+
+@router.get("/api/connections")
+def connections():
+    """Alle Verbindungen mit Variablen, Geheimnisse maskiert."""
+    out = []
+    for c in store.list_connections():
+        c = common.mask_conn(c)
+        c["variables"] = store.list_variables(c["id"])
+        out.append(c)
+    return out
+
+
+@router.post("/api/connections")
+def create_conn(c: ConnectionIn, request: Request):
+    """Verbindung anlegen und bei Bedarf gleich starten (auch vom MCP-Server benutzt)."""
+    common.sql_guard(request, c.type)
+    _validate(c)
+    if secretutil.masked_header_names((c.params or {}).get(secretutil.HEADERS_KEY)):
+        raise HTTPException(400, "Zusätzliche Header: Werte bitte neu eingeben")
+    try:
+        cid = store.create_connection(c.model_dump())
+    except Exception as e:
+        raise HTTPException(400, str(e))
+    if c.enabled:
+        manager.start(cid)
+    return {"id": cid}
+
+
+@router.put("/api/connections/{cid}")
+def update_conn(cid: int, c: ConnectionIn, request: Request):
+    """Verbindung ändern. start() ersetzt einen laufenden Lese-Thread (auch vom MCP-Server benutzt)."""
+    old = common.conn_or_404(cid)
+    common.sql_guard(request, old["type"])
+    common.sql_guard(request, c.type)
+    _validate(c)
+    data = c.model_dump()
+    if "write" not in c.model_fields_set:
+        data.pop("write")
+    data["params"] = common.merge_secrets(data["params"], old["params"])
+    try:
+        store.update_connection(cid, data)
+    except Exception as e:
+        raise HTTPException(400, str(e))
+    manager.start(cid) if c.enabled else manager.stop(cid)
+    return {"ok": True}
+
+
+@router.delete("/api/connections/{cid}")
+def delete_conn(cid: int, request: Request):
+    """Verbindung anhalten und löschen. Die Messwerte in den Datenbanken bleiben."""
+    c = store.get_connection(cid)
+    if c:
+        common.sql_guard(request, c["type"])
+    manager.stop(cid)
+    store.delete_connection(cid)
+    return {"ok": True}
+
+
+class ConnBulk(BaseModel):
+    ids: list[int]
+    action: str = "update"           # update | start | stop | delete
+    set: dict[str, Any] = {}         # interval_s, targets, tags (+tags_merge), measurement, write_patch
+
+
+@router.post("/api/connections/bulk-update")
+def bulk_update_conns(b: ConnBulk, request: Request):
+    """Mehrere Verbindungen gemeinsam ändern, starten, stoppen oder löschen. Rechte werden vorab für alle geprüft."""
+    known = {c["id"]: c for c in store.list_connections()}
+    ids = [i for i in b.ids if i in known]
+    for cid in ids:
+        common.sql_guard(request, known[cid]["type"])
+    if b.action == "update":
+        try:
+            common.check_write((b.set or {}).get("write_patch"), patch=True)
+            if (b.set or {}).get("interval_s") not in (None, ""):
+                b.set["interval_s"] = store.finite_num(b.set["interval_s"], "Abfrageintervall", 0, 10 ** 7)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+    for cid in ids:
+        c = known[cid]
+        if b.action == "delete":
+            manager.stop(cid)
+            store.delete_connection(cid)
+        elif b.action == "start":
+            store.update_connection(cid, {"enabled": True})
+            manager.start(cid)
+        elif b.action == "stop":
+            store.update_connection(cid, {"enabled": False})
+            manager.stop(cid)
+        else:
+            s_, data = b.set, {}
+            if s_.get("interval_s") not in (None, ""):
+                data["interval_s"] = max(0.1, float(s_["interval_s"]))
+            if "targets" in s_:
+                data["targets"] = [int(x) for x in s_["targets"] or []]
+            if "measurement" in s_:
+                data["measurement"] = s_["measurement"] or ""
+            if "tags" in s_:
+                data["tags"] = {**(c.get("tags") or {}), **(s_["tags"] or {})} if s_.get("tags_merge") else (s_["tags"] or {})
+            if s_.get("write_patch"):
+                w = dict(c.get("write") or {})
+                for k, x in s_["write_patch"].items():
+                    if x is None:
+                        w.pop(k, None)
+                    else:
+                        w[k] = x
+                data["write"] = w
+            if data:
+                store.update_connection(cid, data)
+                manager.restart_if_running(cid)
+    return {"changed": len(ids)}
+
+
+@router.post("/api/connections/{cid}/start")
+def start_conn(cid: int):
+    """Starten und merken, damit die Verbindung auch nach einem Neustart läuft."""
+    common.conn_or_404(cid)
+    store.update_connection(cid, {"enabled": True})
+    manager.start(cid)
+    return {"ok": True}
+
+
+@router.post("/api/connections/{cid}/stop")
+def stop_conn(cid: int):
+    """Stoppen und merken, damit die Verbindung auch nach einem Neustart aus bleibt."""
+    common.conn_or_404(cid)
+    store.update_connection(cid, {"enabled": False})
+    manager.stop(cid)
+    return {"ok": True}
+
+
+def _plugin_of(c):
+    """Plugin einer Verbindung; 409 statt 500, wenn der Typ nicht geladen ist (z. B. fehlende Bibliothek)."""
+    p = REGISTRY.get(c["type"])
+    if p is None:
+        raise HTTPException(409, f"Verbindungstyp „{c['type']}“ ist nicht verfügbar (Plugin nicht geladen)")
+    return p
+
+
+@router.post("/api/connections/{cid}/reload-symbols")
+def reload_symbols(cid: int):
+    """Symboltabelle einer laufenden Verbindung neu laden (z. B. S7CommPlus nach einem Download in die SPS)."""
+    c = common.conn_or_404(cid)
+    if not _plugin_of(c).supports_reload:
+        raise HTTPException(400, "Dieser Verbindungstyp hat keine Symboltabelle")
+    if not manager.reload_symbols(cid):
+        raise HTTPException(409, "Verbindung ist nicht verbunden (beim Verbinden wird die Symboltabelle ohnehin neu geladen)")
+    return {"ok": True}
+
+
+@router.post("/api/connections/{cid}/test")
+async def test_conn(cid: int):
+    """Verbindung testen. Ein Fehlschlag ist ein normales Ergebnis und kommt deshalb mit Status 200."""
+    c = common.conn_or_404(cid)
+    try:
+        return await run_in_threadpool(test_connection, c, store.list_variables(cid))
+    except Exception as e:
+        return JSONResponse({"ok": False, "error": f"{type(e).__name__}: {e}"}, status_code=200)
+
+
+@router.post("/api/connections/{cid}/browse")
+async def browse_conn(cid: int):
+    """Variablen am Gerät suchen. Eigene Modbus-Vorlagen beantwortet der Collector selbst, ohne das Gerät zu fragen."""
+    c = common.conn_or_404(cid)
+    if not _plugin_of(c).supports_browse:
+        raise HTTPException(400, "Dieser Verbindungstyp kann nicht durchsuchen")
+    tname = str(c["params"].get("template") or "")
+    if devtemplates.family(c["type"]) == "modbus" and tname.startswith(devtemplates.PREFIX):
+        t = devtemplates.by_name(tname[len(devtemplates.PREFIX):])
+        if not t:
+            return {"ok": False, "error": f"Eigene Vorlage {tname[len(devtemplates.PREFIX):]} gibt es nicht mehr"}
+        return {"ok": True, "items": devtemplates.items_for(t, c)}
+    try:
+        return {"ok": True, "items": await run_in_threadpool(browse_connection, c)}
+    except Exception as e:
+        return {"ok": False, "error": diag.redact(f"{type(e).__name__}: {e}")[:500]}
+
+
+@router.get("/api/status")
+def status(request: Request):
+    """Live-Status aller Verbindungen und Datenbanken (wird von der Oberfläche laufend abgefragt)."""
+    return {"version": request.app.version, "targets": targets.status(), "connections": manager.status()}

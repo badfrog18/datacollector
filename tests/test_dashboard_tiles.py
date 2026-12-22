@@ -13,6 +13,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+from app.web import dashboards, dbquery, watch  # noqa: E402
 from app import apitokens, auth, dash_data, dash_images, dashboard, store  # noqa: E402
 
 SVG = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100"><rect width="9" height="9" style="fill:url(\'#g\')"/></svg>'
@@ -268,12 +269,12 @@ def test_http_tiles_from_internal_db(client, monkeypatch):
     d = r.json()
     bars, mean, heat, tl, mul, fl = [t["id"] for t in d["tiles"]]
     calls = []
-    orig = c.main._db_run
+    orig = dbquery.run
 
     async def run(*a):
-        calls.append(c.main._db_busy["_total"])
+        calls.append(dbquery._db_busy["_total"])
         return await orig(*a)
-    monkeypatch.setattr(c.main, "_db_run", run)
+    monkeypatch.setattr(dbquery, "run", run)
     x = c.post(f"/api/dashboards/{d['id']}/spark", json={}, headers=H("bet")).json()
     assert "error" not in x, x
     e = x["extra"]
@@ -300,7 +301,7 @@ def test_http_alarm_tile_scope_and_viewer(client, monkeypatch):
             {"key": "limit:2", "kind": "limit", "name": "fremd", "connection": "X", "variable": "y", "since": 3},
             {"key": f"fault:c{c.cid}", "kind": "fault", "name": "Verbindung", "connection": None, "variable": None, "since": 1,
              "detail": "timeout 10.0.0.5"}]
-    monkeypatch.setattr(c.main, "_alarm_feed", lambda: feed)
+    monkeypatch.setattr(watch, "alarm_feed", lambda: feed)
     d = c.post("/api/dashboards", headers=H("admin"), json={"name": "A", "tiles": [
         {"kind": "value", **W("Vorlauf")}, {"kind": "alarms"}, {"kind": "alarms", "scope": "all"}]}).json()
     _, dash, alle = [t["id"] for t in d["tiles"]]
@@ -358,7 +359,7 @@ def test_timeline_long_range_counts_each_mixed_bucket_and_thins():
 
 def test_parallel_requests_compute_once(client, monkeypatch):
     import asyncio
-    m, n = client.main, []
+    m, n = dashboards, []
 
     async def slow(*a):
         n.append(1)
@@ -373,7 +374,7 @@ def test_parallel_requests_compute_once(client, monkeypatch):
 
 
 def test_failing_tile_is_not_retried_every_poll(client, monkeypatch):
-    m, n = client.main, []
+    m, n = dashboards, []
 
     async def bad(*a):
         n.append(1)

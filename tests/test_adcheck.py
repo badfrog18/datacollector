@@ -10,6 +10,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from ldap3 import MOCK_SYNC, Connection, Server  # noqa: E402
 
+from app.web import guard  # noqa: E402
 from app import adcheck, apitokens, auth, store  # noqa: E402
 
 BASE = "dc=firma,dc=local"
@@ -211,7 +212,7 @@ def test_api_settings_and_recheck(ad):
     d, uid, sess, tok = ad
     adm = auth.create_user({"username": "admin", "pw_hash": auth.hash_pw("geheim123"), "role": "admin"})
     c = TestClient(main.app)
-    c.cookies.set(main.COOKIE, auth.new_session(adm))
+    c.cookies.set(guard.COOKIE, auth.new_session(adm))
     h = {"X-DC": "1"}
     g = c.get("/api/auth/ldap", headers=h).json()
     assert g["session_max_h"] == 12 and g["recheck_min"] == 15 and g["offline_grace_h"] == 24

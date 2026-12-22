@@ -7,6 +7,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+from app.web import connections, dbquery, guard  # noqa: E402
 from app import auth, secretutil, store  # noqa: E402
 from app.plugins import load_plugins  # noqa: E402
 
@@ -95,10 +96,9 @@ def test_connections_api_masks_headers(db):
 
 def test_reload_symbols_audit_und_fehlendes_plugin():
     from fastapi import HTTPException
-    from app import main
-    assert main._audit_text("/api/connections/5/reload-symbols") == "Symboltabelle neu laden angefordert"
+    assert guard._audit_text("/api/connections/5/reload-symbols") == "Symboltabelle neu laden angefordert"
     with pytest.raises(HTTPException) as e:
-        main._plugin_of({"type": "gibt_es_nicht"})
+        connections._plugin_of({"type": "gibt_es_nicht"})
     assert e.value.status_code == 409
 
 
@@ -331,7 +331,7 @@ def test_write_und_bulk_update_nur_zahlen(db):
 
 def test_verlauf_zeitbereich_400_statt_500(db):
     from fastapi import HTTPException
-    from app import main, meter
+    from app import meter
     c = _editor_client()
     q = {"target": 1, "connection": "x", "measurement": "m", "fields": ["f"], "start": 0, "end": 1}
     for bad in ({"start": float("nan")}, {"end": float("inf")}):
@@ -342,9 +342,9 @@ def test_verlauf_zeitbereich_400_statt_500(db):
         assert r.status_code == 422, bad
     for s_, e_ in ((10, 10), (20, 10), (-1e11, 1e11), (0, 21 * 366 * 86400), (0, 1e300)):
         with pytest.raises(HTTPException) as e:
-            main._check_range(s_, e_)
+            dbquery._check_range(s_, e_)
         assert e.value.status_code == 400
-    main._check_range(0, 20 * 366 * 86400)
+    dbquery._check_range(0, 20 * 366 * 86400)
     with pytest.raises(ValueError):
         meter.bounds(float("nan"), 1, "tag")
     with pytest.raises(ValueError):

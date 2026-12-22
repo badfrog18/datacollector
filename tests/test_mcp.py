@@ -8,6 +8,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+from app.web import common, variables  # noqa: E402
 from app import apitokens, auth, store  # noqa: E402
 
 H = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
@@ -153,7 +154,7 @@ def test_configure(env):
     d, err = call(c, tok["ew"], "create_connection", name="Kaputt", type="gibtsnicht")
     assert d is None and "Unbekannter Verbindungstyp" in err
     # SQL als Quelle nur Admin
-    sql = next((k for k, cls in main.REGISTRY.items() if main._is_sql_source(k)), None)
+    sql = next((k for k, cls in main.REGISTRY.items() if common._is_sql_source(k)), None)
     if sql:
         d, err = call(c, tok["ew"], "create_connection", name="Q", type=sql, params={"host": "x"})
         assert d is None and "Admin" in err
@@ -202,7 +203,7 @@ def test_rate_limit(env, monkeypatch):
 
 def test_get_connection_masks_header_values(tmp_path, monkeypatch):
     """„Zusätzliche Header“ einer HTTP-Verbindung tragen oft API-Schlüssel: Namen ja, Werte nie."""
-    from app import main, mcp_server, store
+    from app import mcp_server, store
     monkeypatch.setattr(store, "DB_PATH", str(tmp_path / "collector.db"))
     monkeypatch.setattr(store, "_db", None)
     store.db()
@@ -334,14 +335,14 @@ def test_dashboards_new_tile_kinds(env):
 
 def test_ui_check_addresses_endpoint(env, monkeypatch):
     c, main, tok, cid = env
-    monkeypatch.setattr(main, "check_variables", lambda conn, pl: {1: "Unbekannte Adresse 'x'"})
+    monkeypatch.setattr(variables, "check_variables", lambda conn, pl: {1: "Unbekannte Adresse 'x'"})
     h = {"Authorization": f"Bearer {tok['ew']}"}
     r = c.post(f"/api/connections/{cid}/check-addresses", headers=h, json={"params": [{"a": 1}, {"a": 2}]})
     assert r.status_code == 200 and r.json() == {"checked": True, "errors": {"1": "Unbekannte Adresse 'x'"}}
 
     def offline(conn, pl):
         raise ConnectionError("Timeout zu 10.0.0.5, password=streng-geheim")
-    monkeypatch.setattr(main, "check_variables", offline)
+    monkeypatch.setattr(variables, "check_variables", offline)
     r = c.post(f"/api/connections/{cid}/check-addresses", headers=h, json={"params": [{"a": 1}]})
     assert r.json()["checked"] is False and "streng-geheim" not in r.text
     # Lese-Token darf das nicht (baut eine Verbindung zum Gerät auf)

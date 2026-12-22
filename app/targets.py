@@ -154,14 +154,29 @@ class InfluxTarget(Target):
                 p.field(k, v)
             pts.append(p.time(r["ts_ms"], WritePrecision.MS))
         try:
-            with self._client() as c:
-                c.write_api(write_options=SYNCHRONOUS).write(bucket=self.params["bucket"].strip(),
-                                                            org=(self.params.get("org") or "").strip(),
-                                                            record=pts, write_precision=WritePrecision.MS)
+            # Client je Ziel wiederverwenden (Keep-Alive statt neuer TCP-Verbindung je Stapel)
+            if getattr(self, "_wcli", None) is None:
+                self._wcli = self._client()
+                self._wapi = self._wcli.write_api(write_options=SYNCHRONOUS)
+            self._wapi.write(bucket=self.params["bucket"].strip(), org=(self.params.get("org") or "").strip(),
+                             record=pts, write_precision=WritePrecision.MS)
         except ApiException as e:
             if e.status in (400, 422):
                 raise DataRejected(f"({e.status}) {_api_msg(e)}")
+            self.close()
             raise RuntimeError(f"({e.status}) {_api_msg(e)}")
+        except Exception:
+            self.close()   # beim nächsten Versuch neu verbinden
+            raise
+
+    def close(self):
+        cli = getattr(self, "_wcli", None)
+        self._wcli = self._wapi = None
+        if cli is not None:
+            try:
+                cli.close()
+            except Exception:
+                pass
 
     supports_history = True
 
@@ -782,19 +797,22 @@ class SqlTarget(Target):
                 for feld, ts, *v in cur.fetchall():
                     out.setdefault(feld, []).append(row(ts, *v))
             else:
+                # alle Felder in einer Abfrage; Textspalten auslassen (AVG darauf wäre ein Fehler)
                 cols = self._existing_cols(cur, t)
-                for f in fields:
-                    cn = cols.get(self.col_for(f))
-                    if not cn:
-                        continue
-                    try:
-                        cur.execute(f"SELECT {bucket} AS t, {sel(self.q(cn))} FROM {self.q(t)} "
-                                    f"WHERE verbindung = {ph} AND zeit >= {ph} AND zeit <= {ph} AND {self.q(cn)} IS NOT NULL "
-                                    f"GROUP BY {bucket} ORDER BY 1", (connection, t0, t1))
-                        out[f] = [row(ts, *v) for ts, *v in cur.fetchall()]
-                    except Exception:   # z. B. Textspalte
-                        c.rollback()
-                        self._prepare_session(cur)
+                text = self._text_cols.get(t, set())
+                use = [(f, cols[self.col_for(f)]) for f in dict.fromkeys(fields)
+                       if self.col_for(f) in cols and self.col_for(f) not in text]
+                if use:
+                    width = 4 if stats else 1
+                    nn = " OR ".join(f"{self.q(cn)} IS NOT NULL" for _, cn in use)
+                    cur.execute(f"SELECT {bucket} AS t, {', '.join(sel(self.q(cn)) for _, cn in use)} FROM {self.q(t)} "
+                                f"WHERE verbindung = {ph} AND zeit >= {ph} AND zeit <= {ph} AND ({nn}) "
+                                f"GROUP BY {bucket} ORDER BY 1", (connection, t0, t1))
+                    for ts, *vals in cur.fetchall():
+                        for i, (f, _) in enumerate(use):
+                            v = vals[i * width:(i + 1) * width]
+                            if v[0] is not None:
+                                out[f].append(row(ts, *v))
         finally:
             cur.close()
             c.rollback()

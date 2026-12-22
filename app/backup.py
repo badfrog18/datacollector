@@ -146,6 +146,8 @@ def _create_locked(kind: str) -> dict:
             with store._lock:
                 store.db().commit()
                 store.db().backup(dst)
+            # collector.db läuft im WAL-Modus; die Sicherung soll eine einzelne, auch schreibgeschützt lesbare Datei sein
+            dst.execute("PRAGMA journal_mode=DELETE")
             dst.execute("DELETE FROM sessions")      # Anmeldungen gehören nicht in die Sicherung
             dst.execute("INSERT INTO settings(key,value) VALUES('backup_meta',?) "
                         "ON CONFLICT(key) DO UPDATE SET value=excluded.value",

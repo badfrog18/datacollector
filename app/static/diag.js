@@ -79,18 +79,44 @@
     }).join("") || `<tr><td colspan="10" class="muted">Noch keine Verbindungen</td></tr>`;
   }
 
+  // ---------- Auslastung einer Datenbank (auch im Reiter Datenbanken) ----------
+  const LIMIT = {max_size: "Eingestellte Höchstgröße. Wird sie erreicht, löscht der Collector die ältesten Werte.",
+    disk: "Grenze ist der freie Speicher auf dem Datenträger.",
+    edition: "Grenze der SQL Server Express Edition je Datenbank. Ist sie erreicht, nimmt der Server keine Werte mehr an.",
+    files: "In SQL Server eingestellte Höchstgröße der Datenbankdateien. Ist sie erreicht, nimmt der Server keine Werte mehr an."};
+  function size(b) {
+    const a = Math.abs(b);
+    return a >= 1e3 * 1048576 ? `${num(b / 1073741824, 1)} GB` : `${num(b / 1048576, a < 10485760 ? 1 : 0)} MB`;
+  }
+  function span(d) {
+    return d < 1 ? "Voll in weniger als 1 Tag" : d < 90 ? `Voll in ca. ${num(d)} Tagen` : d < 730 ? `Voll in ca. ${num(d / 30.4)} Monaten` : `Voll in ca. ${num(d / 365)} Jahren`;
+  }
+  function usageCell(u) {
+    if (!u) return "–";
+    if (u.size_bytes == null) return `<span class="help">${esc(u.error || "Noch nicht gemessen")}</span>`;
+    const p = u.size_pct;
+    let h = p == null ? "" : `<div class="pbar${p >= 90 ? " full" : ""}" title="${esc(LIMIT[u.limit_kind] || "")}"><i style="width:${p}%"></i></div>`;
+    h += `<span class="help"><span class="notr">${size(u.size_bytes)}${u.limit_bytes ? ` / ${size(u.limit_bytes)} · ${num(p, 1)} %` : ""}</span>`;
+    if (u.growth_bytes_day != null) h += `<br><span>${esc(`${u.growth_bytes_day > 0 ? "+" : ""}${size(u.growth_bytes_day)} pro Tag`)}</span>`;
+    if (u.full_in_days != null) h += `<br><span${u.full_in_days < 14 ? ' class="dwarn"' : ""}>${esc(span(u.full_in_days))}</span>`;
+    if (u.error) h += `<br><span title="${esc(u.error)}">${esc(`Stand ${dateTime(u.measured_at)}`)}</span>`;
+    return h + `</span>`;
+  }
+
   function targetRows(list) {
     return list.map(t => {
       const st = !t.enabled ? ["", "inaktiv"] : t.ok === true ? ["ok", "OK"] : t.ok === false ? ["err", "Fehler"] : ["warn", "wartet"];
       const pct = Math.min(100, t.buffer_pct || 0);
       const growing = t.enabled && t.rate_in_min > 0 && t.rate_out_min < t.rate_in_min * 0.9 && t.buffered > 0;
-      return `<tr><td translate="no">${esc(t.name)}</td><td><span class="badge ${st[0]}">${st[1]}</span></td>` +
+      return `<tr><td translate="no">${esc(t.name)}</td><td><span class="badge ${st[0]}">${st[1]}</span></td><td>${usageCell(t.usage)}</td>` +
+        `<td class="num notr${t.busy_pct >= 80 ? " dwarn" : ""}">${num(t.busy_pct, 1)} %</td>` +
+        `<td class="num notr">${num(t.write_ms, 1)} / ${num(t.write_ms_avg, 1)} / ${num(t.write_ms_max, 1)}</td>` +
         `<td class="num notr">${num(t.rate_out_min, 1)}</td><td class="num notr${growing ? " dwarn" : ""}">${num(t.rate_in_min, 1)}</td>` +
         `<td class="num notr">${num(t.buffered)}</td>` +
         `<td><div class="pbar${pct >= 80 ? " full" : ""}"><i style="width:${pct}%"></i></div><span class="help notr">${num(t.buffer_mb, 1)} / ${num(t.buffer_max_mb)} MB · ${num(pct, 1)} %</span></td>` +
         `<td class="num notr">${num(t.dropped)}</td><td class="notr">${time(t.last_write)}</td></tr>` +
-        (t.last_error ? `<tr class="dsub"><td></td><td colspan="7" class="verr">${esc(t.last_error)}</td></tr>` : "");
-    }).join("") || `<tr><td colspan="8" class="muted">Noch keine Datenbank</td></tr>`;
+        (t.last_error ? `<tr class="dsub"><td></td><td colspan="10" class="verr">${esc(t.last_error)}</td></tr>` : "");
+    }).join("") || `<tr><td colspan="11" class="muted">Noch keine Datenbank</td></tr>`;
   }
 
   function errorRows(d) {
@@ -143,7 +169,7 @@
     if (!timer) timer = setInterval(() => { if (visible()) refresh(); }, 5000);
   }
 
-  window.DCDiag = {render, run};
+  window.DCDiag = {render, run, usageCell};
   window.loadDiag = loadDiag;
   const r = $("#dReload"); if (r) r.onclick = refresh;
 })();

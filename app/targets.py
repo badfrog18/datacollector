@@ -56,6 +56,13 @@ class DataRejected(Exception):
     """Ziel lehnt Daten grundsätzlich ab -> verwerfen statt endlos wiederholen."""
 
 
+class SizeUnavailable(Exception):
+    """Datenbankgröße nicht zu ermitteln (Recht fehlt, nicht unterstützt); der Text wird angezeigt."""
+
+
+NO_SIZE_RIGHT = "Dem Datenbankbenutzer fehlt das Recht, die Größe abzufragen"
+
+
 class PartialWrite(Exception):
     """write() hat die ersten `done` Datensätze erledigt (geschrieben oder einzeln verworfen) und ist dann
     gescheitert. Der Worker entfernt sie aus dem Puffer, sonst würden sie beim Wiederholen doppelt geschrieben."""
@@ -121,6 +128,11 @@ class Target:
         """Was in der Datenbank zu dieser Verbindung liegt (auch gelöschte/umbenannte Variablen), nur lesend.
         -> [{"measurement", "field", "count"?, "last_ms"?}]"""
         raise NotImplementedError
+
+    def size(self) -> dict:
+        """Belegter Speicher, nur lesend und billig (Systemtabellen): {"used": Bytes, "limit"?: Bytes,
+        "limit_kind"?: "max_size" | "disk" | "edition" | "files"}; SizeUnavailable, wenn nicht zu ermitteln."""
+        raise SizeUnavailable("Dieser Datenbanktyp meldet keine Größe")
 
     @classmethod
     def describe(cls):
@@ -340,6 +352,40 @@ class InfluxTarget(Target):
                     if k not in out or out[k] < ts:
                         out[k] = ts
         return [{"measurement": m, "field": f, "last_ms": ts} for (m, f), ts in sorted(out.items())]
+
+    def size(self):
+        """Größe des Buckets aus /metrics (InfluxDB 2.x OSS, storage_shard_disk_size). Eine Grenze kennt InfluxDB nicht."""
+        import requests
+        from influxdb_client.rest import ApiException
+        limit_s = getattr(self, "read_timeout_s", 10)
+        bucket = self.params["bucket"].strip()
+        with self._client(timeout=limit_s * 1000) as c:
+            try:
+                found = c.buckets_api().find_buckets(name=bucket, org=(self.params.get("org") or "").strip() or None).buckets
+            except ApiException as e:
+                if e.status in (401, 403):
+                    raise SizeUnavailable("Der InfluxDB-Token darf den Bucket nicht lesen, daher ist die Größe nicht abrufbar")
+                if e.status == 404:
+                    raise SizeUnavailable("Diese InfluxDB meldet keine Bucket-Größe (Version 1.x oder /metrics abgeschaltet)")
+                raise
+        if not found:
+            raise SizeUnavailable("Der InfluxDB-Token darf den Bucket nicht lesen, daher ist die Größe nicht abrufbar")
+        key = f'bucket="{found[0].id}"'
+        total, hit, until = 0.0, False, time.monotonic() + limit_s
+        with requests.Session() as s:
+            s.trust_env = False   # wie der InfluxDB-Client; der Token geht nicht mit
+            with s.get(self.params["url"].strip().rstrip("/") + "/metrics", timeout=limit_s, stream=True,
+                       allow_redirects=False) as r:
+                if r.status_code == 200:
+                    for line in r.iter_lines(chunk_size=65536):
+                        if time.monotonic() > until:
+                            raise TimeoutError("Zeitüberschreitung bei /metrics")
+                        if line.startswith(b"storage_shard_disk_size{") and key in line.decode("utf-8", "replace"):
+                            total += float(line.rsplit(b" ", 1)[1])
+                            hit = True
+        if not hit:
+            raise SizeUnavailable("Diese InfluxDB meldet keine Bucket-Größe (Version 1.x oder /metrics abgeschaltet)")
+        return {"used": int(total)}
 
     def test(self):
         from influxdb_client import Point, WritePrecision
@@ -968,6 +1014,29 @@ class SqlTarget(Target):
     def _prepare_session(self, cur):
         pass
 
+    #: Abfrage der Datenbankgröße in Bytes (eine Zeile, eine Spalte)
+    size_sql = ""
+
+    def size(self):
+        c = self._conn()
+        cur = c.cursor()
+        try:
+            self._read_session(cur)
+            return self._size(cur)
+        except SizeUnavailable:
+            raise
+        except Exception as e:
+            if re.search(r"permission|denied|berechtigung", str(e), re.I):
+                raise SizeUnavailable(NO_SIZE_RIGHT) from e
+            raise
+        finally:
+            self.close()
+
+    def _size(self, cur) -> dict:
+        cur.execute(self.size_sql)
+        r = cur.fetchone()
+        return {"used": int((r and r[0]) or 0)}
+
     def test(self):
         self.close()
         c = self._conn()
@@ -1185,6 +1254,27 @@ class MssqlTarget(SqlTarget):
 
     epoch_sql = "CAST(DATEDIFF_BIG(SECOND, '1970-01-01', zeit) AS FLOAT)"
 
+    def _size(self, cur):
+        """Belegte Seiten der Datendateien (ohne Protokoll). Grenze: Express Edition (10 GB, ab SQL Server 2025
+        50 GB je Datenbank) oder die eingestellte Höchstgröße der Dateien."""
+        cur.execute("SELECT size, max_size, FILEPROPERTY(name, 'SpaceUsed') FROM sys.database_files WHERE type = 0")
+        files = cur.fetchall()
+        if not files or any(u is None for _, _, u in files):
+            raise SizeUnavailable(NO_SIZE_RIGHT)
+        cur.execute("SELECT CAST(SERVERPROPERTY('EngineEdition') AS INT), "
+                    "CAST(SERVERPROPERTY('ProductVersion') AS NVARCHAR(50))")
+        edition, version = cur.fetchone()
+        out = {"used": sum(int(u) for _, _, u in files) * 8192}
+        limits = []
+        if edition == 4:   # Express
+            major = int(str(version or "0").split(".")[0] or 0)
+            limits.append(((50 if major >= 17 else 10) * 1024 ** 3, "edition"))
+        if all(m != -1 for _, m, _ in files):   # -1 = wächst unbegrenzt, 0 = wächst nicht
+            limits.append((sum(int(m or s) for s, m, _ in files) * 8192, "files"))
+        if limits:
+            out["limit"], out["limit_kind"] = min(limits)
+        return out
+
     def _create_sql(self, t):
         return [f"""IF OBJECT_ID(N'{t}', N'U') IS NULL BEGIN
             CREATE TABLE [{t}] (
@@ -1233,6 +1323,8 @@ class MariaDbTarget(SqlTarget):
                                read_timeout=30, write_timeout=30, autocommit=False, charset="utf8mb4")
 
     epoch_sql = "UNIX_TIMESTAMP(zeit)"
+    # zählt die Tabellen, die der Benutzer sehen darf
+    size_sql = "SELECT SUM(data_length + index_length) FROM information_schema.tables WHERE table_schema = DATABASE()"
 
     def _prepare_session(self, cur):
         cur.execute("SET time_zone = '+00:00'")  # zeit ist UTC gespeichert
@@ -1294,6 +1386,7 @@ class PostgresTarget(SqlTarget):
         return dt.datetime.fromtimestamp(ts_ms / 1000, tz=dt.timezone.utc)
 
     epoch_sql = "EXTRACT(EPOCH FROM zeit)"
+    size_sql = "SELECT pg_database_size(current_database())"
 
     def _create_sql(self, t):
         t = t.lower()
@@ -1350,6 +1443,9 @@ class TargetWorker:
         # Diagnose: (Zeit, Anzahl) der letzten 5 Minuten für Schreib-/Eingangsrate, Fehlerverlauf
         self._rate_out: collections.deque = collections.deque()
         self._rate_in: collections.deque = collections.deque()
+        # Auslastung: Dauer der letzten Schreibvorgänge (ms) und Sekunden, die der Thread mit Schreiben verbrachte
+        self._write_ms: collections.deque = collections.deque(maxlen=60)
+        self._busy: collections.deque = collections.deque()
         self.errors: collections.deque = collections.deque(maxlen=20)
         bs = buffer_settings()
         self.max_mb = bs["max_mb"]
@@ -1470,8 +1566,14 @@ class TargetWorker:
                 self._inflight = len(batch)
         if not batch:
             return False
+        t0 = time.monotonic()
         try:
-            self.target.write(batch)
+            try:
+                self.target.write(batch)
+            finally:
+                took = time.monotonic() - t0
+                _rate_add(self._busy, took)
+            self._write_ms.append(took * 1000)
             ok = True
         except PartialWrite as e:
             # der Anfang des Stapels ist erledigt: aus dem Puffer nehmen, den Rest beim nächsten Versuch
@@ -1542,8 +1644,13 @@ class TargetWorker:
             self.errors.append({"ts": now, "last": now, "count": 1, "msg": msg, "level": "error"})
 
     def diag(self) -> dict:
-        """Schreib- und Eingangsrate (Datensätze/min, Mittel über die letzten 5 min) und Fehlerverlauf."""
+        """Schreib- und Eingangsrate (Datensätze/min, Mittel über die letzten 5 min), Schreibdauer je Stapel
+        (letzte 60), busy_pct = Anteil der Zeit, in der geschrieben wurde, und Fehlerverlauf."""
+        ms = list(self._write_ms)
         return {"rate_out_min": _rate_per_min(self._rate_out), "rate_in_min": _rate_per_min(self._rate_in),
+                "write_ms": round(ms[-1], 1) if ms else None, "write_ms_avg": round(sum(ms) / len(ms), 1) if ms else None,
+                "write_ms_max": round(max(ms), 1) if ms else None,
+                "busy_pct": round(min(100.0, _rate_per_min(self._busy, 4) / 60 * 100), 1),
                 "errors": [dict(e) for e in list(self.errors)]}
 
     def snapshot(self):
@@ -1560,7 +1667,7 @@ RATE_WINDOW_S = 300
 _RATE_LOCK = threading.Lock()
 
 
-def _rate_add(dq: collections.deque, n: int):
+def _rate_add(dq: collections.deque, n: float):
     now = time.time()
     with _RATE_LOCK:
         # pro Sekunde zusammenfassen, damit die Liste klein bleibt
@@ -1572,14 +1679,14 @@ def _rate_add(dq: collections.deque, n: int):
             dq.popleft()
 
 
-def _rate_per_min(dq: collections.deque) -> float:
+def _rate_per_min(dq: collections.deque, digits: int = 1) -> float:
     now = time.time()
     with _RATE_LOCK:
         items = [x for x in dq if x[0] >= now - RATE_WINDOW_S]
     if not items:
         return 0.0
     span = max(60.0, min(RATE_WINDOW_S, now - items[0][0]))  # junge Ziele nicht hochrechnen
-    return round(sum(n for _, n in items) * 60 / span, 1)
+    return round(sum(n for _, n in items) * 60 / span, digits)
 
 
 class TargetManager:
@@ -1616,13 +1723,15 @@ class TargetManager:
             w.add(records)
 
     def status(self):
+        from . import usage
         out = {}
         for t in store.list_targets():
             w = self.workers.get(t["id"])
             out[t["id"]] = {"name": t["name"], "type": t["type"], "enabled": t["enabled"],
                             **(w.snapshot() if w else {"ok": None, "written": 0, "buffered": 0, "dropped": 0,
                                                        "buffer_pct": 0, "buffer_mb": 0,
-                                                       "last_error": None})}
+                                                       "last_error": None}),
+                            "usage": usage.info(t)}
         return out
 
     def diagnostics(self) -> list[dict]:
@@ -1630,7 +1739,9 @@ class TargetManager:
         out = []
         for tid, s in st.items():
             w = self.workers.get(tid)
-            out.append({"id": tid, **s, **(w.diag() if w else {"rate_out_min": 0.0, "rate_in_min": 0.0, "errors": []})})
+            out.append({"id": tid, **s, **(w.diag() if w else {"rate_out_min": 0.0, "rate_in_min": 0.0, "write_ms": None,
+                                                         "write_ms_avg": None, "write_ms_max": None, "busy_pct": 0.0,
+                                                         "errors": []})})
         return out
 
 

@@ -782,6 +782,8 @@ function renderTargetList() {
   if (info && st) info.textContent = `${st.written} geschrieben · Puffer ${st.buffered}` +
     (st.buffer_disk ? ` (davon ${st.buffer_disk} auf Festplatte, ${st.buffer_mb} MB = ${st.buffer_pct} %)` : "") +
     ` · verworfen ${st.dropped}` + (st.last_error ? `\nLetzter Fehler: ${st.last_error}` : "");
+  const box = $("#targetUsage");
+  if (box) box.innerHTML = st && st.usage ? `<span class="lbl">Belegter Speicher</span>${DCDiag.usageCell(st.usage)}` : "";
 }
 
 async function loadBuffer() {
@@ -824,7 +826,7 @@ function renderTarget() {
       <button class="danger" id="tDel">Löschen</button></div>
     <form id="tForm" class="grid" autocomplete="off">${targetFormHtml(t)}
       <div class="full row"><button class="primary">Speichern</button><button type="button" id="tTest">Verbindung testen</button></div></form>
-    <pre class="result" id="tResult"></pre><pre class="result" id="targetStatus"></pre></div>
+    <pre class="result" id="tResult"></pre><pre class="result" id="targetStatus"></pre><div id="targetUsage"></div></div>
     <div class="card" id="tRet"></div>`;
   const form = $("#tForm");
   form.onsubmit = async e => {

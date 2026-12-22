@@ -193,3 +193,66 @@ def test_real_size(typ, env):
         print(typ, s)
     finally:
         t.close()
+
+
+# ---------------------------------------------------------------- Benachrichtigung „fast voll“
+def _u(pct, kind="edition", days=11.2):
+    return {"size_pct": pct, "limit_kind": kind, "size_bytes": int(pct / 100 * 10 * 1024 ** 3),
+            "limit_bytes": 10 * 1024 ** 3, "full_in_days": days}
+
+
+def test_full_state():
+    s = usage.full_state("DB", _u(94), 90, False)
+    assert s[1] and s[3]["body"].splitlines() == ["Datenbank „DB“ ist zu 94 % belegt (9.4 von 10.0 GB).",
+                                                  "Voll in ca. 11 Tagen", usage.FULL["edition"]]
+    assert not usage.full_state("DB", _u(89), 90, False)[1]
+    assert usage.full_state("DB", _u(89), 90, True)[1] and not usage.full_state("DB", _u(87.9), 90, True)[1]
+    assert usage.full_state("DB", _u(99), 0, False) is None                  # aus
+    assert usage.full_state("DB", _u(99, "max_size"), 90, False) is None     # löscht planmäßig die ältesten Werte
+    assert usage.full_state("DB", None, 90, False) is None
+    assert usage.full_state("DB", {**_u(1), "size_pct": None}, 90, False) is None
+
+
+def test_full_notification(db, monkeypatch):
+    from app import main, notify
+    t = mk(file="m.db")
+    u = _u(95)
+    monkeypatch.setattr(usage, "info", lambda _t: u)
+    monkeypatch.setattr(main.manager, "status", lambda: {})
+    mon = notify.Monitor(main._monitor_states)
+    monkeypatch.setattr(main, "monitor", mon)
+    sent = []
+    monkeypatch.setattr(notify, "send", lambda ch, title, body, **k: sent.append((title, body)) or {})
+    notify.save_cfg({**notify.DEFAULTS, "delay_min": 0, "channels": [{"id": "x", "name": "x", "type": "ntfy", "params": {}}]})
+    mon.check()
+    mon.check()
+    assert len(sent) == 1 and sent[0][0] == "⚠️ Datencollector: Datenbank „DB“ fast voll" and "gestört" not in sent[0][1]
+    feed = [x for x in main._alarm_feed() if x["key"] == f"fault:s{t['id']}"]
+    assert feed and "95 %" in feed[0]["detail"] and feed[0]["name"] == "Speicherplatz für „DB“"
+    u.update(_u(50))
+    mon.check()
+    assert len(sent) == 2 and sent[1][0].endswith("hat wieder Platz") and "50 %" in sent[1][1]
+    # andere Störungen behalten ihre Texte
+    monkeypatch.setattr(mon, "get_states", lambda: {"t1": ("Datenbank „A“", True, "weg")})
+    mon.check()
+    assert sent[2][0] == "⚠️ Datencollector: Datenbank „A“ gestört"
+
+
+def test_full_texts_translated():
+    from app import i18n
+    s = usage.full_state("DB", _u(94), 90, False)
+    for lang in ("en", "fr", "es", "it", "nl", "pl", "cs"):
+        for text in (f"⚠️ Datencollector: {s[3]['title']}", s[3]["body"] + "\nRechner: srv",
+                     f"✅ Datencollector: {s[3]['ok_title']}", s[3]["ok_body"] + "\nRechner: srv"):
+            out = i18n.tr(text, lang)
+            assert out.count("\n") == text.count("\n"), out
+            for a, b in zip(text.split("\n"), out.split("\n")):
+                assert a != b and "DB" in b or "DB" not in a and a != b, (lang, a, b)
+        assert "94 %" in i18n.tr(s[3]["body"], lang)
+
+
+def test_settings_keep_threshold(db):
+    from app import main, notify
+    main.put_notify_settings(main.NotifySettings(db_warn_pct=75))
+    main.put_notify_settings(main.NotifySettings(delay_min=3))   # älterer Client ohne das Feld
+    assert notify.get_cfg()["db_warn_pct"] == 75 and notify.get_cfg()["delay_min"] == 3

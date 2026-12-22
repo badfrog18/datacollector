@@ -930,6 +930,7 @@ async function loadNotify() {
   const f = $("#notifyForm");
   f.elements.enabled.checked = NOTIFY.enabled; f.elements.recovery.checked = NOTIFY.recovery;
   f.elements.delay_min.value = NOTIFY.delay_min; f.elements.repeat_h.value = NOTIFY.repeat_h;
+  f.elements.db_warn_pct.value = NOTIFY.db_warn_pct;
   const langs = (await api("/api/i18n")).languages;
   f.elements.lang.innerHTML = Object.entries(langs).map(([k, n]) => `<option value="${esc(k)}"${k === (NOTIFY.lang || "de") ? " selected" : ""}>${esc(n)}</option>`).join("");
   $("#channelList").innerHTML = NOTIFY.channels.map(c => `<tr data-id="${c.id}">
@@ -963,7 +964,7 @@ $("#notifyForm").onsubmit = async e => {
   const f = e.target;
   try {
     await api("/api/notify/settings", {method: "PUT", body: {enabled: f.elements.enabled.checked, recovery: f.elements.recovery.checked,
-      delay_min: Number(f.elements.delay_min.value || 0), repeat_h: Number(f.elements.repeat_h.value || 0), lang: f.elements.lang.value}});
+      delay_min: Number(f.elements.delay_min.value || 0), repeat_h: Number(f.elements.repeat_h.value || 0), db_warn_pct: Number(f.elements.db_warn_pct.value || 0), lang: f.elements.lang.value}});
     $("#notifyResult").textContent = "Gespeichert.";
   } catch (err) { $("#notifyResult").textContent = "Fehler: " + err.message; }
 };

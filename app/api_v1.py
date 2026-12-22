@@ -378,7 +378,7 @@ def info(request: Request):
 
 
 @router.get("/alarms", response_model=Alarms, summary="Active alarms and faults",
-            description="Limit alarms and anomalies in state *Alarm* and disturbed connections/databases. "
+            description="Limit alarms and anomalies in state *Alarm*, disturbed connections/databases and databases that are almost full. "
                         "Used by the Android app for notifications; also handy for scripts.")
 def alarms():
     return Alarms(now=time.time(), alarms=_ctx["alarm_feed"]())

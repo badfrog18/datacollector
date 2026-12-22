@@ -132,7 +132,7 @@ def send(channels: list[dict], title: str, body: str, attach: list[str] | None =
 
 
 # ---------------- Einstellungen ----------------
-DEFAULTS = {"enabled": True, "delay_min": 5, "recovery": True, "repeat_h": 0, "channels": [], "lang": "de"}
+DEFAULTS = {"enabled": True, "delay_min": 5, "recovery": True, "repeat_h": 0, "db_warn_pct": 90, "channels": [], "lang": "de"}
 
 
 def get_cfg() -> dict:
@@ -168,7 +168,8 @@ def save_cfg(cfg: dict):
 # ---------------- Überwachung ----------------
 class Monitor:
     def __init__(self, get_states, get_values=None):
-        """get_states() -> {schlüssel: (anzeigename, gestört: bool, fehlertext)}
+        """get_states() -> {schlüssel: (anzeigename, gestört: bool, fehlertext[, texte])}; texte = eigene Meldung statt
+        „gestört“/„wieder OK“: {"title", "body", "ok_title", "ok_body"}
         get_values() -> ({vid: werte-eintrag}, {vids laufender Verbindungen}, {vid: anzeigename}[, {vid: einheit}])"""
         self.get_states = get_states
         self.get_values = get_values
@@ -280,7 +281,8 @@ class Monitor:
             if key not in states:
                 self.since.pop(key, None)
                 self.alerted.pop(key, None)
-        for key, (name, bad, err) in states.items():
+        for key, (name, bad, err, *own) in states.items():
+            txt = own[0] if own else None
             if bad:
                 self.since.setdefault(key, now)
                 dur = now - self.since[key]
@@ -288,18 +290,22 @@ class Monitor:
                 due = (last is None and dur >= delay) or (last is not None and repeat and now - last >= repeat)
                 if due and cfg.get("enabled") and chans:
                     mins = int(dur // 60)
-                    res = send(chans, f"⚠️ Datencollector: {name} gestört",
+                    title = txt["title"] if txt else f"{name} gestört"
+                    res = send(chans, f"⚠️ Datencollector: {title}",
+                               f"{txt['body']}\nRechner: {host}" if txt else
                                f"{name} ist seit {mins} min nicht verfügbar.\nFehler: {err or '-'}\nRechner: {host}")
                     log.warning("Störungsmeldung %s gesendet: %s", name, res)
                     self.alerted[key] = now
-                    self.last_send = {"ts": now, "title": f"{name} gestört", "result": res}
+                    self.last_send = {"ts": now, "title": title, "result": res}
             else:
                 if key in self.alerted and cfg.get("enabled") and cfg.get("recovery") and chans:
                     dur = int((now - self.since.get(key, now)) // 60)
-                    res = send(chans, f"✅ Datencollector: {name} wieder OK",
+                    title = txt["ok_title"] if txt else f"{name} wieder OK"
+                    res = send(chans, f"✅ Datencollector: {title}",
+                               f"{txt['ok_body']}\nRechner: {host}" if txt else
                                f"{name} läuft wieder (Ausfall ca. {dur} min).\nRechner: {host}")
                     log.info("Entwarnung %s gesendet: %s", name, res)
-                    self.last_send = {"ts": now, "title": f"{name} wieder OK", "result": res}
+                    self.last_send = {"ts": now, "title": title, "result": res}
                 self.since.pop(key, None)
                 self.alerted.pop(key, None)
 

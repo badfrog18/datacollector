@@ -115,6 +115,7 @@ async def _validation_error(request: Request, exc: RequestValidationError):
 def _monitor_states():
     out = {}
     names = {c["id"]: c["name"] for c in store.list_connections()}
+    db_warn = float(notify.get_cfg().get("db_warn_pct") or 0)
     for cid, st in manager.status().items():
         if st.get("running"):
             out[f"c{cid}"] = (f"Verbindung „{names.get(cid, cid)}“", st.get("state") == "fehler", st.get("error"))
@@ -127,6 +128,9 @@ def _monitor_states():
                               f"zu {pct:.0f} % gefüllt ({st.get('buffer_mb', 0)} von {st.get('buffer_limit_mb', 0):.0f} MB). "
                               + ("Der freie Speicherplatz begrenzt den Puffer. " if st.get("buffer_disk_limited") else "") +
                               "Ist der Puffer voll, werden die ältesten Werte verworfen.")
+            full = usage.full_state(st["name"], st.get("usage"), db_warn, f"s{tid}" in monitor.since)
+            if full:
+                out[f"s{tid}"] = full
     sp = targets_mod.buffer_space()
     free, reserve = sp["disk_free_mb"], sp["disk_reserve_mb"]
     out["disk"] = ("Speicherplatz im Datenordner", free is not None and free < 2 * reserve,
@@ -2406,6 +2410,7 @@ class NotifySettings(BaseModel):
     delay_min: float = PField(5, ge=0)
     recovery: bool = True
     repeat_h: float = PField(0, ge=0)
+    db_warn_pct: float | None = PField(None, ge=0, le=100)   # 0 = aus; fehlt das Feld, bleibt der Wert
     lang: str = PField("de", pattern=r"^[a-z]{2,3}(-[A-Za-z]{2,4})?$")
 
 
@@ -2429,7 +2434,7 @@ def _check_channel(ch: ChannelIn):
 @app.put("/api/notify/settings")
 def put_notify_settings(s_: NotifySettings):
     cfg = notify.get_cfg()
-    cfg.update(s_.model_dump())
+    cfg.update(s_.model_dump(exclude_none=True))
     notify.save_cfg(cfg)
     return {"ok": True}
 
@@ -2808,7 +2813,7 @@ def _alarm_feed() -> list[dict]:
                     "value": last.get("q"), "unit": unit, "since": s.get("came"), "detail": None})
     states = _monitor_states()
     for key, mins in (monitor.snapshot().get("disturbed") or {}).items():
-        name, bad, err = states.get(key, (key, False, None))
+        name, bad, err = states.get(key, (key, False, None))[:3]
         if not bad:
             continue
         out.append({"key": f"fault:{key}", "kind": "fault", "name": name, "connection": None, "variable": None,

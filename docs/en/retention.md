@@ -33,3 +33,13 @@ Every change to days/interval or to the location of the data (server, database, 
 
 !!! warning "Not reversible"
     Downsampled and deleted raw values cannot be restored. Back up the database first if you still need the raw data.
+
+## Index on `zeit` (SQL, existing tables)
+
+New tables automatically get an index on `zeit`, so downsampling and deleting do not read the whole table for every section. **Existing tables** do not get it automatically. Create it once; on large tables this takes a while, best outside peak hours:
+
+* PostgreSQL: `CREATE INDEX IF NOT EXISTS "iz_<table>" ON "<table>" (zeit);`
+* MariaDB: `` CREATE INDEX iz_zeit ON `<table>` (zeit); ``
+* SQL Server: `CREATE INDEX [iz_<table>] ON [<table>] (zeit);`
+
+MSSQL writes downsampled values via Bulk Copy; if that fails, the section is rolled back and written with INSERT.

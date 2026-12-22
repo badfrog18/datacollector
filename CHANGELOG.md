@@ -4,6 +4,10 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.29.0] – 2026-12-22
+
+Keine inkompatiblen Änderungen (kein BREAKING). Zwei Verhaltenshinweise: Bei SQL im Zeilenformat mit „Eine Tabelle für alle Werte“ erscheinen Werte unter einem früheren Measurement-Namen nicht mehr automatisch im Verlauf (abrufbar über `measurement`), und `collector.db` läuft im WAL-Modus (nicht im laufenden Betrieb von Hand kopieren). Für bestehende SQL-Tabellen den neuen Index auf `zeit` einmalig anlegen (Befehle unter „Geändert“).
+
 ### Neu
 - **Datenbanken per MCP und REST-API auswerten, nur lesend** (z. B. „Schau dir die Wärmepumpe der letzten 2 Wochen an“):
   - MCP `get_summary` bzw. `GET /api/v1/summary`: alle Variablen einer Verbindung in einem Aufruf mit exaktem Min/Max samt genauem Zeitpunkt des ersten Auftretens, Mittel und Anzahl im Zeitraum (Standard 7 Tage, max. 200 Variablen). Zähler zusätzlich mit `increase` (höchster minus niedrigster Stand), Variablen mit „nur bei Änderung“ mit `on_change` (Mittel ist dann nicht zeitgewichtet).

@@ -50,3 +50,7 @@ Verschlüsselte Sicherungen (`.db.zip`) lassen sich über **Hochladen** wieder e
     Sicherungen enthalten Passwörter und Tokens der Verbindungen und Datenbanken sowie die Passwort-Hashes der Benutzer, damit nach dem Wiederherstellen nichts neu einzugeben ist. Angemeldete Sitzungen werden entfernt. Dateien sind nur für den Collector lesbar (0600/0700) – den Sicherungsordner bzw. die Freigabe ebenso schützen.
 
 Unterschied zu **Export/Import**: der Export enthält nur Verbindungen, Variablen, Ansichten, Dashboards, Berichte und Alarmregeln, ohne Passwörter – gedacht zum Übertragen auf eine andere Installation.
+
+## Hinweis: WAL-Modus
+
+`collector.db` läuft im WAL-Modus; im Betrieb liegen daneben `collector.db-wal` und `collector.db-shm`. Die Datei **nicht im laufenden Betrieb von Hand kopieren** (die Kopie kann Änderungen aus der `-wal`-Datei vermissen): Collector vorher stoppen oder die eingebaute Sicherung nutzen, sie ist immer eine einzelne, konsistente Datei. Geht WAL nicht (z. B. Netzlaufwerk), bleibt der bisherige Modus, ein Hinweis steht im Log.

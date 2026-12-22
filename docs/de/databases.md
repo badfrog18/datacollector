@@ -164,3 +164,7 @@ SELECT zeit, leistung, energie_heute FROM pv ORDER BY zeit DESC LIMIT 10;
 ## Grafana
 
 Alle Datenbanken lassen sich direkt in Grafana als Datenquelle einbinden. Bei InfluxDB nach `_measurement` und `connection` filtern, bei SQL die Tabellen wie oben abfragen.
+
+## Verlauf bei geändertem Measurement (SQL, Zeilenformat)
+
+Der Verlauf filtert nach Measurement und nutzt den Index (measurement, feld, zeit). Bei „Eine Tabelle für alle Werte“ erscheinen Werte unter einem **früheren Measurement-Namen** daher nicht mehr automatisch im Verlauf (wie bei InfluxDB). Abrufbar bleiben sie über `measurement` in der [API](api.md) bzw. den [MCP-Werkzeugen](mcp.md) (`list_stored_variables` zeigt, was gespeichert ist).

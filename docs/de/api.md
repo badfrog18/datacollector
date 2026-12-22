@@ -29,7 +29,12 @@ HTTP-Basic (`-u benutzer:passwort`) für Skripte funktioniert weiter.
 | `GET /api/v1/alarms` | offene Grenzwert-Alarme, Anomalien und Störungen (Verbindung, Datenbank, Puffer, Sicherung) mit stabilem Schlüssel und Beginn; Fehlertexte maskiert |
 | `GET /api/v1/targets` | Datenbanken (ohne Zugangsdaten) |
 | `GET /api/v1/history?connection=…&variable=…&start=…&end=…&points=800` | Verlauf aus InfluxDB/SQL, Mittel je Raster (max. 20 Variablen) |
+| `GET /api/v1/history?…&agg=minmax` | zusätzlich je Raster echtes Min/Max und Anzahl sowie `stats` über den ganzen Zeitraum; `measurement=` für Werte unter altem Measurement-Namen |
+| `GET /api/v1/summary?connection=…&start=…&end=…` | alle Variablen einer Verbindung: Min/Max mit Zeitpunkt, Mittel, Anzahl, `increase` (Zähler), `on_change` (Standard 7 Tage, max. 200 Variablen) |
+| `GET /api/v1/stored?connection=…` | Variablen, die zur Verbindung in der Datenbank liegen, auch gelöschte/umbenannte (`configured: false`) |
 | `GET /api/v1/consumption?connection=…&variable=…&period=tag` | Verbrauch je `stunde`/`tag`/`woche`/`monat`/`jahr` aus Zählerständen (max. 8 Zähler) |
+
+Datenbank-Abfragen (`history`, `summary`, `stored`, `consumption`): höchstens 120 je Token und Minute (danach 429). Alle Endpunkte lesen nur.
 
 Verbindung als Name oder ID. Zeiten als Unix-Sekunden/-Millisekunden, ISO 8601 (ohne Zone = Ortszeit), `now` oder relativ (`-24h`, `-7d`). Ohne `target` nimmt `history`/`consumption` die erste Datenbank mit Verlauf dieser Verbindung.
 

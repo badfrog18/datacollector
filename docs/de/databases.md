@@ -2,6 +2,18 @@
 
 Reiter **Datenbanken → + Neue Datenbank**. Es können beliebig viele Datenbanken angelegt werden; pro Verbindung wird unter *Schreiben nach* gewählt, wohin geschrieben wird (nichts angehakt = alle aktiven). Jede Datenbank hat ihren eigenen Schreib-Thread und [Puffer](writing.md#puffer-bei-datenbank-ausfall) – fällt eine aus, laufen die anderen weiter.
 
+## Interne Datenbank (SQLite)
+
+Der Einstieg ohne eigenen Datenbankserver: Die Messwerte liegen in einer Datei im Datenordner (Standard `messwerte.db` neben `collector.db`, in Docker im Volume `/data`). Verlauf, Verbrauch, Dashboard, Berichte, REST-API/MCP und [Aufbewahrung](retention.md) funktionieren wie bei den anderen Datenbanken. Gedacht für kleine bis mittlere Anlagen; für viele Variablen im Sekundentakt über Jahre sind InfluxDB, PostgreSQL oder SQL Server besser.
+
+* **Neuinstallation:** Gibt es beim ersten Start weder Verbindung noch Datenbank, legt der Collector „Interne Datenbank“ einmalig an (wird sie gelöscht, kommt sie nicht wieder). Mit der Umgebungsvariable `INTERNAL_DB=0` unterbleibt das; mit `INFLUX_URL` wird wie bisher nur InfluxDB angelegt. Bestehende Installationen bleiben unverändert, die interne Datenbank lässt sich dort über **+ Neue Datenbank** ergänzen.
+* **Werte ab Werk:** Höchstgröße **1024 MB** (0 = unbegrenzt), Aufbewahrung eingeschaltet: Rohwerte 30 Tage, dann 5-min-Mittel, ab 365 Tagen Stundenmittel, nie nach Alter löschen. Alles im Formular änderbar.
+* **Reserve:** Die interne Datenbank lässt auf dem Datenträger 1 GB frei (auf kleinen Datenträgern 5 %), weil dort auch die Konfiguration liegt. Ist die Reserve erreicht, ersetzen neue Werte die ältesten, auch bei Höchstgröße 0.
+* **Höchstgröße erreicht:** Das Ziel löscht die ältesten Werte, bis wieder 10 % frei sind (die letzte Stunde bleibt) und meldet das im Protokoll.
+* **Format:** Tabellen `serien` und `werte` (Zeit in ms UTC), ca. 26 Byte je Wert (1,3 Mio. Werte ≈ 34 MB). Ein erneut geschriebener Wert (gleiche Reihe, gleicher Zeitpunkt, z. B. aus dem Puffer) ersetzt den alten.
+* **Dateiname:** nur ein Name im Datenordner (Endung `.db`, `.sqlite`, `.sqlite3`, nicht `collector.db`, keine unter Windows reservierten Namen wie `nul`); jede Datei kann nur ein Ziel verwenden; die Datei ist nur für den Collector-Benutzer lesbar.
+* Die Messwerte sind **nicht** in der [Konfig-Sicherung](backup.md). Grafana: nur über ein SQLite-Plugin (z. B. `frser-sqlite-datasource`), keine fertigen Dashboards.
+
 ## InfluxDB 2.x
 
 * **Measurement** = Verbindungsname (oder eigenes, pro Verbindung oder Variable), **Tag** `connection=<Verbindungsname>` plus eigene Tags, **Feld** = Variablenname, Wert × Faktor + Offset.
@@ -160,6 +172,13 @@ SELECT zeit, leistung, energie_heute FROM pv ORDER BY zeit DESC LIMIT 10;
 | Stundenmittel ab (Tage, 0 = aus) | `365` |  |
 | Löschen nach (Tage, 0 = nie) | `0` | Löscht alle Werte dieses Ziels, die älter sind |
 <!-- /AUTO -->
+
+## Auslastung der Datenbanken
+
+Die [Diagnose-Seite](diagnostics.md#diagnose-seite) und der Reiter Datenbanken zeigen den belegten Speicher, das Wachstum pro Tag und eine Schätzung, wann die Datenbank voll ist, dazu Schreiblast und Schreibdauer. Abfrage alle 10 Minuten aus den Systemtabellen. Fehlt das Recht (z. B. InfluxDB-Token nur mit Schreibrecht), steht das in der Anzeige; das Schreiben läuft weiter.
+
+* Grenze: interne Datenbank = Höchstgröße bzw. freier Speicher auf dem Datenträger; SQL Server = Express Edition (10 GB, ab SQL Server 2025 50 GB) oder Höchstgröße der Dateien. InfluxDB, PostgreSQL und MariaDB melden nur die Größe, InfluxDB 1.x gar nichts.
+* Benachrichtigung „Datenbank fast voll“: siehe [Benachrichtigung](notifications.md).
 
 ## Grafana
 

@@ -27,7 +27,7 @@
       
       
       <link rel="icon" href="../../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -57,7 +57,7 @@
       
     
     
-    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -799,7 +799,7 @@
   <span class="md-ellipsis">
     
   
-    Smart home: Shelly, Tasmota, Home Assistant, IP-Symcon
+    Smart home: Shelly, Tasmota, Home Assistant, IP-Symcon, Creality
   
 
     
@@ -1827,6 +1827,38 @@
 <td><strong>Sparkline</strong></td>
 <td>trend line over 15 min to 7 days from the selected database</td>
 </tr>
+<tr>
+<td><strong>Energy flow</strong></td>
+<td>PV, grid, battery (with charge level), house and wallbox with arrows in flow direction; sign reversible per value, house consumption computed from the balance if no variable is given</td>
+</tr>
+<tr>
+<td><strong>Consumption bars</strong></td>
+<td>per hour, day, week, month or year, 1–60 bars, automatic or fixed scale, optionally with the equally long period before (meters: consumption, others: mean)</td>
+</tr>
+<tr>
+<td><strong>Multiple curves</strong></td>
+<td>up to 6 variables in one chart with legend and current value</td>
+</tr>
+<tr>
+<td><strong>State timeline</strong></td>
+<td>up to 8 rows over 15 min to 30 days with run time and number of starts, adjustable switching threshold. If switching happens within one grid step (period/480, 5 min at most), run time is proportional (≈) and starts are a minimum (≥); missing values stay hatched</td>
+</tr>
+<tr>
+<td><strong>Heatmap</strong></td>
+<td>mean per weekday and hour over 1–12 weeks</td>
+</tr>
+<tr>
+<td><strong>Fill level</strong>, <strong>Status lamp</strong></td>
+<td>level bar; lamp with adjustable colours, texts and inversion</td>
+</tr>
+<tr>
+<td><strong>Open alarms</strong></td>
+<td>only variables of the dashboard or all; viewers do not see fault texts</td>
+</tr>
+<tr>
+<td><strong>Plant image with values</strong></td>
+<td>your own image (PNG, JPEG, WebP, GIF, SVG, max. 2 MB each, 20 images, 20 MB in total) with values placed by tapping</td>
+</tr>
 </tbody>
 </table>
 <ul>
@@ -1834,7 +1866,10 @@
 <li>Values come every 5 s directly from the connections (no database needed), sparklines every minute. Background tabs do not poll.</li>
 <li>State per tile: <em>stale</em> (older than 3 read intervals, at least 60 s), <em>error</em>, <em>connection stopped</em>, <em>variable not found</em>.</li>
 <li><strong>Arranging:</strong> in edit mode drag tiles with the mouse or use ◀ ▶ (phone). The grid adapts the number of columns to the width (phone: 2 columns).</li>
-<li>Several dashboards (up to 50 with 60 tiles each). Tiles refer to connection and variable names; configuration export/import includes the dashboards.</li>
+<li>The new tile types (except value/gauge/alarms/status) read from a database with history, including the internal one. Database queries of a dashboard run one after another; bars, heatmap and timeline are cached for 1–30 min (shared by all viewers). Measured with 30 such tiles and 85 days of data: InfluxDB (14 M values) 3.8 s on first call, then 0.3 s; PostgreSQL (4.4 M) 5.7 s, then 0.9 s.</li>
+<li>Images: SVG with scripts, links, external references or DOCTYPE is rejected and served with CSP <code>sandbox</code>; viewers only reach images of shared dashboards. Unused images are deleted after one day; images are part of backup and export. Upload via the web UI or <code>POST /api/dashboards/images</code> (write token), <strong>not via MCP</strong>.</li>
+<li>The periods 12 h, 2, 3 and 30 days are also available for sparklines.</li>
+<li>Several dashboards* Several dashboards (up to 50 with 60 tiles each). Tiles refer to connection and variable names; configuration export/import includes the dashboards.</li>
 </ul>
 <h2 id="permissions">Permissions<a class="headerlink" href="#permissions" title="Permanent link">&para;</a></h2>
 <p>Admins and editors create and edit dashboards. Viewers see dashboards with <strong>Visible to viewers</strong> (on by default).</p>

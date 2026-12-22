@@ -27,7 +27,7 @@
       
       
       <link rel="icon" href="../../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -57,7 +57,7 @@
       
     
     
-    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -799,7 +799,7 @@
   <span class="md-ellipsis">
     
   
-    Smart home: Shelly, Tasmota, Home Assistant, IP-Symcon
+    Smart home: Shelly, Tasmota, Home Assistant, IP-Symcon, Creality
   
 
     
@@ -1275,6 +1275,17 @@
     <span class="md-ellipsis">
       
         Operation and safety
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#index-on-zeit-sql-existing-tables" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Index on zeit (SQL, existing tables)
       
     </span>
   </a>
@@ -1779,6 +1790,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#index-on-zeit-sql-existing-tables" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Index on zeit (SQL, existing tables)
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1862,6 +1884,14 @@
 <p class="admonition-title">Not reversible</p>
 <p>Downsampled and deleted raw values cannot be restored. Back up the database first if you still need the raw data.</p>
 </div>
+<h2 id="index-on-zeit-sql-existing-tables">Index on <code>zeit</code> (SQL, existing tables)<a class="headerlink" href="#index-on-zeit-sql-existing-tables" title="Permanent link">&para;</a></h2>
+<p>New tables automatically get an index on <code>zeit</code>, so downsampling and deleting do not read the whole table for every section. <strong>Existing tables</strong> do not get it automatically. Create it once; on large tables this takes a while, best outside peak hours:</p>
+<ul>
+<li>PostgreSQL: <code>CREATE INDEX IF NOT EXISTS "iz_&lt;table&gt;" ON "&lt;table&gt;" (zeit);</code></li>
+<li>MariaDB: <code>CREATE INDEX iz_zeit ON `&lt;table&gt;` (zeit);</code></li>
+<li>SQL Server: <code>CREATE INDEX [iz_&lt;table&gt;] ON [&lt;table&gt;] (zeit);</code></li>
+</ul>
+<p>MSSQL writes downsampled values via Bulk Copy; if that fails, the section is rolled back and written with INSERT.</p>
 
 
 

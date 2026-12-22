@@ -27,7 +27,7 @@
       
       
       <link rel="icon" href="../../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -57,7 +57,7 @@
       
     
     
-    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -799,7 +799,7 @@
   <span class="md-ellipsis">
     
   
-    Smart home: Shelly, Tasmota, Home Assistant, IP-Symcon
+    Smart home: Shelly, Tasmota, Home Assistant, IP-Symcon, Creality
   
 
     
@@ -1530,6 +1530,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#note-wal-mode" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Note: WAL mode
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1823,6 +1834,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#note-wal-mode" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Note: WAL mode
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1913,6 +1935,8 @@
 <p>Backups contain the passwords and tokens of connections and databases and the users' password hashes, so nothing has to be re-entered after a restore. Active sessions are removed. Files are readable by the collector only (0600/0700) – protect the backup folder or share as well.</p>
 </div>
 <p>Difference to <strong>Export/Import</strong>: the export contains only connections, variables, views, dashboards, reports and alarm rules, without passwords – meant for transferring to another installation.</p>
+<h2 id="note-wal-mode">Note: WAL mode<a class="headerlink" href="#note-wal-mode" title="Permanent link">&para;</a></h2>
+<p><code>collector.db</code> runs in WAL mode; while running, <code>collector.db-wal</code> and <code>collector.db-shm</code> sit next to it. <strong>Do not copy the file by hand while the collector is running</strong> (the copy may miss changes still in the <code>-wal</code> file): stop the collector first or use the built-in backup, which is always a single consistent file. A <code>collector.db</code> copied by hand anyway can still be uploaded and restored (WAL leftovers are removed). If WAL is not possible (e.g. network drive), the previous mode stays and a hint appears in the log.</p>
 
 
 

@@ -27,7 +27,7 @@
       
       
       <link rel="icon" href="../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -57,7 +57,7 @@
       
     
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -799,7 +799,7 @@
   <span class="md-ellipsis">
     
   
-    Smart Home: Shelly, Tasmota, Home Assistant, IP-Symcon
+    Smart Home: Shelly, Tasmota, Home Assistant, IP-Symcon, Creality
   
 
     
@@ -1922,6 +1922,7 @@
 <li>In der App <strong>QR-Code scannen</strong>, oder Adresse und Token (<code>dct_…</code>) von Hand eingeben.</li>
 <li>Die App testet die Verbindung und speichert das Token <strong>AES-GCM-verschlüsselt</strong> mit einem Schlüssel im Android Keystore (keine Android-Sicherung). Eine bestehende Kopplung wird erst nach Rückfrage ersetzt. Bei <code>http://</code> mit nicht privater Adresse warnt die App.</li>
 </ol>
+<p><strong>Hinweis:</strong> Token und QR-Code werden nur einmal angezeigt. Mit „Fertig, ausblenden“, beim Reiterwechsel oder nach der ersten Benutzung (App gekoppelt) verschwinden sie; bei Bedarf ein neues Token anlegen.</p>
 <p>Das Token gilt wie ein Token des Benutzers; „nur lesen“ genügt, am besten das eines Betrachters (sofern keine Alarme gebraucht werden). Ohne HTTPS nur im LAN oder per VPN koppeln. Ein Kopplungslink (<code>datacollector://pair…</code>) fragt immer mit der Zieladresse nach. <strong>Betrachter-Tokens</strong> zeigen die für Betrachter freigegebenen Dashboards und Ansichten, <strong>Admin/Bearbeiter</strong> zusätzlich Alarm-Meldungen. Beim Entkoppeln das Token bitte auch in der Weboberfläche widerrufen. Ein ungültig gewordenes Token (widerrufen, abgelaufen, Benutzer gesperrt) meldet die App mit „Kopplung nicht mehr gültig“.</p>
 <h2 id="dashboard-ansichten-weboberflache">Dashboard, Ansichten, Weboberfläche<a class="headerlink" href="#dashboard-ansichten-weboberflache" title="Permanent link">&para;</a></h2>
 <p>Die App zeigt die Weboberfläche in einer WebView mit den Bereichen <em>Dashboard</em>, <em>Ansichten</em> und <em>Weboberfläche</em>; auch über <code>http://</code> im LAN. Die Anmeldung läuft über das Cookie <code>dc_app</code> (HttpOnly, nur für den gekoppelten Host); „Abmelden“ ist ausgeblendet. Es gelten die Browser-Regeln (Änderungen nur mit <code>X-DC</code> und passendem Origin). Downloads gehen in der App nicht, dafür den Browser benutzen.</p>

@@ -27,7 +27,7 @@
       
       
       <link rel="icon" href="../../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -57,7 +57,7 @@
       
     
     
-    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -801,7 +801,7 @@
   <span class="md-ellipsis">
     
   
-    Smart Home: Shelly, Tasmota, Home Assistant, IP-Symcon
+    Smart Home: Shelly, Tasmota, Home Assistant, IP-Symcon, Creality
   
 
     
@@ -1863,8 +1863,13 @@
 <h2 id="syntax">Syntax<a class="headerlink" href="#syntax" title="Permanent link">&para;</a></h2>
 <ul>
 <li>Zahlen <code>12</code>, <code>3.5</code>, <code>1e3</code>; Operatoren <code>+ - * / % ^</code> (Potenz), Klammern.</li>
-<li>Vergleiche <code>&lt; &lt;= &gt; &gt;= == !=</code> ergeben 1 oder 0.</li>
+<li>Vergleiche <code>&lt; &lt;= &gt; &gt;= == !=</code> ergeben 1 oder 0. Texte in Anführungszeichen (<code>"printing"</code> oder <code>'printing'</code>) gibt es nur für Vergleiche (<code>==</code>, <code>!=</code>, auch mit Text-Variablen), z. B. <code>if(status == "printing", 1, 0)</code>.</li>
 <li>Funktionen: <code>min(…)</code>, <code>max(…)</code>, <code>avg(…)</code>, <code>abs(x)</code>, <code>round(x[, stellen])</code>, <code>sqrt(x)</code>, <code>floor(x)</code>, <code>ceil(x)</code>, <code>if(bedingung, dann, sonst)</code> (wertet nur den gewählten Zweig aus), <code>default(x, ersatz)</code>.</li>
+<li>Logik: <code>and(a, b, …)</code>, <code>or(a, b, …)</code>, <code>not(x)</code> ergeben 1 oder 0; <code>and</code>/<code>or</code> werten nur so weit aus, wie nötig (wie <code>if</code>). Beispiel: <code>and(status == "printing", [Drucker/Düse] &gt; 200)</code>.</li>
+<li>Zeitbezug: <code>integral(x)</code> summiert x · Stunden (Trapez), z. B. <code>integral([Fronius/PAC]) / 1000</code> = kWh aus der Leistung. <code>delta(x)</code> ist die Änderung seit dem letzten Zyklus, <code>delta(x, 3600)</code> über die letzten 3600 s. <code>mean(x, 900)</code> ist der zeitgewichtete Mittelwert der letzten 900 s. Das Zeitfenster ist eine feste Zahl in Sekunden (1 s bis 31 Tage). Höchstens 8 Zeitfunktionen je Formel.</li>
+<li>Der Zustand von <code>integral</code>/<code>delta</code>/<code>mean</code> wird je Variable gesichert (alle 60 s und beim Stoppen) und übersteht Neustarts und Wiederherstellen. Ändert man nur den Rest der Formel, läuft die Summe weiter; ändert sich das Argument von <code>integral()</code>, beginnt sie bei 0.</li>
+<li>Pausen länger als <strong>Max. Lücke für integral/delta/mean (s)</strong> (Standard 300) werden nicht überbrückt. Fehlt der Eingangswert, bleibt die Summe stehen, <code>mean()</code> rechnet mit den vorhandenen Werten, <code>delta()</code> liefert keinen Wert.</li>
+<li>Zeitfunktionen sammeln nur Werte, wenn sie ausgewertet werden: besser <code>integral(if(bedingung, x, 0))</code> als <code>if(bedingung, integral(x), …)</code>. Für Tages-/Monatsverbrauch die Variable als Zähler markieren.</li>
 <li>Variablen als bloßer Name (<code>PV_Leistung</code>) oder in eckigen Klammern: <code>[Variable]</code> bzw. <code>[Verbindung/Variable]</code>. Die Form mit Verbindung ist nötig, wenn der Variablenname in mehreren Verbindungen vorkommt, und bei Namen mit Leerzeichen.</li>
 <li>Eingangswerte sind die angezeigten Werte, also nach Faktor/Offset und Zähler-Bereinigung.</li>
 <li>Formeln derselben Verbindung dürfen aufeinander aufbauen; die Reihenfolge ist egal, Zirkelbezüge werden erkannt.</li>
@@ -1890,6 +1895,11 @@
 <td><code>120</code></td>
 <td>Ältere Werte gelten als fehlend (z. B. Gerät offline). 0 = unbegrenzt</td>
 </tr>
+<tr>
+<td>Max. Lücke für integral/delta/mean (s)</td>
+<td><code>300</code></td>
+<td>Längere Pausen zwischen zwei Werten (Ausfall, Neustart) werden nicht überbrückt. 0 = unbegrenzt</td>
+</tr>
 </tbody>
 </table>
 <p><em>Einstellungen je Variable</em></p>
@@ -1905,7 +1915,7 @@
 <tr>
 <td>Formel (Pflichtfeld)</td>
 <td></td>
-<td>z. B. max(0, [Fronius/PAC] - [Zähler/Einspeisung]). Variablen als Name oder [Verbindung/Variable]; + - * / % ^ ( ), Vergleiche, min max avg abs round sqrt floor ceil, if(b, x, y), default(x, ersatz) für fehlende Werte oder Division durch 0</td>
+<td>z. B. max(0, [Fronius/PAC] - [Zähler/Einspeisung]). Variablen als Name oder [Verbindung/Variable]; + - * / % ^ ( ), Vergleiche, min max avg abs round sqrt floor ceil, if(b, x, y), default(x, ersatz) für fehlende Werte oder Division durch 0. Zeitbezug: integral(x) = x · Stunden (W -&gt; Wh), delta(x) bzw. delta(x, sekunden), mean(x, sekunden)</td>
 </tr>
 </tbody>
 </table>

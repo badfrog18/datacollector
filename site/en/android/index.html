@@ -27,7 +27,7 @@
       
       
       <link rel="icon" href="../../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -57,7 +57,7 @@
       
     
     
-    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -799,7 +799,7 @@
   <span class="md-ellipsis">
     
   
-    Smart home: Shelly, Tasmota, Home Assistant, IP-Symcon
+    Smart home: Shelly, Tasmota, Home Assistant, IP-Symcon, Creality
   
 
     
@@ -1922,6 +1922,7 @@
 <li>In the app tap <strong>Scan QR code</strong>, or enter address and token (<code>dct_…</code>) by hand.</li>
 <li>The app tests the connection and stores the token <strong>AES-GCM-encrypted</strong> with a key in the Android Keystore (excluded from Android backup). An existing pairing is only replaced after confirmation. For <code>http://</code> with a non-private address the app warns.</li>
 </ol>
+<p><strong>Note:</strong> the token and QR code are shown only once. They disappear with "Done, hide", on tab change, or after first use (app paired); create a new token if needed.</p>
 <p>The token has the rights of its user; "read only" is enough, preferably a viewer's (unless you need alarms). Without HTTPS pair only inside the LAN or over a VPN. A pairing link (<code>datacollector://pair…</code>) always asks with the target address. <strong>Viewer tokens</strong> show the dashboards and views released for viewers, <strong>admin/editor</strong> tokens additionally allow alarm notifications. When unpairing, please also revoke the token in the web UI. A token that became invalid (revoked, expired, user blocked) shows "Pairing no longer valid".</p>
 <h2 id="dashboard-views-web-ui">Dashboard, views, web UI<a class="headerlink" href="#dashboard-views-web-ui" title="Permanent link">&para;</a></h2>
 <p>The app shows the web UI in a WebView with the sections <em>Dashboard</em>, <em>Views</em> and <em>Web UI</em>, also over <code>http://</code> in the LAN. Sign-in uses the cookie <code>dc_app</code> (HttpOnly, only for the paired host); "Sign out" is hidden. Browser rules apply (changes only with <code>X-DC</code> and a matching origin). Downloads do not work in the app, use the browser.</p>

@@ -27,7 +27,7 @@
       
       
       <link rel="icon" href="../../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -57,7 +57,7 @@
       
     
     
-    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -801,7 +801,7 @@
   <span class="md-ellipsis">
     
   
-    Smart Home: Shelly, Tasmota, Home Assistant, IP-Symcon
+    Smart Home: Shelly, Tasmota, Home Assistant, IP-Symcon, Creality
   
 
     
@@ -1786,7 +1786,7 @@
 <p>Universeller Adapter für alles, was Werte als JSON über HTTP liefert (Wechselrichter-APIs, Wallboxen, eigene Skripte).</p>
 <ul>
 <li><strong>Basis-URL</strong>, z. B. <code>http://192.168.178.30/api/v1/data</code>; Methode GET oder POST (mit Body); Anmeldung keine/Basic/Digest/Bearer-Token; zusätzliche Header (z. B. <code>X-Api-Key: …</code>; Werte werden nach dem Speichern als <code>********</code> angezeigt und bleiben erhalten, solange die Zeile unverändert bleibt – ändert sich die Adresse, neu eingeben).</li>
-<li>Pro Variable: optionaler <strong>Pfad</strong> (wird an die Basis-URL angehängt oder ist eine eigene volle URL) und <strong>JSON-Pfad</strong> wie <code>data.power</code> oder <code>sensors[0].value</code>. Liefert die URL nur eine Zahl, JSON-Pfad leer lassen.</li>
+<li>Pro Variable: optionaler <strong>Pfad</strong> (wird an die Basis-URL angehängt oder ist eine eigene volle URL; Anmeldung, zusätzliche Header, Methode und Body gelten nur für den Host der Basis-URL – eine volle URL auf einen anderen Host wird ohne Anmeldung per GET abgefragt) und <strong>JSON-Pfad</strong> wie <code>data.power</code> oder <code>sensors[0].value</code>. Liefert die URL nur eine Zahl, JSON-Pfad leer lassen.</li>
 <li>Jede verschiedene URL wird pro Zyklus nur einmal abgerufen. <strong>Variablen suchen</strong> listet alle Werte der Basis-URL.</li>
 <li>HTTPS-Zertifikate werden geprüft; abschaltbar mit <em>TLS-Zertifikat prüfen: nein</em> (nur im eigenen Netz).</li>
 </ul>
@@ -1924,7 +1924,7 @@
       <nav class="md-footer__inner md-grid" aria-label="Fußzeile" >
         
           
-          <a href="../smarthome/" class="md-footer__link md-footer__link--prev" aria-label="Zurück: Smart Home: Shelly, Tasmota, Home Assistant, IP-Symcon">
+          <a href="../smarthome/" class="md-footer__link md-footer__link--prev" aria-label="Zurück: Smart Home: Shelly, Tasmota, Home Assistant, IP-Symcon, Creality">
             <div class="md-footer__button md-icon">
               
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
@@ -1934,7 +1934,7 @@
                 Zurück
               </span>
               <div class="md-ellipsis">
-                Smart Home: Shelly, Tasmota, Home Assistant, IP-Symcon
+                Smart Home: Shelly, Tasmota, Home Assistant, IP-Symcon, Creality
               </div>
             </div>
           </a>

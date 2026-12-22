@@ -15,7 +15,7 @@ For Docker/Unraid, Uptime Kuma, Prometheus or Grafana Agent.
 Stopped connections and disabled databases do not count.
 
 * `GET /health?details=1` – state per connection and database.
-* `GET /metrics` – Prometheus text format: state, read duration (last/avg/max), cycles, reconnects, variables with errors, written/dropped, buffer, write and input rate, last write, uptime, free disk space.
+* `GET /metrics` – Prometheus text format: state, read duration (last/avg/max), cycles, reconnects, variables with errors, written/dropped, buffer, write and input rate, database size/limit/write load (`datacollector_target_size_bytes`, `_size_limit_bytes`, `_busy_ratio`, `_write_duration_seconds`, `datacollector_target_buffer_limit_bytes`), last write, uptime, free disk space.
 
 Details and metrics contain only names, type and state – no addresses, error texts or credentials.
 

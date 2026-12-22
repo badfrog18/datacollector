@@ -15,6 +15,8 @@ Die Sprache der Oberfläche steht oben rechts (und auf der Anmeldeseite), siehe 
 
 Reiter **Datenbanken → + Neue Datenbank**: Typ wählen, Zugangsdaten eintragen, *Verbindung testen*, *Speichern*. Es können mehrere Datenbanken gleichzeitig beschrieben werden. Details: [Datenbanken](databases.md).
 
+Bei einer Neuinstallation ist bereits eine **Interne Datenbank** (SQLite) angelegt, dann kann dieser Schritt entfallen.
+
 ## 3. Verbindung anlegen
 
 **+ Neue Verbindung** → Typ wählen (z. B. *Siemens S7 (S7CommPlus)*, *Modbus TCP*, *Fronius (Solar API)*), Adresse eintragen. Zum Ausprobieren ohne Gerät gibt es den **Simulator**.

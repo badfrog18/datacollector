@@ -27,7 +27,7 @@
       
       
       <link rel="icon" href="../../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -57,7 +57,7 @@
       
     
     
-    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -799,7 +799,7 @@
   <span class="md-ellipsis">
     
   
-    Smart home: Shelly, Tasmota, Home Assistant, IP-Symcon
+    Smart home: Shelly, Tasmota, Home Assistant, IP-Symcon, Creality
   
 
     
@@ -1896,8 +1896,16 @@
 <td>variables and current values</td>
 </tr>
 <tr>
+<td><code>get_summary</code></td>
+<td>overview of <strong>all</strong> variables of a connection in one call: exact min/max with timestamp, mean, count, <code>increase</code> for meters (default 7 days, max. 200 variables)</td>
+</tr>
+<tr>
+<td><code>list_stored_variables</code></td>
+<td>what the database really holds for the connection, including deleted or renamed variables (<code>configured: false</code>)</td>
+</tr>
+<tr>
 <td><code>get_history</code></td>
-<td>history with min/max/mean/first/last value (max. 10 variables, 1000 points)</td>
+<td>history with real min/max (with timestamp), mean, first/last value and count (max. 10 variables, 1000 points); <code>min_max=true</code> returns <code>[time, mean, min, max]</code>; <code>measurement</code> for values under an old name</td>
 </tr>
 <tr>
 <td><code>get_consumption</code></td>
@@ -1905,7 +1913,7 @@
 </tr>
 <tr>
 <td><code>list_databases</code>, <code>get_alarms</code>, <code>get_diagnostics</code></td>
-<td>databases, alarms, diagnostics</td>
+<td>databases (with <code>usage</code>: size, limit, growth, buffer), alarms, diagnostics</td>
 </tr>
 <tr>
 <td><code>create_connection</code> ✎</td>
@@ -1921,12 +1929,24 @@
 </tr>
 <tr>
 <td><code>add_variables</code> ✎</td>
-<td>up to 200 variables, existing names are skipped</td>
+<td>up to 200 variables, existing names are skipped. Addresses are checked against the device first (so far S7CommPlus), unknown ones are skipped with the reason; if the device is unreachable they are created with a warning (<code>check_addresses=false</code> turns the check off)</td>
+</tr>
+<tr>
+<td><code>update_variables</code> ✎</td>
+<td>enable/disable, rename, unit, scale, offset, interval, change address (no deleting; renaming: history stays under the old name)</td>
+</tr>
+<tr>
+<td><code>reload_symbols</code> ✎</td>
+<td>reload the symbol table of a running S7CommPlus connection (e.g. after a download) without stopping it</td>
+</tr>
+<tr>
+<td><code>list_dashboards</code>, <code>save_dashboard</code> ✎</td>
+<td>read dashboards or create/replace one (same checks as in the web UI), know all tile types; tiles keep their <code>id</code> when replaced. Uploading images is not possible via MCP</td>
 </tr>
 </tbody>
 </table>
 <p>✎ = write token only. SQL queries as a source remain admin-only.</p>
-<p><strong>Limits:</strong> 120 calls per token and minute (then 429), request max. 512 KB, response max. 120,000 characters (otherwise a hint to narrow down). Error messages never contain credentials.</p>
+<p><strong>Limits:</strong> 120 calls per token and minute (then 429), database queries at most 3 at once per token and 8 in total (then 429), 60 s per query at most, request max. 512 KB, response max. 120,000 characters (otherwise a hint to narrow down). Error messages never contain credentials.</p>
 <h2 id="setup">Setup<a class="headerlink" href="#setup" title="Permanent link">&para;</a></h2>
 <p>First create a token under <strong>Users → API tokens</strong> (<em>read only</em> for queries).</p>
 <h3 id="claude-code">Claude Code<a class="headerlink" href="#claude-code" title="Permanent link">&para;</a></h3>

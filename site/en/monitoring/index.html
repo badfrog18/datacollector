@@ -27,7 +27,7 @@
       
       
       <link rel="icon" href="../../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -57,7 +57,7 @@
       
     
     
-    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -799,7 +799,7 @@
   <span class="md-ellipsis">
     
   
-    Smart home: Shelly, Tasmota, Home Assistant, IP-Symcon
+    Smart home: Shelly, Tasmota, Home Assistant, IP-Symcon, Creality
   
 
     
@@ -1833,7 +1833,7 @@
 <p>Stopped connections and disabled databases do not count.</p>
 <ul>
 <li><code>GET /health?details=1</code> – state per connection and database.</li>
-<li><code>GET /metrics</code> – Prometheus text format: state, read duration (last/avg/max), cycles, reconnects, variables with errors, written/dropped, buffer, write and input rate, last write, uptime, free disk space.</li>
+<li><code>GET /metrics</code> – Prometheus text format: state, read duration (last/avg/max), cycles, reconnects, variables with errors, written/dropped, buffer, write and input rate, database size/limit/write load (<code>datacollector_target_size_bytes</code>, <code>_size_limit_bytes</code>, <code>_busy_ratio</code>, <code>_write_duration_seconds</code>, <code>datacollector_target_buffer_limit_bytes</code>), last write, uptime, free disk space.</li>
 </ul>
 <p>Details and metrics contain only names, type and state – no addresses, error texts or credentials.</p>
 <h2 id="access">Access<a class="headerlink" href="#access" title="Permanent link">&para;</a></h2>

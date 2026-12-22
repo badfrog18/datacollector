@@ -27,7 +27,7 @@
       
       
       <link rel="icon" href="../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -57,7 +57,7 @@
       
     
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -799,7 +799,7 @@
   <span class="md-ellipsis">
     
   
-    Smart Home: Shelly, Tasmota, Home Assistant, IP-Symcon
+    Smart Home: Shelly, Tasmota, Home Assistant, IP-Symcon, Creality
   
 
     
@@ -1530,6 +1530,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#hinweis-wal-modus" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Hinweis: WAL-Modus
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1823,6 +1834,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#hinweis-wal-modus" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Hinweis: WAL-Modus
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1913,6 +1935,8 @@
 <p>Sicherungen enthalten Passwörter und Tokens der Verbindungen und Datenbanken sowie die Passwort-Hashes der Benutzer, damit nach dem Wiederherstellen nichts neu einzugeben ist. Angemeldete Sitzungen werden entfernt. Dateien sind nur für den Collector lesbar (0600/0700) – den Sicherungsordner bzw. die Freigabe ebenso schützen.</p>
 </div>
 <p>Unterschied zu <strong>Export/Import</strong>: der Export enthält nur Verbindungen, Variablen, Ansichten, Dashboards, Berichte und Alarmregeln, ohne Passwörter – gedacht zum Übertragen auf eine andere Installation.</p>
+<h2 id="hinweis-wal-modus">Hinweis: WAL-Modus<a class="headerlink" href="#hinweis-wal-modus" title="Permanent link">&para;</a></h2>
+<p><code>collector.db</code> läuft im WAL-Modus; im Betrieb liegen daneben <code>collector.db-wal</code> und <code>collector.db-shm</code>. Die Datei <strong>nicht im laufenden Betrieb von Hand kopieren</strong> (die Kopie kann Änderungen aus der <code>-wal</code>-Datei vermissen): Collector vorher stoppen oder die eingebaute Sicherung nutzen, sie ist immer eine einzelne, konsistente Datei. Eine doch von Hand kopierte <code>collector.db</code> lässt sich trotzdem hochladen und wiederherstellen (WAL-Reste werden entfernt). Geht WAL nicht (z. B. Netzlaufwerk), bleibt der bisherige Modus, ein Hinweis steht im Log.</p>
 
 
 

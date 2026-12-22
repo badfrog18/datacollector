@@ -27,7 +27,7 @@
       
       
       <link rel="icon" href="../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -57,7 +57,7 @@
       
     
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -799,7 +799,7 @@
   <span class="md-ellipsis">
     
   
-    Smart Home: Shelly, Tasmota, Home Assistant, IP-Symcon
+    Smart Home: Shelly, Tasmota, Home Assistant, IP-Symcon, Creality
   
 
     
@@ -1896,8 +1896,16 @@
 <td>Variablen und aktuelle Werte</td>
 </tr>
 <tr>
+<td><code>get_summary</code></td>
+<td>Überblick über <strong>alle</strong> Variablen einer Verbindung in einem Aufruf: exaktes Min/Max mit Zeitpunkt, Mittel, Anzahl, bei Zählern <code>increase</code> (Standard 7 Tage, max. 200 Variablen)</td>
+</tr>
+<tr>
+<td><code>list_stored_variables</code></td>
+<td>was zur Verbindung wirklich in der Datenbank liegt, auch gelöschte oder umbenannte Variablen (<code>configured: false</code>)</td>
+</tr>
+<tr>
 <td><code>get_history</code></td>
-<td>Verlauf mit Min/Max/Mittel/erstem/letztem Wert (max. 10 Variablen, 1000 Punkte)</td>
+<td>Verlauf mit echtem Min/Max (mit Zeitpunkt), Mittel, erstem/letztem Wert und Anzahl (max. 10 Variablen, 1000 Punkte); <code>min_max=true</code> liefert <code>[Zeit, Mittel, Min, Max]</code>; <code>measurement</code> für Werte unter altem Namen</td>
 </tr>
 <tr>
 <td><code>get_consumption</code></td>
@@ -1905,7 +1913,7 @@
 </tr>
 <tr>
 <td><code>list_databases</code>, <code>get_alarms</code>, <code>get_diagnostics</code></td>
-<td>Datenbanken, Alarme, Diagnose</td>
+<td>Datenbanken (mit <code>usage</code>: Größe, Grenze, Wachstum, Puffer), Alarme, Diagnose</td>
 </tr>
 <tr>
 <td><code>create_connection</code> ✎</td>
@@ -1921,12 +1929,24 @@
 </tr>
 <tr>
 <td><code>add_variables</code> ✎</td>
-<td>bis 200 Variablen, vorhandene Namen werden übersprungen</td>
+<td>bis 200 Variablen, vorhandene Namen werden übersprungen. Adressen werden vorher am Gerät geprüft (bisher S7CommPlus), unbekannte mit Grund übersprungen; ist das Gerät nicht erreichbar, wird angelegt und gewarnt (<code>check_addresses=false</code> schaltet die Prüfung ab)</td>
+</tr>
+<tr>
+<td><code>update_variables</code> ✎</td>
+<td>Variablen ein-/ausschalten, umbenennen, Einheit, Faktor, Offset, Intervall, Adresse ändern (kein Löschen; Umbenennen: Verlauf bleibt unter dem alten Namen)</td>
+</tr>
+<tr>
+<td><code>reload_symbols</code> ✎</td>
+<td>Symboltabelle einer laufenden S7CommPlus-Verbindung neu laden (z. B. nach einem Download), ohne die Verbindung zu stoppen</td>
+</tr>
+<tr>
+<td><code>list_dashboards</code>, <code>save_dashboard</code> ✎</td>
+<td>Dashboards lesen bzw. anlegen/ersetzen (gleiche Prüfung wie in der Oberfläche), kennen alle Kacheltypen; Kacheln behalten beim Ersetzen ihre <code>id</code>. Bilder hochladen geht nicht über MCP</td>
 </tr>
 </tbody>
 </table>
 <p>✎ = nur mit Schreib-Token. SQL-Abfragen als Quelle bleiben Admins vorbehalten.</p>
-<p><strong>Grenzen:</strong> 120 Aufrufe je Token und Minute (danach 429), Anfrage max. 512 KB, Antwort max. 120.000 Zeichen (sonst Hinweis zum Eingrenzen). Fehlermeldungen enthalten keine Zugangsdaten.</p>
+<p><strong>Grenzen:</strong> 120 Aufrufe je Token und Minute (danach 429), Datenbank-Abfragen höchstens 3 gleichzeitig je Token und 8 insgesamt (dann 429), je Abfrage höchstens 60 s, Anfrage max. 512 KB, Antwort max. 120.000 Zeichen (sonst Hinweis zum Eingrenzen). Fehlermeldungen enthalten keine Zugangsdaten.</p>
 <h2 id="einrichten">Einrichten<a class="headerlink" href="#einrichten" title="Permanent link">&para;</a></h2>
 <p>Zuerst unter <strong>Benutzer → API-Tokens</strong> ein Token anlegen (für reine Abfragen <em>nur lesen</em>).</p>
 <h3 id="claude-code">Claude Code<a class="headerlink" href="#claude-code" title="Permanent link">&para;</a></h3>

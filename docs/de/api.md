@@ -26,8 +26,8 @@ HTTP-Basic (`-u benutzer:passwort`) für Skripte funktioniert weiter.
 | `GET /api/v1/variables?connection=…` | Variablen (alle oder einer Verbindung) |
 | `GET /api/v1/values?connection=…&variable=…` | aktuelle Werte mit Einheit und Zeitstempel (`variable` wiederholbar) |
 | `GET /api/v1/values/{id}` | aktueller Wert einer Variable |
-| `GET /api/v1/alarms` | offene Grenzwert-Alarme, Anomalien und Störungen (Verbindung, Datenbank, Puffer, Sicherung) mit stabilem Schlüssel und Beginn; Fehlertexte maskiert |
-| `GET /api/v1/targets` | Datenbanken (ohne Zugangsdaten) |
+| `GET /api/v1/alarms` | offene Grenzwert-Alarme, Anomalien und Störungen (Verbindung, Datenbank, Puffer, Datenbank fast voll, Sicherung) mit stabilem Schlüssel und Beginn; Fehlertexte maskiert |
+| `GET /api/v1/targets` | Datenbanken (ohne Zugangsdaten), mit `usage`: Größe, Grenze, Wachstum, `buffer_mb`, `buffer_limit_mb`, `buffer_disk_limited` |
 | `GET /api/v1/history?connection=…&variable=…&start=…&end=…&points=800` | Verlauf aus InfluxDB/SQL, Mittel je Raster (max. 20 Variablen) |
 | `GET /api/v1/history?…&agg=minmax` | zusätzlich je Raster echtes Min/Max und Anzahl sowie `stats` über den ganzen Zeitraum; `measurement=` für Werte unter altem Measurement-Namen |
 | `GET /api/v1/summary?connection=…&start=…&end=…` | alle Variablen einer Verbindung: Min/Max mit Zeitpunkt, Mittel, Anzahl, `increase` (Zähler), `on_change` (Standard 7 Tage, max. 200 Variablen) |
@@ -35,6 +35,8 @@ HTTP-Basic (`-u benutzer:passwort`) für Skripte funktioniert weiter.
 | `GET /api/v1/consumption?connection=…&variable=…&period=tag` | Verbrauch je `stunde`/`tag`/`woche`/`monat`/`jahr` aus Zählerständen (max. 8 Zähler) |
 
 Datenbank-Abfragen (`history`, `summary`, `stored`, `consumption`): höchstens 120 je Token und Minute (danach 429), höchstens 3 gleichzeitig je Token und 8 gleichzeitig insgesamt (darüber Warten bis 20 s, dann 429 mit `Retry-After`); eine Abfrage darf höchstens 60 s dauern (danach 504). Alle Endpunkte lesen nur.
+
+Oberfläche (Dashboards, nicht unter `/api/v1`): `GET /api/changelog` liefert die Änderungen der laufenden Version (Bearbeiter und Admin), `POST /api/dashboards/images` lädt ein Anlagenbild hoch (Schreib-Token).
 
 Verbindung als Name oder ID. Zeiten als Unix-Sekunden/-Millisekunden, ISO 8601 (ohne Zone = Ortszeit), `now` oder relativ (`-24h`, `-7d`). Ohne `target` nimmt `history`/`consumption` die erste Datenbank mit Verlauf dieser Verbindung.
 

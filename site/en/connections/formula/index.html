@@ -27,7 +27,7 @@
       
       
       <link rel="icon" href="../../../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -57,7 +57,7 @@
       
     
     
-    <script>__md_scope=new URL("../../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -801,7 +801,7 @@
   <span class="md-ellipsis">
     
   
-    Smart home: Shelly, Tasmota, Home Assistant, IP-Symcon
+    Smart home: Shelly, Tasmota, Home Assistant, IP-Symcon, Creality
   
 
     
@@ -1863,8 +1863,13 @@
 <h2 id="syntax">Syntax<a class="headerlink" href="#syntax" title="Permanent link">&para;</a></h2>
 <ul>
 <li>Numbers <code>12</code>, <code>3.5</code>, <code>1e3</code>; operators <code>+ - * / % ^</code> (power), parentheses.</li>
-<li>Comparisons <code>&lt; &lt;= &gt; &gt;= == !=</code> return 1 or 0.</li>
+<li>Comparisons <code>&lt; &lt;= &gt; &gt;= == !=</code> return 1 or 0. Text in quotes (<code>"printing"</code> or <code>'printing'</code>) is only for comparisons (<code>==</code>, <code>!=</code>, also with text variables), e.g. <code>if(status == "printing", 1, 0)</code>.</li>
 <li>Functions: <code>min(…)</code>, <code>max(…)</code>, <code>avg(…)</code>, <code>abs(x)</code>, <code>round(x[, digits])</code>, <code>sqrt(x)</code>, <code>floor(x)</code>, <code>ceil(x)</code>, <code>if(condition, then, else)</code> (evaluates only the chosen branch), <code>default(x, fallback)</code>.</li>
+<li>Logic: <code>and(a, b, …)</code>, <code>or(a, b, …)</code>, <code>not(x)</code> return 1 or 0; <code>and</code>/<code>or</code> evaluate only as far as needed (like <code>if</code>). Example: <code>and(status == "printing", [Printer/Nozzle] &gt; 200)</code>.</li>
+<li>Time-based: <code>integral(x)</code> sums x · hours (trapezoid), e.g. <code>integral([Fronius/PAC]) / 1000</code> = kWh from power. <code>delta(x)</code> is the change since the last cycle, <code>delta(x, 3600)</code> over the last 3600 s. <code>mean(x, 900)</code> is the time-weighted average of the last 900 s. The window is a fixed number of seconds (1 s to 31 days). At most 8 time functions per formula.</li>
+<li>The state of <code>integral</code>/<code>delta</code>/<code>mean</code> is saved per variable (every 60 s and on stop) and survives restarts and restore. If you change only the rest of the formula the sum continues; if the argument of <code>integral()</code> changes it starts at 0.</li>
+<li>Pauses longer than <strong>Max. gap for integral/delta/mean (s)</strong> (default 300) are not bridged. If the input is missing the sum stands still, <code>mean()</code> uses the values available, <code>delta()</code> returns no value.</li>
+<li>Time functions only collect values when they are evaluated: prefer <code>integral(if(condition, x, 0))</code> over <code>if(condition, integral(x), …)</code>. For daily/monthly consumption mark the variable as a meter.</li>
 <li>Variables as a plain name (<code>PV_Power</code>) or in square brackets: <code>[Variable]</code> or <code>[Connection/Variable]</code>. The form with the connection is required when the variable name exists in several connections, and for names with spaces.</li>
 <li>Input values are the displayed values, i.e. after factor/offset and meter clean-up.</li>
 <li>Formulas of the same connection may build on each other; order does not matter, circular references are detected.</li>
@@ -1890,6 +1895,11 @@
 <td><code>120</code></td>
 <td>Older values count as missing (e.g. device offline). 0 = unlimited</td>
 </tr>
+<tr>
+<td>Max. gap for integral/delta/mean (s)</td>
+<td><code>300</code></td>
+<td>Longer pauses between two values (outage, restart) are not bridged. 0 = unlimited</td>
+</tr>
 </tbody>
 </table>
 <p><em>Settings per variable</em></p>
@@ -1905,7 +1915,7 @@
 <tr>
 <td>Formula (required)</td>
 <td></td>
-<td>e.g. max(0, [Fronius/PAC] - [Meter/FeedIn]). Variables as name or [Connection/Variable]; + - * / % ^ ( ), comparisons, min max avg abs round sqrt floor ceil, if(c, x, y), default(x, fallback) for missing values or division by 0</td>
+<td>e.g. max(0, [Fronius/PAC] - [Meter/FeedIn]). Variables as name or [Connection/Variable]; + - * / % ^ ( ), comparisons, min max avg abs round sqrt floor ceil, if(c, x, y), default(x, fallback) for missing values or division by 0. Time-based: integral(x) = x · hours (W -&gt; Wh), delta(x) or delta(x, seconds), mean(x, seconds)</td>
 </tr>
 </tbody>
 </table>

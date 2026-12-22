@@ -15,6 +15,8 @@ The UI language is selected at the top right (and on the login page), see [Langu
 
 **Databases → + New database**: choose the type, enter credentials, *Test connection*, *Save*. Several databases can be written at the same time. Details: [Databases](databases.md).
 
+On a fresh install an **Internal database** (SQLite) already exists, so this step can be skipped.
+
 ## 3. Add a connection
 
 **+ New connection** → choose a type (e.g. *Siemens S7 (S7CommPlus)*, *Modbus TCP*, *Fronius (Solar API)*), enter the address. To try it without a device there is the **Simulator**.

@@ -16,6 +16,8 @@ Tab **Notifications**: create channels and check them with *Test*.
 
 * A **started connection** or **active database** has been failing for longer than the set time (default 5 min). Short glitches that recover by themselves trigger nothing.
 * A **buffer** is above the warning threshold.
+* A **database is almost full** (fill level adjustable in the Notifications tab, default 90 %, 0 = off), with estimate and all-clear. Applies with a fixed limit: SQL Server and free disk space for the internal database; its configured maximum size does not alert because the oldest values are deleted by design there.
+* **Storage space in the data folder** is low (less than twice the buffer reserve).
 * A **new version** is available (if the update check is on).
 * The **automatic configuration backup** failed ([Backup](backup.md)).
 * A **limit alarm** or an **anomaly** comes or goes (see below).

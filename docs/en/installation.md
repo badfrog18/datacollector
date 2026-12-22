@@ -45,6 +45,7 @@ A compose example is in the repository (`docker-compose.yml`). Images are availa
 | `WEBUI_USER` / `WEBUI_PASSWORD` | – | Emergency admin, always works. Leave empty if not needed |
 | `SESSION_HOURS` | `12` | Log out after this many idle hours |
 | `BUFFER_MAX_MB` | `3072` | Buffer per database during outages |
+| `INTERNAL_DB` | `1` | `0` = do not create the [internal database](databases.md#internal-database-sqlite) on a fresh install |
 | `ALLOWED_HOSTS` | – | Accept only these host names, e.g. `collector.local,192.168.178.60` |
 | `FORWARDED_ALLOW_IPS` | – | Reverse-proxy IPs whose `X-Forwarded-*` headers are trusted |
 | `UPDATE_CHECK` | `1` | `0` disables the GitHub version check |

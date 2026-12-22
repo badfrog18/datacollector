@@ -27,11 +27,11 @@
       
       
       <link rel="icon" href="../../../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
-        <title>Smart home: Shelly, Tasmota, Home Assistant, IP-Symcon - Datencollector</title>
+        <title>Smart home: Shelly, Tasmota, Home Assistant, IP-Symcon, Creality - Datencollector</title>
       
     
     
@@ -57,7 +57,7 @@
       
     
     
-    <script>__md_scope=new URL("../../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -82,7 +82,7 @@
     <div data-md-component="skip">
       
         
-        <a href="#smart-home-shelly-tasmota-home-assistant-ip-symcon" class="md-skip">
+        <a href="#smart-home-shelly-tasmota-home-assistant-ip-symcon-creality" class="md-skip">
           Skip to content
         </a>
       
@@ -118,7 +118,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              Smart home: Shelly, Tasmota, Home Assistant, IP-Symcon
+              Smart home: Shelly, Tasmota, Home Assistant, IP-Symcon, Creality
             
           </span>
         </div>
@@ -810,7 +810,7 @@
   <span class="md-ellipsis">
     
   
-    Smart home: Shelly, Tasmota, Home Assistant, IP-Symcon
+    Smart home: Shelly, Tasmota, Home Assistant, IP-Symcon, Creality
   
 
     
@@ -828,7 +828,7 @@
   <span class="md-ellipsis">
     
   
-    Smart home: Shelly, Tasmota, Home Assistant, IP-Symcon
+    Smart home: Shelly, Tasmota, Home Assistant, IP-Symcon, Creality
   
 
     
@@ -891,6 +891,17 @@
     <span class="md-ellipsis">
       
         IP-Symcon
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#creality-3d-printers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Creality 3D printers
       
     </span>
   </a>
@@ -1813,6 +1824,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#creality-3d-printers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Creality 3D printers
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#troubleshooting" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1848,7 +1870,7 @@
   
 
 
-<h1 id="smart-home-shelly-tasmota-home-assistant-ip-symcon">Smart home: Shelly, Tasmota, Home Assistant, IP-Symcon<a class="headerlink" href="#smart-home-shelly-tasmota-home-assistant-ip-symcon" title="Permanent link">&para;</a></h1>
+<h1 id="smart-home-shelly-tasmota-home-assistant-ip-symcon-creality">Smart home: Shelly, Tasmota, Home Assistant, IP-Symcon, Creality<a class="headerlink" href="#smart-home-shelly-tasmota-home-assistant-ip-symcon-creality" title="Permanent link">&para;</a></h1>
 <h2 id="shelly">Shelly<a class="headerlink" href="#shelly" title="Permanent link">&para;</a></h2>
 <ul>
 <li>Just enter the IP; the generation is detected automatically (Gen1 via <code>/status</code>, Gen2/Gen3/Gen4 via <code>/rpc/Shelly.GetStatus</code>).</li>
@@ -2113,6 +2135,72 @@
 <td>Variable ID (required)</td>
 <td></td>
 <td>Object ID of the variable, e.g. 12345</td>
+</tr>
+<tr>
+<td>Data type</td>
+<td><code>auto</code></td>
+<td>Options: <code>auto</code>, <code>number</code>, <code>bool</code>, <code>text</code></td>
+</tr>
+</tbody>
+</table>
+<!-- /AUTO -->
+
+<h2 id="creality-3d-printers">Creality 3D printers<a class="headerlink" href="#creality-3d-printers" title="Permanent link">&para;</a></h2>
+<ul>
+<li>For printers running Creality OS: <strong>K2 Pro</strong>, K2 Plus, K2, K1, K1C, K1 Max, Hi, Ender-3 V3. Just enter the <strong>IP address</strong> (port 9999, no login, no root).</li>
+<li>Reads nozzle, bed and chamber temperature (actual/target), print status (code and text <code>idle</code>/<code>printing</code>/<code>paused</code>/<code>completed</code>/<code>stopped</code>/<code>error</code>), progress, remaining time, print time, file name, layer, fans and error code. <strong>Search variables</strong> lists everything the printer delivers.</li>
+<li>The connection stays open; if the printer is silent for a while the collector requests the full state and reconnects after "Data stale after (s)" (default 30). Only queries are sent, the printer is not controlled.</li>
+<li>The interface is not officially documented. Confirmed on a real K2 Pro (display firmware 1.1.8.3); other models only tested against a replica (see <code>GERAETE.md</code>).</li>
+</ul>
+<!-- AUTO:conn:creality -->
+<p><strong>Creality 3D printer (K1/K2)</strong> – Creality printers with Creality OS (K2 Pro, K2 Plus, K2, K1, K1C, K1 Max, Hi, Ender-3 V3) via the local WebSocket interface (port 9999, no root). Temperatures with setpoints, print status, progress, remaining time, file, fans, errors. Read only.</p>
+<p><strong>Search variables</strong> is supported.</p>
+<p><em>Connection settings</em></p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Default</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>IP address (required)</td>
+<td></td>
+<td>IP of the printer (Settings → Network on the display)</td>
+</tr>
+<tr>
+<td>Port</td>
+<td><code>9999</code></td>
+<td></td>
+</tr>
+<tr>
+<td>Timeout (s)</td>
+<td><code>5</code></td>
+<td>Connection setup and waiting for the first data</td>
+</tr>
+<tr>
+<td>Data stale after (s)</td>
+<td><code>30</code></td>
+<td>If nothing arrives from the printer for this long, the connection is considered faulty and is re-established. At least 15.</td>
+</tr>
+</tbody>
+</table>
+<p><em>Settings per variable</em></p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Default</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Value (required)</td>
+<td><code>nozzleTemp</code></td>
+<td>Key from the data stream, e.g. nozzleTemp, targetNozzleTemp, bedTemp0, boxTemp, printProgress, printLeftTime, status, fileName, modelFanPct, err.errcode. “Browse” lists all values the printer delivers.</td>
 </tr>
 <tr>
 <td>Data type</td>

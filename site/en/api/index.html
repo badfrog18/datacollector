@@ -27,7 +27,7 @@
       
       
       <link rel="icon" href="../../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -57,7 +57,7 @@
       
     
     
-    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -799,7 +799,7 @@
   <span class="md-ellipsis">
     
   
-    Smart home: Shelly, Tasmota, Home Assistant, IP-Symcon
+    Smart home: Shelly, Tasmota, Home Assistant, IP-Symcon, Creality
   
 
     
@@ -1850,15 +1850,27 @@
 </tr>
 <tr>
 <td><code>GET /api/v1/alarms</code></td>
-<td>open limit alarms, anomalies and faults (connection, database, buffer, backup) with stable key and start time; error texts masked</td>
+<td>open limit alarms, anomalies and faults (connection, database, buffer, database almost full, backup) with stable key and start time; error texts masked</td>
 </tr>
 <tr>
 <td><code>GET /api/v1/targets</code></td>
-<td>databases (without credentials)</td>
+<td>databases (without credentials), with <code>usage</code>: size, limit, growth, <code>buffer_mb</code>, <code>buffer_limit_mb</code>, <code>buffer_disk_limited</code></td>
 </tr>
 <tr>
 <td><code>GET /api/v1/history?connection=…&amp;variable=…&amp;start=…&amp;end=…&amp;points=800</code></td>
 <td>history from InfluxDB/SQL, averaged per step (max. 20 variables)</td>
+</tr>
+<tr>
+<td><code>GET /api/v1/history?…&amp;agg=minmax</code></td>
+<td>additionally real min/max and count per step plus <code>stats</code> over the whole range; <code>measurement=</code> for values under an old measurement name</td>
+</tr>
+<tr>
+<td><code>GET /api/v1/summary?connection=…&amp;start=…&amp;end=…</code></td>
+<td>all variables of a connection: min/max with timestamp, mean, count, <code>increase</code> (meters), <code>on_change</code> (default 7 days, max. 200 variables)</td>
+</tr>
+<tr>
+<td><code>GET /api/v1/stored?connection=…</code></td>
+<td>variables stored for the connection in the database, including deleted/renamed ones (<code>configured: false</code>)</td>
 </tr>
 <tr>
 <td><code>GET /api/v1/consumption?connection=…&amp;variable=…&amp;period=tag</code></td>
@@ -1866,6 +1878,8 @@
 </tr>
 </tbody>
 </table>
+<p>Database queries (<code>history</code>, <code>summary</code>, <code>stored</code>, <code>consumption</code>): at most 120 per token and minute (then 429), at most 3 at the same time per token and 8 in total (above that it waits up to 20 s, then 429 with <code>Retry-After</code>); one query may take 60 s at most (then 504). All endpoints are read-only.</p>
+<p>Web UI (dashboards, not under <code>/api/v1</code>): <code>GET /api/changelog</code> returns the changes of the running version (editor and admin), <code>POST /api/dashboards/images</code> uploads a plant image (write token).</p>
 <p>Connection by name or id. Times as Unix seconds/milliseconds, ISO 8601 (without zone = local time), <code>now</code> or relative (<code>-24h</code>, <code>-7d</code>). Without <code>target</code>, <code>history</code>/<code>consumption</code> use the first database with history of that connection.</p>
 <p>Example:</p>
 <div class="highlight"><pre><span></span><code>curl<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authorization: Bearer dct_…"</span><span class="w"> </span><span class="se">\</span>

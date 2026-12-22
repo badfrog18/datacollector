@@ -27,7 +27,7 @@
       
       
       <link rel="icon" href="../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -57,7 +57,7 @@
       
     
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -799,7 +799,7 @@
   <span class="md-ellipsis">
     
   
-    Smart Home: Shelly, Tasmota, Home Assistant, IP-Symcon
+    Smart Home: Shelly, Tasmota, Home Assistant, IP-Symcon, Creality
   
 
     
@@ -1850,15 +1850,27 @@
 </tr>
 <tr>
 <td><code>GET /api/v1/alarms</code></td>
-<td>offene Grenzwert-Alarme, Anomalien und Störungen (Verbindung, Datenbank, Puffer, Sicherung) mit stabilem Schlüssel und Beginn; Fehlertexte maskiert</td>
+<td>offene Grenzwert-Alarme, Anomalien und Störungen (Verbindung, Datenbank, Puffer, Datenbank fast voll, Sicherung) mit stabilem Schlüssel und Beginn; Fehlertexte maskiert</td>
 </tr>
 <tr>
 <td><code>GET /api/v1/targets</code></td>
-<td>Datenbanken (ohne Zugangsdaten)</td>
+<td>Datenbanken (ohne Zugangsdaten), mit <code>usage</code>: Größe, Grenze, Wachstum, <code>buffer_mb</code>, <code>buffer_limit_mb</code>, <code>buffer_disk_limited</code></td>
 </tr>
 <tr>
 <td><code>GET /api/v1/history?connection=…&amp;variable=…&amp;start=…&amp;end=…&amp;points=800</code></td>
 <td>Verlauf aus InfluxDB/SQL, Mittel je Raster (max. 20 Variablen)</td>
+</tr>
+<tr>
+<td><code>GET /api/v1/history?…&amp;agg=minmax</code></td>
+<td>zusätzlich je Raster echtes Min/Max und Anzahl sowie <code>stats</code> über den ganzen Zeitraum; <code>measurement=</code> für Werte unter altem Measurement-Namen</td>
+</tr>
+<tr>
+<td><code>GET /api/v1/summary?connection=…&amp;start=…&amp;end=…</code></td>
+<td>alle Variablen einer Verbindung: Min/Max mit Zeitpunkt, Mittel, Anzahl, <code>increase</code> (Zähler), <code>on_change</code> (Standard 7 Tage, max. 200 Variablen)</td>
+</tr>
+<tr>
+<td><code>GET /api/v1/stored?connection=…</code></td>
+<td>Variablen, die zur Verbindung in der Datenbank liegen, auch gelöschte/umbenannte (<code>configured: false</code>)</td>
 </tr>
 <tr>
 <td><code>GET /api/v1/consumption?connection=…&amp;variable=…&amp;period=tag</code></td>
@@ -1866,6 +1878,8 @@
 </tr>
 </tbody>
 </table>
+<p>Datenbank-Abfragen (<code>history</code>, <code>summary</code>, <code>stored</code>, <code>consumption</code>): höchstens 120 je Token und Minute (danach 429), höchstens 3 gleichzeitig je Token und 8 gleichzeitig insgesamt (darüber Warten bis 20 s, dann 429 mit <code>Retry-After</code>); eine Abfrage darf höchstens 60 s dauern (danach 504). Alle Endpunkte lesen nur.</p>
+<p>Oberfläche (Dashboards, nicht unter <code>/api/v1</code>): <code>GET /api/changelog</code> liefert die Änderungen der laufenden Version (Bearbeiter und Admin), <code>POST /api/dashboards/images</code> lädt ein Anlagenbild hoch (Schreib-Token).</p>
 <p>Verbindung als Name oder ID. Zeiten als Unix-Sekunden/-Millisekunden, ISO 8601 (ohne Zone = Ortszeit), <code>now</code> oder relativ (<code>-24h</code>, <code>-7d</code>). Ohne <code>target</code> nimmt <code>history</code>/<code>consumption</code> die erste Datenbank mit Verlauf dieser Verbindung.</p>
 <p>Beispiel:</p>
 <div class="highlight"><pre><span></span><code>curl<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authorization: Bearer dct_…"</span><span class="w"> </span><span class="se">\</span>

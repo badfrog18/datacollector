@@ -21,18 +21,18 @@ Datencollector is a lightweight, plugin-based data logger with a web UI. Add a c
 ## Highlights
 
 - **25+ connection types** – Siemens S7 (S7CommPlus and PUT/GET), Modbus TCP/RTU with device templates (inverters, meters, wallboxes, heat pumps), MQTT, OPC UA, BACnet/IP, EtherNet/IP (Allen-Bradley, Omron), KNX (incl. ETS project import), SNMP, Fronius, KEBA, go-e, evcc, Shelly, Tasmota, Home Assistant, IP-Symcon, Creality 3D printers (K1/K2), HTTP/JSON, smart-meter IR heads (SML/D0), AI-on-the-Edge water meters, SQL queries, calculated variables (formulas incl. `integral`/`delta`/`mean` for kWh from power) and a simulator.
-- **Several databases at once** – InfluxDB 2.x, Microsoft SQL Server, MariaDB/MySQL, PostgreSQL. Choose per connection where to write; SQL tables and columns are created automatically (one table per measurement if you like).
+- **Several databases at once** – a built-in **internal database (SQLite, no server needed, created on a fresh install)**, InfluxDB 2.x, Microsoft SQL Server, MariaDB/MySQL, PostgreSQL. Choose per connection where to write; SQL tables and columns are created automatically (one table per measurement if you like).
 - **Never lose data** – per-database write threads with a disk buffer (up to 3 GB) while a database is down, *write on change only* with dead band and heartbeat, **record only if** a condition holds (e.g. printer is printing), and an optional **poll interval per variable** (power every second, meter readings hourly).
 - **Browse instead of typing addresses** – *Search variables* reads the PLC symbol table, the Modbus template, the MQTT topics, the KNX group addresses …
 - **Built-in history viewer** – charts straight from the database with zoom, tooltips and CSV export, plus **saved views** for read-only users at `/ansicht`.
 - **Utility meters** – electricity (import/export), water, gas and heat: consumption per hour/day/week/month/year as bars, readings table with a configurable reading date, automatic handling of counter overflow, meter replacement, zero readings and outliers.
-- **Dashboard and app** – tiles with live values, gauges and sparklines at `/dashboard`, installable on your phone as a PWA, or as a native **Android app** (no Google services) with QR pairing, home screen widget and alarm notifications – see the [wiki](https://badfrog18.github.io/datacollector/en/android/).
+- **Dashboard and app** – tiles with live values, gauges, sparklines, energy flow, consumption bars, state timeline, heatmap and plant image at `/dashboard`, installable on your phone as a PWA, or as a native **Android app** (no Google services) with QR pairing, home screen widget and alarm notifications – see the [wiki](https://badfrog18.github.io/datacollector/en/android/).
 - **Consumption reports** – PDF/CSV per day, week, month or year, downloaded or sent on a schedule via e-mail, Telegram & co.
 - **Unit per variable** (W, kWh, °C …) everywhere in the UI, in alarms, reports, SQL column / InfluxDB tag and Grafana; **retention and downsampling** per database (opt-in, preview and confirmation first).
 - **Interfaces** – read-only REST API `/api/v1` with API tokens and OpenAPI docs (`/api-docs`), an **MCP server** at `/mcp` so AI assistants like Claude can query your data (overview of all variables with exact min/max and timestamps, with a write token also create connections and variables with address check, change or disable variables, reload the PLC symbol table, read and save dashboards), `/health` and Prometheus `/metrics`.
 - **Users and roles** – Admin / Editor / Viewer, local accounts or Active Directory/LDAP with group mapping, audit log. Domain users get a maximum session time and are re-checked against the directory (blocked accounts lose session and API tokens).
 - **Notifications and limit alarms** – e-mail, Pushover, Telegram, ntfy, Gotify, Discord or any Apprise URL when a connection or database fails, or when a value crosses a limit (with hysteresis, delay and time window), plus **anomaly detection**: the collector learns a daily profile per variable (median and spread, optional reference variable such as irradiation) and reports unusual curves or switching cycles.
-- **Connection test and diagnostics** – step-by-step test (DNS → ping → port → protocol → test value) that explains what is wrong, plus a diagnostics page with read durations, write rates, buffer and recent errors.
+- **Connection test and diagnostics** – step-by-step test (DNS → ping → port → protocol → test value) that explains what is wrong, plus a diagnostics page with read durations, write rates, buffer, database utilization and recent errors, and a "database almost full" notification.
 - **Configuration backup** – daily automatic backup, download, upload and one-click restore; optional separate folder (`BACKUP_DIR`) and an additional, AES-encrypted copy on SMB, S3 or WebDAV. Own device templates can be exported and imported as JSON.
 - **Grafana dashboards** – ready to import for InfluxDB, PostgreSQL, MariaDB and MSSQL in [grafana/](grafana/README.md).
 - **8 languages** – Deutsch, English, Français, Italiano, Español, Nederlands, Polski, Čeština; per user, defaults to the browser language. [Contributions welcome](#languages).
@@ -97,6 +97,7 @@ Then: **Databases → + New database**, **+ New connection**, *Search variables*
 | `WEBUI_USER` / `WEBUI_PASSWORD` | – | Emergency admin, works even if the domain is unreachable. Leave empty if not needed |
 | `SESSION_HOURS` | `12` | Session timeout |
 | `BUFFER_MAX_MB` | `3072` | Disk buffer per database |
+| `INTERNAL_DB` | `1` | `0` = do not create the internal SQLite database on a fresh install |
 | `ALLOWED_HOSTS` | – | Accept only these host names |
 | `UPDATE_CHECK` | `1` | `0` disables the GitHub version check |
 | `PUID` / `PGID` | `99` / `100` | User the container runs as |

@@ -27,7 +27,7 @@
       
       
       <link rel="icon" href="../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -57,7 +57,7 @@
       
     
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -799,7 +799,7 @@
   <span class="md-ellipsis">
     
   
-    Smart Home: Shelly, Tasmota, Home Assistant, IP-Symcon
+    Smart Home: Shelly, Tasmota, Home Assistant, IP-Symcon, Creality
   
 
     
@@ -1842,7 +1842,7 @@
 </table>
 <ul>
 <li>Reiter <strong>Benutzer</strong>: anlegen, sperren, Passwort zurücksetzen, Rolle ändern. Jeder kann sein Passwort ändern (mind. 8 Zeichen). Passwörter nur als Hash (PBKDF2-HMAC-SHA256, 600.000 Runden; ältere Hashes werden bei der nächsten Anmeldung automatisch umgestellt).</li>
-<li>Nach 5 Fehlversuchen ist der Benutzername 5 Minuten gesperrt (20 Fehlversuche je IP). Sitzungen laufen nach 12 h ohne Nutzung ab (<code>SESSION_HOURS</code>).</li>
+<li>Nach 5 Fehlversuchen ist der Benutzername 5 Minuten gesperrt (20 Fehlversuche je IP), auf der Anmeldeseite und bei HTTP-Basic gemeinsam. <code>DOMÄNE\benutzer</code> und <code>benutzer@domäne</code> zählen wie <code>benutzer</code>; eine erfolgreiche Anmeldung hebt die IP-Sperre nicht auf. Sitzungen laufen nach 12 h ohne Nutzung ab (<code>SESSION_HOURS</code>).</li>
 <li><strong>Änderungsprotokoll:</strong> Anmeldungen, Fehlversuche und jede Änderung mit Benutzer und Zeit (letzte 5000 Einträge).</li>
 <li>Der letzte aktive Admin kann nicht gelöscht, gesperrt oder herabgestuft werden.</li>
 <li><strong>API-Tokens</strong> für Skripte, n8n und KI-Assistenten legt der Admin unter <strong>Benutzer → API-Tokens</strong> an, siehe <a href="../api/">REST-API und Tokens</a>.</li>

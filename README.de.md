@@ -6,10 +6,10 @@ Liest Werte aus Geräten und schreibt sie in eine oder mehrere Datenbanken. Läu
 
 * **Quellen (Verbindungen):** Siemens S7 (S7CommPlus), Siemens S7 (PUT/GET), Modbus TCP mit Gerätevorlagen (Wechselrichter SMA, Fronius, SolarEdge/SunSpec, Huawei, Kostal, Victron, Sungrow, SolaX, GoodWe, Growatt; Zähler Eastron; Wallboxen KEBA, Alfen, Phoenix/Wallbe, Webasto, Mennekes; Wärmepumpen Lambda, iDM, Stiebel Eltron, Nibe), Modbus RTU (RS485), MQTT, OPC UA, BACnet/IP, EtherNet/IP (Allen-Bradley, Omron), SNMP, Fronius (Solar API), KEBA-Wallbox (UDP), go-e Charger, evcc, HTTP/REST (JSON), Shelly, Tasmota, Home Assistant, IP-Symcon, Creality-3D-Drucker (K1/K2), KNX (KNXnet/IP), Stromzähler-Lesekopf (SML/D0, USB/TCP/WLAN), Wasserzähler (AI-on-the-Edge), SQL-Abfragen (MSSQL/MariaDB/PostgreSQL), berechnete Variablen (Formeln, auch mit `integral`/`delta`/`mean`), Simulator
 * **Geräteliste:** alle unterstützten Geräte mit Schnittstelle und Teststand stehen in [GERAETE.md](GERAETE.md).
-* **Ziele (Datenbanken):** InfluxDB 2.x, Microsoft SQL Server, MariaDB/MySQL, PostgreSQL – pro Verbindung auswählbar
+* **Ziele (Datenbanken):** **interne Datenbank (SQLite, ohne Server, bei Neuinstallation schon angelegt)**, InfluxDB 2.x, Microsoft SQL Server, MariaDB/MySQL, PostgreSQL – pro Verbindung auswählbar
 * **Verlauf und Benutzer:** Diagramme direkt aus der Datenbank, voreingestellte Ansichten für Betrachter im Browser, Benutzerverwaltung mit Rollen (Admin/Bearbeiter/Betrachter) und Anmeldung mit Active-Directory-Konto
-* **Überwachung:** Verbindungstest in Stufen (DNS → Ping → Port → Protokoll → Testwert) mit Fehlererklärung, Diagnose-Seite (Lesedauern, Schreibraten, Puffer, letzte Fehler), Benachrichtigung bei Störungen, Grenzwert-Alarme und Anomalie-Erkennung (gelerntes Tagesprofil) je Variable
-* **Dashboard und App:** Kacheln mit Live-Werten, Gauges und Verlaufslinien unter `/dashboard`, als App aufs Handy installierbar (PWA)
+* **Überwachung:** Verbindungstest in Stufen (DNS → Ping → Port → Protokoll → Testwert) mit Fehlererklärung, Diagnose-Seite (Lesedauern, Schreibraten, Puffer, Auslastung der Datenbanken, letzte Fehler), Meldung „Datenbank fast voll“, Benachrichtigung bei Störungen, Grenzwert-Alarme und Anomalie-Erkennung (gelerntes Tagesprofil) je Variable
+* **Dashboard und App:** Kacheln mit Live-Werten, Gauges, Verlaufslinien, Energiefluss, Verbrauchsbalken, Zustands-Zeitleiste, Heatmap und Anlagenbild unter `/dashboard`, als App aufs Handy installierbar (PWA)
 * **Android-App** (ohne Google-Dienste, APK am GitHub-Release): Dashboard, Ansichten, Kopplung per QR-Code, Homescreen-Widget und Alarm-Benachrichtigungen (ntfy für Sofort-Push). [Wiki](https://badfrog18.github.io/datacollector/android/)
 * **Berichte:** Verbrauchsberichte als PDF/CSV je Tag, Woche, Monat oder Jahr, zeitgesteuert per Mail, Telegram & Co.
 * **Einheit je Variable** (W, kWh, °C …) in Oberfläche, Alarmen, Berichten, SQL-Spalte bzw. InfluxDB-Tag und Grafana; **Aufbewahrung und Verdichtung** je Datenbank (opt-in)
@@ -89,7 +89,7 @@ Ohne GitHub geht es weiterhin lokal: Ordner nach `/mnt/user/appdata/datacollecto
 
 ## Einrichtung in der WebUI
 
-1. Reiter **Datenbanken → + Neue Datenbank**: Typ wählen (InfluxDB, MSSQL, MariaDB, PostgreSQL), Zugangsdaten eintragen → *Verbindung testen* → *Speichern*. Es können beliebig viele Datenbanken angelegt werden.
+1. Reiter **Datenbanken → + Neue Datenbank**: Typ wählen (Interne Datenbank, InfluxDB, MSSQL, MariaDB, PostgreSQL), Zugangsdaten eintragen → *Verbindung testen* → *Speichern*. Es können beliebig viele Datenbanken angelegt werden. Bei einer Neuinstallation gibt es schon eine **Interne Datenbank** (SQLite, Datei im Datenordner, 1 GB, Aufbewahrung ab Werk an; abschaltbar mit `INTERNAL_DB=0`), dann kann dieser Schritt entfallen.
    InfluxDB-Token unter *Load Data → API Tokens* anlegen (Schreibrecht auf den Bucket genügt).
 2. **+ Neue Verbindung** → Typ wählen (z. B. *Siemens S7 (S7CommPlus)*, *Fronius (Solar API)*, *Modbus TCP*), IP bzw. Zugangsdaten eintragen. Die Hinweise zu den einzelnen Typen stehen weiter unten.
 3. **Variablen suchen** liest die verfügbaren Werte aus dem Gerät (bei der SPS die Symboltabelle, bei Modbus die gewählte Gerätevorlage) – anhaken und übernehmen. Oder **+ Variable** und Adresse eintippen.

@@ -27,7 +27,7 @@
       
       
       <link rel="icon" href="../../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -57,7 +57,7 @@
       
     
     
-    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -799,7 +799,7 @@
   <span class="md-ellipsis">
     
   
-    Smart home: Shelly, Tasmota, Home Assistant, IP-Symcon
+    Smart home: Shelly, Tasmota, Home Assistant, IP-Symcon, Creality
   
 
     
@@ -1848,6 +1848,8 @@
 <ul>
 <li>A <strong>started connection</strong> or <strong>active database</strong> has been failing for longer than the set time (default 5 min). Short glitches that recover by themselves trigger nothing.</li>
 <li>A <strong>buffer</strong> is above the warning threshold.</li>
+<li>A <strong>database is almost full</strong> (fill level adjustable in the Notifications tab, default 90 %, 0 = off), with estimate and all-clear. Applies with a fixed limit: SQL Server and free disk space for the internal database; its configured maximum size does not alert because the oldest values are deleted by design there.</li>
+<li><strong>Storage space in the data folder</strong> is low (less than twice the buffer reserve).</li>
 <li>A <strong>new version</strong> is available (if the update check is on).</li>
 <li>The <strong>automatic configuration backup</strong> failed (<a href="../backup/">Backup</a>).</li>
 <li>A <strong>limit alarm</strong> or an <strong>anomaly</strong> comes or goes (see below).</li>

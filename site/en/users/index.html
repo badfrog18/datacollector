@@ -27,7 +27,7 @@
       
       
       <link rel="icon" href="../../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -57,7 +57,7 @@
       
     
     
-    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -799,7 +799,7 @@
   <span class="md-ellipsis">
     
   
-    Smart home: Shelly, Tasmota, Home Assistant, IP-Symcon
+    Smart home: Shelly, Tasmota, Home Assistant, IP-Symcon, Creality
   
 
     
@@ -1842,7 +1842,7 @@
 </table>
 <ul>
 <li>Tab <strong>Users</strong>: create, lock, reset password, change role. Everyone can change their own password (min. 8 characters). Passwords are stored only as a hash (PBKDF2-HMAC-SHA256, 600,000 rounds; older hashes are upgraded automatically at the next login).</li>
-<li>After 5 failed attempts the user name is locked for 5 minutes (20 failed attempts per IP). Sessions expire after 12 h without use (<code>SESSION_HOURS</code>).</li>
+<li>After 5 failed attempts the user name is locked for 5 minutes (20 failed attempts per IP), shared between the login page and HTTP Basic. <code>DOMAIN\user</code> and <code>user@domain</code> count as <code>user</code>; a successful login does not lift the IP lock. Sessions expire after 12 h without use (<code>SESSION_HOURS</code>).</li>
 <li><strong>Audit log:</strong> logins, failed attempts and every change with user and time (last 5000 entries).</li>
 <li>The last active admin cannot be deleted, locked or demoted.</li>
 <li><strong>API tokens</strong> for scripts, n8n and AI assistants are created by an admin under <strong>Users → API tokens</strong>, see <a href="../api/">REST API and tokens</a>.</li>

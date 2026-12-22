@@ -35,6 +35,19 @@ Keine inkompatiblen Änderungen (kein BREAKING). Bestehende Installationen bleib
 - Android-Widget: bietet nur Kacheln mit genau einer Variable an.
 - **Info-Button** oben rechts in der Oberfläche: zeigt die Änderungen der laufenden Version aus dem mitgelieferten `CHANGELOG.md` (auch ohne Internet), dazu einen Link auf alle Versionen auf GitHub. Ist eine neuere Version bekannt, steht der Hinweis darauf mit im Fenster. Neuer Endpunkt `GET /api/changelog` (Bearbeiter und Admin). `CHANGELOG.md` liegt dafür jetzt im Docker-Image, in der Windows-EXE und bei der Linux-Installation bei.
 
+### Geändert
+- **Festplatten-Puffer für große Anlagen:**
+  - **Freier Speicherplatz:** Der Puffer lässt auf dem Datenträger eine Reserve frei (1 GB, auf kleinen Datenträgern 5 %), weil dort auch die Konfiguration liegt. Reicht der Platz nicht für die eingestellte Größe, verwirft er vorher die ältesten Werte. Füllstand und Warnung („Warnen ab“) beziehen sich dann auf den tatsächlich verfügbaren Platz. Zusätzliche Störmeldung „Speicherplatz im Datenordner“, wenn weniger als das Doppelte der Reserve frei ist. Der Reiter Datenbanken zeigt den freien Platz und einen Hinweis, wenn die eingestellte Größe nicht passt.
+  - **Datei wird verkleinert:** Ist der Puffer leer, gibt die Datei ihren Platz wieder frei (gemessen: 30 GB in 4,5 s, das Lesen der Geräte läuft weiter). Gilt auch für große leere Dateien aus älteren Versionen.
+  - **Schneller Start:** Beim Start werden nicht mehr alle Datensätze gezählt (gemessen mit 200 Mio. Datensätzen, 30 GB: 0,01 s statt 18 s).
+  - Ist der Puffer voll, werden die ältesten Werte in kleinen Schritten verworfen statt 5 % auf einmal.
+  - Bestehende Puffer-Dateien laufen ohne Umwandlung weiter.
+  - Schnittstellen (nur ergänzt): `buffer_mb`, `buffer_limit_mb` und `buffer_disk_limited` in `GET /api/v1/targets` (`usage`) und MCP `list_databases`/`get_diagnostics`; Prometheus `datacollector_target_buffer_limit_bytes`. `buffer_pct` bezieht sich auf `buffer_limit_mb`, das nur bei knappem Speicherplatz unter der eingestellten Größe liegt.
+
+### Behoben
+- Ließ sich der Festplatten-Puffer nicht beschreiben (z. B. Datenträger voll), gingen die Werte sofort verloren. Sie bleiben jetzt im Speicher (bis 200 000 je Datenbank) und werden später erneut gesichert.
+- Ein Fehler beim Löschen aus der Puffer-Datei konnte den Schreib-Thread der Datenbank bis zum Neustart beenden.
+
 ## [0.29.0] – 2026-12-22
 
 Keine inkompatiblen Änderungen (kein BREAKING). Zwei Verhaltenshinweise: Bei SQL im Zeilenformat mit „Eine Tabelle für alle Werte“ erscheinen Werte unter einem früheren Measurement-Namen nicht mehr automatisch im Verlauf (abrufbar über `measurement`), und `collector.db` läuft im WAL-Modus (nicht im laufenden Betrieb von Hand kopieren). Für bestehende SQL-Tabellen den neuen Index auf `zeit` einmalig anlegen (Befehle unter „Geändert“).

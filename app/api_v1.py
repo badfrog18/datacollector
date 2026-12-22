@@ -130,7 +130,11 @@ class DbUsage(BaseModel):
     write_ms_avg: Optional[float] = Field(None, description="Mean duration of the last 60 write batches")
     write_ms_max: Optional[float] = None
     buffered: int = Field(0, description="Records waiting in the buffer")
-    buffer_pct: float = 0
+    buffer_pct: float = Field(0, description="Fill level of the disk buffer relative to buffer_limit_mb")
+    buffer_mb: float = Field(0, description="Disk space used by the buffer")
+    buffer_limit_mb: Optional[float] = Field(None, description="Size the buffer may currently reach: configured size, "
+                                                               "or less if the free disk space does not allow it")
+    buffer_disk_limited: bool = Field(False, description="True = limited by free disk space, not by the configured size")
 
 
 class Target(BaseModel):
@@ -452,7 +456,8 @@ def db_usage(d: Optional[dict]) -> Optional[dict]:
     if not d or not d.get("usage"):
         return None
     return {**d["usage"], **{k: d.get(k) for k in ("rate_in_min", "rate_out_min", "busy_pct", "write_ms_avg",
-                                                   "write_ms_max", "buffered", "buffer_pct")}}
+                                                   "write_ms_max", "buffered", "buffer_pct", "buffer_mb",
+                                                   "buffer_limit_mb", "buffer_disk_limited")}}
 
 
 @router.get("/targets", response_model=list[Target], summary="List databases (without credentials)")

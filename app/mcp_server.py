@@ -358,7 +358,8 @@ async def get_consumption(connection: Annotated[str, Field(description="Connecti
 def list_databases() -> Any:
     """Databases the collector writes to (without credentials), their write state and usage: size_bytes, limit_bytes
     (null = unknown), size_pct, growth_bytes_day, full_in_days (estimate), busy_pct (share of time spent writing) and
-    write_ms_avg/max. usage.error tells why a size is not available, e.g. missing permission."""
+    write_ms_avg/max. buffer_disk_limited = free disk space limits the outage buffer below its configured size
+    (buffer_limit_mb). usage.error tells why a size is not available, e.g. missing permission."""
     tt = api_v1._ctx["target_types"]
     st = {d["id"]: d for d in _ctx["targets_diag"]()}
     out = []
@@ -402,7 +403,8 @@ def get_diagnostics(log_lines: Annotated[int, Field(ge=0, le=100, description="N
                       "error": _err(c.get("error")),
                       "recent_errors": [{"time": api_v1._iso(e["ts"]), "count": e.get("count"), "msg": _err(e.get("msg"))}
                                         for e in (c.get("errors") or [])[-5:]]})
-    dbs = [{k: d.get(k) for k in ("id", "name", "type", "ok", "written", "buffered", "buffer_pct", "dropped",
+    dbs = [{k: d.get(k) for k in ("id", "name", "type", "ok", "written", "buffered", "buffer_pct", "buffer_mb",
+                                  "buffer_limit_mb", "buffer_disk_limited", "dropped",
                                   "rate_out_min", "rate_in_min", "write_ms_avg", "write_ms_max", "busy_pct", "usage")} | {"error": _err(d.get("last_error"))}
            for d in _ctx["targets_diag"]()]
     logs = [{"time": api_v1._iso(e["ts"]), "level": e["level"], "msg": e["msg"]}

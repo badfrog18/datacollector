@@ -127,11 +127,17 @@ def _monitor_states():
             warn = targets_mod.buffer_settings()["warn_pct"]
             pct = st.get("buffer_pct") or 0
             out[f"b{tid}"] = (f"Puffer für „{st['name']}“", pct >= warn,
-                              f"zu {pct:.0f} % gefüllt ({st.get('buffer_mb', 0)} von {st.get('buffer_max_mb', 0):.0f} MB). "
+                              f"zu {pct:.0f} % gefüllt ({st.get('buffer_mb', 0)} von {st.get('buffer_limit_mb', 0):.0f} MB). "
+                              + ("Der freie Speicherplatz begrenzt den Puffer. " if st.get("buffer_disk_limited") else "") +
                               "Ist der Puffer voll, werden die ältesten Werte verworfen.")
             full = usage.full_state(st["name"], st.get("usage"), db_warn, f"s{tid}" in monitor.since)
             if full:
                 out[f"s{tid}"] = full
+    sp = targets_mod.buffer_space()
+    free, reserve = sp["disk_free_mb"], sp["disk_reserve_mb"]
+    out["disk"] = ("Speicherplatz im Datenordner", free is not None and free < 2 * reserve,
+                   f"Nur noch {free} MB frei. Unter {reserve} MB nimmt der Puffer bei einem Datenbank-Ausfall "
+                   "keine weiteren Werte auf die Festplatte.")
     err = backup.last_error()
     out["backup"] = ("Automatische Konfig-Sicherung", bool(err), err)
     rerr = remote_backup.last_error()
@@ -2560,7 +2566,7 @@ class BufferSettings(BaseModel):
 
 @app.get("/api/buffer")
 def get_buffer():
-    return {**targets_mod.buffer_settings(), "dir": targets_mod.buffer_dir()}
+    return {**targets_mod.buffer_settings(), "dir": targets_mod.buffer_dir(), **targets_mod.buffer_space()}
 
 
 @app.put("/api/buffer")

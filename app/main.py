@@ -27,7 +27,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.routing import Route
 from pydantic import BaseModel, Field as PField
 
-from . import adcheck, auth, diag, secretutil, store, updates
+from . import adcheck, auth, diag, secretutil, store, updates, usage
 from .collector import browse_connection, check_variables, manager, test_connection
 from .plugins import REGISTRY, load_plugins
 from .targets import TARGET_TYPES, targets
@@ -79,6 +79,7 @@ async def lifespan(app):
     backup.start(VERSION)
     remote_backup.start()
     retention.start()
+    usage.start()
     report_mod.start(VERSION)
     adcheck.start()
     log.info("Datencollector %s gestartet", VERSION)
@@ -86,6 +87,7 @@ async def lifespan(app):
     backup.stop()
     remote_backup.stop()
     retention.stop()
+    usage.stop()
     report_mod.stop()
     adcheck.stop()
     manager.stop_all()
@@ -1770,6 +1772,7 @@ def update_target(tid: int, t: TargetIn):
     except Exception as e:
         raise HTTPException(400, str(e))
     targets.reload()
+    usage.refresh(tid)
     return {"ok": True}
 
 
@@ -1777,6 +1780,7 @@ def update_target(tid: int, t: TargetIn):
 def delete_target(tid: int):
     store.delete_target(tid)
     retention.forget(tid)
+    usage.forget(tid)
     targets.reload()
     return {"ok": True}
 
@@ -2990,7 +2994,8 @@ def _alarm_feed() -> list[dict]:
 
 
 api_v1.bind(manager=manager, history=_history, stored_fields=_stored_fields, extremes=_extremes, consumption=_consumption, unit_of=_unit_of,
-            target_types=TARGET_TYPES, version=VERSION, alarm_feed=_alarm_feed)
+            target_types=TARGET_TYPES, version=VERSION, alarm_feed=_alarm_feed,
+            targets_diag=targets.diagnostics)
 app.include_router(api_v1.router)
 try:   # MCP-Server (/mcp); fehlt das Paket, läuft der Rest trotzdem
     from . import mcp_server

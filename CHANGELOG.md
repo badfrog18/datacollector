@@ -4,6 +4,17 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+Keine inkompatiblen Änderungen (kein BREAKING). Bestehende Installationen bleiben unverändert.
+
+### Neu
+- **Interne Datenbank (SQLite) als Schreibziel:** Messwerte landen ohne eigenen Datenbankserver in einer Datei im Datenordner (Standard `messwerte.db` neben `collector.db`). Verlauf, Verbrauch, Dashboard-Sparklines, Berichte, REST-API/MCP (`get_history`, `get_summary`, `list_stored_variables`) und Aufbewahrung/Verdichtung funktionieren wie bei den anderen Zielen, mit denselben Grenzen für gleichzeitige Abfragen und 30 s Zeitgrenze je Leseabfrage. Gedacht für den Einstieg und kleine bis mittlere Anlagen; für viele Variablen im Sekundentakt über Jahre bleiben InfluxDB, PostgreSQL oder SQL Server die bessere Wahl.
+  - Kompaktes Format (Tabellen `serien` und `werte`, Zeit in ms UTC), gemessen ca. 26 Byte je Wert: 1,3 Mio. Werte (50 Variablen, 3 Tage im 10-s-Takt) = 34 MB; Verlauf aller 50 Variablen über 3 Tage 0,3 s, exakte Min/Max 0,2 s. Ein erneut geschriebener Wert (gleiche Reihe, gleicher Zeitpunkt, z. B. aus dem Puffer) ersetzt den alten statt doppelt zu landen.
+  - **Höchstgröße** (Standard 1024 MB): Ist sie erreicht, löscht das Ziel die ältesten Werte, bis wieder 10 % frei sind (die letzte Stunde bleibt immer), gibt den Platz in der Datei frei und meldet es im Protokoll. 0 = unbegrenzt.
+  - **Aufbewahrung ab Werk eingeschaltet:** Rohwerte 30 Tage, danach 5-min-Mittel, ab 365 Tagen Stundenmittel, nichts wird nach Alter gelöscht (Zähler: Höchstwert, Text: letzter Wert je Intervall).
+  - **Neuinstallation:** Gibt es beim ersten Start noch keine Verbindung und kein Ziel, legt der Collector „Interne Datenbank“ an, mit bestätigter Aufbewahrung. Das passiert nur einmal; wird das Ziel gelöscht, kommt es nicht wieder. Abschalten mit der Umgebungsvariable `INTERNAL_DB=0`. Mit `INFLUX_URL` wird wie bisher nur InfluxDB angelegt.
+  - Dateiname nur als Name im Datenordner (keine Pfade, Endung `.db`/`.sqlite`/`.sqlite3`, nicht `collector.db`); neue Datei nur für den Collector-Benutzer lesbar (0600). Lesende Abfragen laufen über eine eigene, schreibgeschützte Verbindung.
+  - Hinweis: Die Sicherung der Konfiguration enthält die Messwerte nicht (wie bei den anderen Datenbanken). In Docker liegt die Datei im Volume `/data`.
+
 ## [0.29.0] – 2026-12-22
 
 Keine inkompatiblen Änderungen (kein BREAKING). Zwei Verhaltenshinweise: Bei SQL im Zeilenformat mit „Eine Tabelle für alle Werte“ erscheinen Werte unter einem früheren Measurement-Namen nicht mehr automatisch im Verlauf (abrufbar über `measurement`), und `collector.db` läuft im WAL-Modus (nicht im laufenden Betrieb von Hand kopieren). Für bestehende SQL-Tabellen den neuen Index auf `zeit` einmalig anlegen (Befehle unter „Geändert“).

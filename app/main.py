@@ -39,6 +39,7 @@ from . import collector as collector_mod
 from . import backup
 from . import remote_backup
 from . import retention
+from . import internal_db
 from . import report as report_mod
 from . import dashboard as dash_mod
 from . import dash_data
@@ -68,6 +69,7 @@ async def lifespan(app):
     if not store.list_targets() and os.environ.get("INFLUX_URL"):
         store.create_target({"name": "InfluxDB", "type": "influxdb", "enabled": True,
                              "params": {k: os.environ.get(f"INFLUX_{k.upper()}", "") for k in ("url", "token", "org", "bucket")}})
+    internal_db.seed()   # Neuinstallation: interne Datenbank als Ziel vorschlagen
     targets.reload()
     manager.start_all()
     monitor.start()
@@ -1726,6 +1728,12 @@ def _check_target(t: TargetIn):
     for f in TARGET_TYPES[t.type].fields:
         if f.required and not str(t.params.get(f.key, "")).strip():
             raise HTTPException(400, f"Feld '{f.label}' fehlt")
+    check = getattr(TARGET_TYPES[t.type], "validate", None)
+    if check:
+        try:
+            check(t.params)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
     try:
         retention.cfg(t.params)
     except retention.RetentionError as e:

@@ -124,6 +124,31 @@ def info(t: dict) -> dict | None:
             "measured_at": st["at"], "error": st["error"]}
 
 
+FULL = {"edition": "Am Limit der Express Edition nimmt der SQL Server keine neuen Werte mehr an.",
+        "files": "Ist die Höchstgröße der Datenbankdateien erreicht, nimmt der SQL Server keine neuen Werte mehr an.",
+        "disk": "Ist der Datenträger voll, können keine neuen Werte mehr gespeichert werden."}
+HYST_PCT = 2   # Entwarnung erst so viele Prozentpunkte unter der Schwelle
+
+
+def full_state(name: str, u: dict | None, warn_pct: float, active: bool) -> tuple | None:
+    """Zustand „fast voll“ für die Benachrichtigung (siehe notify.Monitor) oder None, wenn nicht zu überwachen.
+    Die eingestellte Höchstgröße der internen Datenbank zählt nicht: dort bleibt die Datei planmäßig bei 90–100 %,
+    weil der Collector die ältesten Werte löscht."""
+    if not warn_pct or not u or u.get("size_pct") is None or u.get("limit_kind") not in FULL:
+        return None
+    pct = u["size_pct"]
+    gb = 1024 ** 3
+    level = f"Datenbank „{name}“ ist zu {pct:.0f} % belegt ({u['size_bytes'] / gb:.1f} von {u['limit_bytes'] / gb:.1f} GB)."
+    lines = [level, FULL[u["limit_kind"]]]
+    d = u.get("full_in_days")
+    if d is not None:
+        lines.insert(1, "Voll in weniger als 1 Tag" if d < 1 else f"Voll in ca. {d:.0f} Tagen")
+    title = f"Datenbank „{name}“ fast voll"
+    # Name wie bei „Puffer für …“: die Android-App hängt „gestört“ an
+    return (f"Speicherplatz für „{name}“", pct >= (warn_pct - HYST_PCT if active else warn_pct), " ".join(lines),
+            {"title": title, "body": "\n".join(lines), "ok_title": f"Datenbank „{name}“ hat wieder Platz", "ok_body": level})
+
+
 def refresh(tid):
     """Einstellungen geändert: Größe gleich neu abfragen."""
     with _lock:

@@ -169,6 +169,7 @@
         <label>Melden nach Störung von (Minuten)<input name="delay_min" type="number" step="0.5" min="0">
           <span class="help">Kurze Aussetzer, die sich von selbst erholen, lösen nichts aus.</span></label>
         <label>Erinnerung alle (Stunden)<input name="repeat_h" type="number" step="0.5" min="0"><span class="help">0 = nur einmal</span></label>
+        <label>Warnen, wenn eine Datenbank voll ist zu (%)<input name="db_warn_pct" type="number" step="1" min="0" max="100"><span class="help">0 = aus. Gilt, wenn eine feste Grenze bekannt ist: SQL Server (Express Edition oder Höchstgröße der Dateien) und freier Speicher bei der internen Datenbank.</span></label>
         <label>Sprache der Meldungen<select name="lang" translate="no"></select></label>
         <label class="inline full"><input type="checkbox" name="recovery"> Entwarnung senden, wenn es wieder läuft</label>
         <div class="full row"><button class="primary">Speichern</button></div>

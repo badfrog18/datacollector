@@ -1143,6 +1143,7 @@ class MssqlTarget(SqlTarget):
                 tags NVARCHAR(MAX) NULL,
                 einheit NVARCHAR(16) NULL);
             CREATE INDEX [ix_{t}_feld_zeit] ON [{t}] (measurement, feld, zeit);
+            CREATE INDEX [iz_{t}] ON [{t}] (zeit);
             END"""]
 
     def _create_wide_sql(self, t):
@@ -1153,6 +1154,7 @@ class MssqlTarget(SqlTarget):
                 verbindung NVARCHAR(200) NOT NULL,
                 tags NVARCHAR(MAX) NULL);
             CREATE INDEX [ix_{t}_zeit] ON [{t}] (verbindung, zeit);
+            CREATE INDEX [iz_{t}] ON [{t}] (zeit);
             END"""]
 
 
@@ -1191,7 +1193,8 @@ class MariaDbTarget(SqlTarget):
                 wert_text VARCHAR(1000) NULL,
                 tags TEXT NULL,
                 einheit VARCHAR(16) NULL,
-                INDEX ix_feld_zeit (measurement(100), feld(100), zeit)
+                INDEX ix_feld_zeit (measurement(100), feld(100), zeit),
+                INDEX iz_zeit (zeit)
             ) CHARACTER SET utf8mb4"""]
 
     def _create_wide_sql(self, t):
@@ -1200,7 +1203,8 @@ class MariaDbTarget(SqlTarget):
                 zeit DATETIME(3) NOT NULL,
                 verbindung VARCHAR(200) NOT NULL,
                 tags TEXT NULL,
-                INDEX ix_zeit (verbindung(100), zeit)
+                INDEX ix_zeit (verbindung(100), zeit),
+                INDEX iz_zeit (zeit)
             ) CHARACTER SET utf8mb4"""]
 
 
@@ -1242,7 +1246,8 @@ class PostgresTarget(SqlTarget):
                 wert_text VARCHAR(1000) NULL,
                 tags JSONB NULL,
                 einheit VARCHAR(16) NULL)""",
-                f'CREATE INDEX IF NOT EXISTS "ix_{t}_feld_zeit" ON "{t}" (measurement, feld, zeit)']
+                f'CREATE INDEX IF NOT EXISTS "ix_{t}_feld_zeit" ON "{t}" (measurement, feld, zeit)',
+                f'CREATE INDEX IF NOT EXISTS "iz_{t}" ON "{t}" (zeit)']   # Aufbewahrung: Bereich nur nach zeit
 
     def _create_wide_sql(self, t):
         t = t.lower()
@@ -1251,7 +1256,8 @@ class PostgresTarget(SqlTarget):
                 zeit TIMESTAMPTZ NOT NULL,
                 verbindung VARCHAR(200) NOT NULL,
                 tags JSONB NULL)""",
-                f'CREATE INDEX IF NOT EXISTS "ix_{t}_zeit" ON "{t}" (verbindung, zeit)']
+                f'CREATE INDEX IF NOT EXISTS "ix_{t}_zeit" ON "{t}" (verbindung, zeit)',
+                f'CREATE INDEX IF NOT EXISTS "iz_{t}" ON "{t}" (zeit)']
 
 
 # MSSQL: Benutzer optional (Windows-Anmeldung)

@@ -458,9 +458,7 @@ class SqlBackend:
                     val = mx if (verb, feld) in meters else avg
                     rows.append((self._p(float(ts)), meas, verb, feld, float(val), None, self._tags(tags), *u))
                 names = "zeit, measurement, verbindung, feld, wert_num, wert_text, tags" + (", einheit" if unit else "")
-                cur.execute(f"DELETE FROM {q(t)} {where}", rng)
-                cur.executemany(f"INSERT INTO {q(t)} ({names}) VALUES ({','.join([ph] * (8 if unit else 7))})", rows)
-                c.commit()
+                self._replace(c, cur, t, where, rng, [x.strip() for x in names.split(",")], rows)
                 return n, len(rows)
             cols = self.t._existing_cols(cur, t)
             text = self.t._text_cols.get(t, set())
@@ -499,16 +497,33 @@ class SqlBackend:
                 n_vals += sum(v is not None for v in vals)
                 rows.append((self._p(float(ts)), verb, self._tags(tags), *vals))
             names = ["zeit", "verbindung", "tags", *[real for _, real in data]]
-            cur.execute(f"DELETE FROM {q(t)} {where}", rng)
-            cur.executemany(f"INSERT INTO {q(t)} ({','.join(q(x) for x in names)}) VALUES ({','.join([ph] * len(names))})",
-                            rows)
-            c.commit()
+            self._replace(c, cur, t, where, rng, names, rows)
             return n, len(rows)
         except Exception:
             c.rollback()
             raise
         finally:
             cur.close()
+
+    def _replace(self, c, cur, t, where, rng, names, rows):
+        """Abschnitt in einer Transaktion löschen und verdichtet neu schreiben. MSSQL per Bulk Copy (wie beim
+        normalen Schreiben; executemany schafft dort ~300 Zeilen/s und hielte die Sperren minutenlang). Scheitert
+        Bulk Copy, wird alles zurückgerollt und der Abschnitt per INSERT geschrieben."""
+        from .targets import SqlTarget, _BcpFailed
+        for bcp in ((True, False) if getattr(self.t, "_bcp", None) is not None else (False,)):
+            cur.execute(f"DELETE FROM {self.t.q(t)} {where}", rng)
+            try:
+                if bcp:
+                    self.t._insert(cur, t, names, rows)
+                else:
+                    SqlTarget._insert(self.t, cur, t, names, rows)
+            except _BcpFailed as e:
+                c.rollback()
+                log.info("Verdichtung %s: Bulk Copy nicht möglich (%s), schreibe per INSERT", t, e)
+                self.t._prepare_session(cur)
+                continue
+            c.commit()
+            return
 
     @staticmethod
     def _tags(v):

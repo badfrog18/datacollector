@@ -91,6 +91,32 @@ def state() -> dict:
             "can_install": can_install() and newer, "howto": HOWTO.get(kind(), ""), "newer": newer, **last, **st}
 
 
+CHANGELOG_URL = f"https://github.com/{REPO}/blob/main/CHANGELOG.md"
+RELEASES_URL = f"https://github.com/{REPO}/releases"
+_changelog: dict | None = None
+
+
+def _changelog_path() -> str:
+    """CHANGELOG.md liegt neben dem Ordner app (Docker, Linux, Python) bzw. im EXE-Paket."""
+    base = getattr(sys, "_MEIPASS", None) or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(base, "CHANGELOG.md")
+
+
+def changelog() -> dict:
+    """Änderungen der laufenden Version aus dem mitgelieferten CHANGELOG.md (offline, einmal gelesen)."""
+    global _changelog
+    if _changelog is None:
+        notes = ""
+        try:
+            with open(_changelog_path(), encoding="utf-8") as f:
+                m = re.search(rf"^## \[{re.escape(_version)}\][^\n]*\n(.*?)(?=^## \[|\Z)", f.read(), re.S | re.M)
+            notes = m.group(1).strip()[:50000] if m else ""
+        except OSError as e:
+            log.info("CHANGELOG.md nicht lesbar: %s", e)
+        _changelog = {"version": _version, "notes": notes, "url": CHANGELOG_URL, "releases": RELEASES_URL}
+    return _changelog
+
+
 def _session():
     import requests
     s = requests.Session()

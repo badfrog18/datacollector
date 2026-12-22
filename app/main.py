@@ -2895,6 +2895,11 @@ def service_worker():
 
 
 # ---------- Updates ----------
+@app.get("/api/changelog")
+def api_changelog():
+    return updates.changelog()
+
+
 @app.get("/api/update")
 def api_update():
     return updates.state()

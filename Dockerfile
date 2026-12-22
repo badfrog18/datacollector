@@ -7,6 +7,7 @@ WORKDIR /opt/datacollector
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
+COPY CHANGELOG.md ./
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 
 VOLUME /data

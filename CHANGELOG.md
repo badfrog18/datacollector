@@ -4,6 +4,9 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+### Neu
+- **Info-Button** oben rechts in der Oberfläche: zeigt die Änderungen der laufenden Version aus dem mitgelieferten `CHANGELOG.md` (auch ohne Internet), dazu einen Link auf alle Versionen auf GitHub. Ist eine neuere Version bekannt, steht der Hinweis darauf mit im Fenster. Neuer Endpunkt `GET /api/changelog` (Bearbeiter und Admin). `CHANGELOG.md` liegt dafür jetzt im Docker-Image, in der Windows-EXE und bei der Linux-Installation bei.
+
 ## [0.29.0] – 2026-12-22
 
 Keine inkompatiblen Änderungen (kein BREAKING). Zwei Verhaltenshinweise: Bei SQL im Zeilenformat mit „Eine Tabelle für alle Werte“ erscheinen Werte unter einem früheren Measurement-Namen nicht mehr automatisch im Verlauf (abrufbar über `measurement`), und `collector.db` läuft im WAL-Modus (nicht im laufenden Betrieb von Hand kopieren). Für bestehende SQL-Tabellen den neuen Index auf `zeit` einmalig anlegen (Befehle unter „Geändert“).

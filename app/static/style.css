@@ -157,3 +157,4 @@ header{flex-wrap:wrap}
 }
 #tokExample{white-space:pre-wrap;word-break:break-all}
 @media (max-width:760px){.usermenu{flex-wrap:wrap;min-width:0;max-width:100%}.qrbox{flex-direction:column}.qrbox>div{width:100%}pre{white-space:pre-wrap;word-break:break-word}}
+.infodlg{width:min(860px,95vw);max-height:85vh}.infodlg h3{margin:12px 0 4px}.changelog{font-size:13px;line-height:1.45;overflow-wrap:anywhere}.changelog h4{margin:14px 0 4px}.changelog ul{margin:4px 0;padding-left:20px}.changelog li{margin:2px 0}

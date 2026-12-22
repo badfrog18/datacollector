@@ -26,6 +26,9 @@ Keine inkompatiblen Änderungen (kein BREAKING). Zwei Verhaltenshinweise: Bei SQ
 - SQL-Spaltenformat: Verlauf fragt alle Variablen in einer Abfrage ab statt einer je Variable. InfluxDB: Schreiben nutzt die Verbindung weiter (Keep-Alive statt neuer Verbindung je Stapel).
 - **MCP `get_history`:** Min/Max in `stats` sind jetzt die echten Extremwerte aller gespeicherten Werte (bisher aus den Mittelwerten je Raster, kurze Spitzen gingen dabei verloren), dazu `min_time`/`max_time` und `n` = Anzahl gespeicherter Werte. Neu `min_max=true` liefert Punkte als `[Zeit, Mittel, Min, Max]`.
 
+### Offene Punkte (Sicherheit)
+- Pillow 13.0.0 hat eine bekannte Schwachstelle (CVE-2026-137940, niedrig). Die betroffene Funktion nutzt der Collector nicht; ein korrigiertes Pillow-Release gibt es noch nicht, Update folgt, sobald verfügbar.
+
 ### Abhängigkeiten
 - Dependabot #63–#68 gebündelt: `uvicorn[standard]` 0.56 → 0.58, `bacpypes3` 0.1 → 0.2 (weiter MIT; BACnet-Tests mit lokalem Testgerät grün). GitHub Actions: `upload-artifact` v4 → v7.0.2, `upload-pages-artifact` 5.0.1, `action-gh-release` v2 → v3.0.6, `build-push-action` v6 → v7.4.0 (alle nur Umstieg auf Node 24, keine genutzten Eingaben entfallen), weiter auf Commit-SHAs gepinnt.
 

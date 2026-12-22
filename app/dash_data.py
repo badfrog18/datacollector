@@ -120,12 +120,14 @@ def _state(p, thr):
     return ("m", min(1.0, max(0.0, frac)))
 
 
-def timeline(points: list[list], start: float, end: float, bucket: int, thr: float = 0.5) -> dict:
+def timeline(points: list[list], start: float, end: float, bucket: int, thr: float = 0.5,
+             max_gap: float | None = None) -> dict:
     """Ein/Aus-Abschnitte aus Rasterwerten agg="stats" ([[ts_ms, mittel, min, max, n], ...], darf vor start beginnen).
 
     Lücken (Aufzeichnung nur bei Änderung) füllt der Zustand, der danach wieder gemeldet wird; ist das ein
     gemischtes Raster, gilt der Zustand davor. Ein Raster mit Wechsel darin heißt "gemischt": Laufzeit dann
     anteilig und Starts geschätzt ("approx").
+    Lücken länger als max_gap Sekunden bleiben „keine Daten“ (Verbindung oder Collector war weg).
     -> {"seg": [[von_ms, bis_ms, zustand(0/1/2/None), anteil]], "on_s", "starts", "approx"}"""
     b_ms = bucket * 1000
     s_ms, e_ms = start * 1000, end * 1000
@@ -137,11 +139,12 @@ def timeline(points: list[list], start: float, end: float, bucket: int, thr: flo
         if raw and a > raw[-1][1]:   # Lücke füllen
             prev = raw[-1][2]
             fill = st if st in (0, 1) else prev
-            if fill == "m":
+            if fill == "m" or (max_gap is not None and (a - raw[-1][1]) / 1000 > max_gap):
                 fill = None
             raw.append((raw[-1][1], a, fill, 1.0 if fill == 1 else 0.0))
         raw.append((a, a + b_ms, st, fr))
-    if raw and raw[-1][1] < e_ms and raw[-1][2] in (0, 1):   # bis jetzt fortschreiben
+    if raw and raw[-1][1] < e_ms and raw[-1][2] in (0, 1) \
+            and (max_gap is None or (e_ms - raw[-1][1]) / 1000 <= max_gap):   # bis jetzt fortschreiben
         last = raw[-1]
         raw.append((last[1], e_ms, last[2], last[3]))
     on_s, starts, approx = 0.0, 0, False

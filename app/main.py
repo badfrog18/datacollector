@@ -2186,7 +2186,7 @@ def dashboards_list(request: Request):
     items = dash_mod.visible(dash_mod.load(), role)
     out = {"items": items, "can_edit": edit,
            "max_tiles": dash_mod.MAX_TILES, "ranges": list(dash_mod.RANGES),
-           "images": {i: m for i in sorted(dash_mod.images_used(items)) if (m := dash_images.meta(i))}}
+           "images": dash_images.metas(dash_mod.images_used(items))}
     if edit:
         out["targets"] = [{"id": t["id"], "name": t["name"]} for t in store.list_targets() if t["id"] in _history_target_ids()]
     return out
@@ -2235,8 +2235,12 @@ async def dashboards_image_upload(request: Request, filename: str = ""):
         raw += chunk
         if len(raw) > dash_images.MAX_BYTES:
             raise HTTPException(413, "Bild zu groß (höchstens 2 MB)")
+
+    def save():
+        dash_images.gc(dash_mod.images_used())   # Platz schaffen, bevor die Höchstzahl greift
+        return dash_images.save(bytes(raw), filename[:100])
     try:
-        return await run_in_threadpool(dash_images.save, bytes(raw), filename[:100])
+        return await run_in_threadpool(save)
     except dash_images.ImageError as e:
         raise HTTPException(400, str(e)) from None
 
@@ -2307,7 +2311,7 @@ async def _dash_extra(target: int, t: dict, idx: dict, now: float) -> dict:
     refs = [dash_mod.var_ref(x["c"], x["f"], idx) for x in t["items"]] if t["kind"] == "timeline" \
         else [dash_mod.var_ref(t["c"], t["f"], idx)]
     mcfg = [meter_mod.active((r[2].get("meter") or {})) and (r[2].get("meter") or {}) for r in refs if r]
-    key = dash_data.cache_key(target, t, mcfg)
+    key = dash_data.cache_key(target, t, [[r[0], r[1], _unit_of(r[2]), r[2].get("meter")] if r else None for r in refs])
     hit = dash_data.cache_get(key, now)
     if hit is not None:
         return hit
@@ -2319,7 +2323,8 @@ async def _dash_extra(target: int, t: dict, idx: dict, now: float) -> dict:
         res = await _dash_bars(target, t, refs[0], mcfg[0], now)
     else:
         res = await _dash_heatmap(target, t, refs[0], mcfg[0], now)
-    dash_data.cache_put(key, res, dash_data.ttl(t), now)
+    if all(refs):
+        dash_data.cache_put(key, res, dash_data.ttl(t), now)
     return res
 
 
@@ -2341,15 +2346,30 @@ async def _dash_bars(target, t, ref, mcfg, now):
 
 async def _dash_heatmap(target, t, ref, mcfg, now):
     c, m, v = ref
-    end = meter_mod.bounds(now, now, "stunde")[-1]
+    end = meter_mod.bounds(now, now, "stunde")[0]   # nur volle Stunden, die laufende würde das Mittel drücken
     start = end - t["weeks"] * 7 * 86400
     if mcfg:
-        bars = (await _consumption(target, c, m, [v["name"]], start, end, "stunde")).get(v["name"], [])
-        vals = [(b[0], b[2]) for b in bars]
+        vals, a = [], start
+        while a < end:   # in Stücken: _consumption liefert höchstens 2000 Balken (12 Wochen = 2016 Stunden)
+            b = min(end, a + 4 * 7 * 86400)
+            bars = (await _consumption(target, c, m, [v["name"]], a, b, "stunde")).get(v["name"], [])
+            vals += [(x[0], x[2]) for x in bars]
+            a = b
     else:
         data, _ = await _history(target, c, m, [v["name"]], start, end, max(1, (end - start) / 3600))
         vals = [(p[0] / 1000, p[1]) for p in data.get(v["name"], [])]
     return {"m": dash_data.heatmap(vals), "mode": "meter" if mcfg else "mean", "unit": _unit_of(v)}
+
+
+def _max_gap(conn: dict, var: dict, bucket: int, target: int) -> float | None:
+    """Ab welcher Lücke (s) in der Datenbank ein Zustand als unbekannt gilt; None = nie (nur bei Änderung, ohne Pflichtwert)."""
+    on_change, _, heartbeat = collector_mod.write_policy(conn, var)
+    if on_change and heartbeat <= 0:
+        return None
+    gap = max(3 * collector_mod.var_interval(conn, var), 2 * heartbeat if on_change else 0, 2 * bucket, 60)
+    if ((store.get_target(target) or {}).get("params") or {}).get("ret_enabled"):
+        gap = max(gap, 2 * 3600)   # verdichtete Werte liegen bis zu einer Stunde auseinander
+    return gap
 
 
 async def _dash_timeline(target, t, refs, now):
@@ -2361,6 +2381,8 @@ async def _dash_timeline(target, t, refs, now):
     for i, r in enumerate(refs):
         if r:
             groups.setdefault((r[0], r[1]), []).append((i, r[2]["name"]))
+    conns = {c["name"]: c for c in store.list_connections()}
+    gaps = [_max_gap(conns[r[0]], r[2], bucket, target) if r else None for r in refs]
     rows = [{"error": "Variable nicht gefunden"} if r is None else None for r in refs]
     for (c, m), lst in groups.items():
         t_ = store.get_target(target)
@@ -2374,7 +2396,7 @@ async def _dash_timeline(target, t, refs, now):
         finally:
             tgt.close()
         for i, f in lst:
-            rows[i] = dash_data.timeline(data.get(f, []), start, now, bucket, t.get("thr", 0.5))
+            rows[i] = dash_data.timeline(data.get(f, []), start, now, bucket, t.get("thr", 0.5), gaps[i])
     return {"rows": rows, "start": start * 1000, "end": now * 1000, "bucket_s": bucket}
 
 

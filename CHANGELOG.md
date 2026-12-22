@@ -14,6 +14,19 @@ Keine inkompatiblen Änderungen (kein BREAKING). Bestehende Installationen bleib
   - **Neuinstallation:** Gibt es beim ersten Start noch keine Verbindung und kein Ziel, legt der Collector „Interne Datenbank“ an, mit bestätigter Aufbewahrung. Das passiert nur einmal; wird das Ziel gelöscht, kommt es nicht wieder. Abschalten mit der Umgebungsvariable `INTERNAL_DB=0`. Mit `INFLUX_URL` wird wie bisher nur InfluxDB angelegt.
   - Dateiname nur als Name im Datenordner (keine Pfade, Endung `.db`/`.sqlite`/`.sqlite3`, nicht `collector.db`); neue Datei nur für den Collector-Benutzer lesbar (0600). Lesende Abfragen laufen über eine eigene, schreibgeschützte Verbindung.
   - Hinweis: Die Sicherung der Konfiguration enthält die Messwerte nicht (wie bei den anderen Datenbanken). In Docker liegt die Datei im Volume `/data`.
+- **Neun neue Dashboard-Kacheln.** Alle passen sich der Kachelgröße an und funktionieren mit jeder Datenbank mit Verlauf, auch der internen. Bestehende Dashboards und Exporte bleiben unverändert.
+  - **Energiefluss:** PV, Netz, Batterie (mit Ladestand), Haus und Wallbox mit Pfeilen in Flussrichtung. Vorzeichen je Wert umkehrbar; ohne eigene Variable wird der Hausverbrauch aus der Bilanz berechnet.
+  - **Verbrauchsbalken:** je Stunde, Tag, Woche, Monat oder Jahr, 1 bis 60 Balken, Skala automatisch oder mit festem Min/Max, auf Wunsch mit dem gleich langen Zeitraum davor. Zähler zeigen den Verbrauch, andere Variablen den Mittelwert.
+  - **Mehrere Kurven:** bis zu 6 Variablen in einem Diagramm mit Legende und aktuellem Wert.
+  - **Zustands-Zeitleiste:** bis zu 8 Zeilen über 15 min bis 30 Tage mit Laufzeit und Anzahl der Starts, Schaltschwelle einstellbar (z. B. Leistung über 100 W = ein). Wurde innerhalb eines Zeitrasters (Zeitraum/480) mehrfach geschaltet, sind die Werte geschätzt und mit ≈ markiert. Fehlen Werte (Verbindung weg), bleibt der Abschnitt schraffiert, statt „läuft weiter“ zu zeigen.
+  - **Heatmap:** Mittel je Wochentag und Stunde über 1 bis 12 Wochen.
+  - **Füllstand, Statuslampe** (Farbe, Texte, Umkehrung einstellbar) und **Offene Alarme** (nur Variablen des Dashboards oder alle; Betrachter sehen bei Störungen keine Fehlertexte).
+  - **Anlagenbild mit Werten:** eigenes Bild (PNG, JPEG, WebP, GIF, SVG, höchstens 2 MB, 20 Bilder) hochladen und Werte per Tippen platzieren. Bilder sind in Sicherung und Export enthalten; nicht mehr verwendete werden nach einem Tag gelöscht. SVG mit Skripten, Links, externen Verweisen oder DOCTYPE wird abgelehnt, ausgeliefert wird mit CSP `sandbox`; Betrachter erreichen nur Bilder freigegebener Dashboards.
+  - **MCP und API:** `save_dashboard`/`list_dashboards` kennen alle Kacheltypen. `/api/dashboards/{id}/live` liefert bei Kacheln mit mehreren Variablen `items`, bei Alarmen `alarms`; `/api/dashboards/{id}/spark` zusätzlich `extra` (Balken, Heatmap, Zeitleiste). Bild hochladen: `POST /api/dashboards/images` (Schreib-Token), nicht über MCP.
+  - Die Datenbank-Abfragen eines Dashboards laufen nacheinander und belegen damit nur einen Platz der Grenze aus v0.29.0. Balken, Heatmap und Zeitleiste werden 1 bis 30 Minuten zwischengespeichert, gemeinsam für alle Betrachter.
+- Dashboards: Zeiträume 12 h, 2, 3 und 30 Tage auch für Verlaufslinien.
+- MCP `save_dashboard`: Kacheln behalten beim Ersetzen ihre `id` (vorher neue IDs, das Android-Widget verlor dadurch seine Auswahl).
+- Android-Widget: bietet nur Kacheln mit genau einer Variable an.
 
 ## [0.29.0] – 2026-12-22
 

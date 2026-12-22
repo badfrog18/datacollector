@@ -280,7 +280,7 @@ function bars(t, L, warn, sz) {
   if (!E || E.error || !E.bars) return loading(E);
   const cur = E.bars, prev = E.prev || [], all = [...cur, ...prev].map(b => b[2]).filter(num);
   const lo = t.min ?? Math.min(0, ...all), hi = t.max ?? (all.length ? Math.max(lo + 1e-9, niceMax(Math.max(...all))) : 1);
-  const H = Math.max(40, sz.h - 34), W = sz.w, pl = W > 160 ? 36 : 0, pb = H > 60 ? 13 : 0, pw = W - pl, ph = H - pb - 4;
+  const H = Math.max(36, sz.h - 40), W = sz.w, pl = W > 160 ? 36 : 0, pb = H > 60 ? 13 : 0, pw = W - pl, ph = H - pb - 4;
   const n = cur.length || 1, step = pw / n, bw = Math.max(1, step * (prev.length ? 0.55 : 0.72));
   const Y = v => 4 + ph - (Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo || 1) * ph, y0 = Y(Math.max(lo, 0));
   const rect = (v, x, w, cls) => num(v) ? `<rect class="${cls}" x="${x.toFixed(1)}" y="${Math.min(Y(v), y0).toFixed(1)}" width="${w.toFixed(1)}" height="${Math.max(v ? 1 : 0, Math.abs(Y(v) - y0)).toFixed(1)}"/>` : "";
@@ -362,7 +362,7 @@ function timeline(t, L, warn, sz) {
   const E = EXTRA[t.id];
   if (!E || E.error || !E.rows) return loading(E);
   const span = E.end - E.start, live = L.items || [], n = t.items.length;
-  const wide = sz.w > 260, rh = Math.max(14, Math.min(44, Math.floor((sz.h - 16) / n)));
+  const wide = sz.w > 260, rh = Math.max(14, Math.min(64, Math.floor((sz.h - 16) / n)));
   const pct = ms => ((ms - E.start) / span * 100).toFixed(2);
   const rows = t.items.map((x, i) => {
     const r = E.rows[i] || {}, l = live[i] || {};
@@ -399,7 +399,10 @@ function flow(t, L) {
     const toHub = r === "pv" || r === "grid" || r === "bat" ? x > 0 : x < 0;
     const [a, b] = toHub ? [p, hub] : [hub, p];
     const w = act ? (1.5 + 3 * Math.sqrt(Math.abs(x) / mx)).toFixed(1) : 1.5;
-    lines += `<path class="fl f-${r}${act ? " act" : ""}" d="M${a[0]},${a[1]}L${b[0]},${b[1]}" style="stroke-width:${w}"/>`;
+    // Pfeilspitze auf halber Strecke, damit die Richtung auch ohne Animation erkennbar ist
+    const deg = (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI).toFixed(1), q = toHub ? 0.62 : 0.5;
+    const arrow = act ? `<path class="fa f-${r}" d="M-5,-5.5L6,0L-5,5.5Z" transform="translate(${(a[0] + (b[0] - a[0]) * q).toFixed(1)},${(a[1] + (b[1] - a[1]) * q).toFixed(1)}) rotate(${deg})"/>` : "";
+    lines += `<path class="fl f-${r}${act ? " act" : ""}" d="M${a[0]},${a[1]}L${b[0]},${b[1]}" style="stroke-width:${w}"/>${arrow}`;
     const st = by[r].state && by[r].state !== "ok" ? T(STATE_LBL[by[r].state] || "") : "";
     const soc = r === "bat" && by.soc && num(by.soc.value) ? ` ${fmt({dec: 0}, by.soc.value)} %` : "";
     circ += `<g class="fn f-${r}${st ? " st" : ""}"><title>${esc((by[r].label || T(ROLE_SHORT[r])) + (by[r].calc ? " (" + T("berechnet") + ")" : "") + (st ? ": " + st : ""))}</title>
@@ -420,7 +423,7 @@ function picture(t, L) {
     const val = fmt({dec: x.dec}, l.value) + (l.value != null ? unitTxt(l.unit) : "");
     return `<text class="${bad ? "bad" : ""}" x="${(x.x / 100 * m.w).toFixed(1)}" y="${(x.y / 100 * m.h).toFixed(1)}" font-size="${fs.toFixed(1)}" stroke-width="${(fs / 4).toFixed(1)}"><title>${esc(x.c + " · " + x.f + (bad ? ": " + T(STATE_LBL[l.state] || l.state) : ""))}</title>${x.label ? `<tspan class="plbl">${esc(x.label)} </tspan>` : ""}${esc(val)}</text>`;
   }).join("");
-  return `<svg class="pic notr" viewBox="0 0 ${m.w} ${m.h}" preserveAspectRatio="xMidYMid meet"><image href="/api/dashboards/images/${encodeURIComponent(t.img)}" width="${m.w}" height="${m.h}"/>${txt}</svg>`;
+  return `<svg class="pic notr" viewBox="0 0 ${m.w} ${m.h}" preserveAspectRatio="xMidYMid meet"><rect class="pbg" width="${m.w}" height="${m.h}"/><image href="/api/dashboards/images/${encodeURIComponent(t.img)}" width="${m.w}" height="${m.h}"/>${txt}</svg>`;
 }
 
 // ---------- Offene Alarme ----------

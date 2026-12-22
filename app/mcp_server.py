@@ -431,10 +431,12 @@ def list_dashboards() -> Any:
     starts), flow (energy flow, items with role) and image (picture with values at x/y %) use 'items'; alarms shows
     open alarms. w/h = width 1-4 / height 1-3, min/max = scale, lo/hi = warning limits, dec = decimals (-1 = auto).
     'target' is the database id for everything read from the database."""
+    from . import dash_images
     from . import dashboard as dash_mod
     u = _user()
     return {"items": dash_mod.visible(dash_mod.load(), u["role"]), "max_tiles": dash_mod.MAX_TILES,
-            "ranges_s": list(dash_mod.RANGES), "kinds": list(dash_mod.KINDS)}
+            "ranges_s": list(dash_mod.RANGES), "kinds": list(dash_mod.KINDS),
+            "images": list(dash_images.metas(dash_mod.images_used()).values())}
 
 
 # ---------------------------------------------------------------- Konfig-Werkzeuge (Schreib-Token)
@@ -709,6 +711,8 @@ class DashItem(BaseModel):
 
 
 class DashTile(BaseModel):
+    id: str = Field("", max_length=8, description="Tile id from list_dashboards; keep it when replacing a dashboard "
+                                                  "(the Android widget refers to it), empty for new tiles")
     c: str = Field("", max_length=200, description="Connection name (single-variable kinds)")
     f: str = Field("", max_length=200, description="Variable name (single-variable kinds)")
     kind: str = Field("value", pattern="^(value|gauge|spark|lamp|level|bars|heatmap|multi|timeline|flow|image|alarms)$")
@@ -742,7 +746,7 @@ def save_dashboard(name: Annotated[str, Field(min_length=1, max_length=100)],
                    id: Annotated[str, Field(max_length=20, description="Id of an existing dashboard to replace "
                                                                        "(empty = new)")] = "",
                    shared: Annotated[bool, Field(description="Visible for viewers too")] = True,
-                   target: Annotated[Optional[int], Field(description="Database id for sparklines (see "
+                   target: Annotated[Optional[int], Field(description="Database id for sparklines, curves, bars, heatmap, timeline (see "
                                                                       "list_databases, needs history)")] = None) -> Any:
     """Create or replace a dashboard (same checks as in the web UI). With id, the whole dashboard is replaced: pass
     all tiles (get them from list_dashboards). Variables are given by connection and variable name."""

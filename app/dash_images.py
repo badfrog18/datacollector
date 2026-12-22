@@ -21,7 +21,7 @@ from . import store
 PREFIX = "dash_image:"
 MAX_BYTES = 2 * 1024 * 1024
 MAX_PX = 8000
-MAX_IMAGES = 50
+MAX_IMAGES = 20         # zusammen höchstens 40 MB: passt noch in Export/Import und Sicherung
 KEEP_UNUSED_S = 86400   # hochgeladen, aber (noch) in keiner Kachel: einen Tag aufheben
 HEADERS = {   # beim Ausliefern
     "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
@@ -32,7 +32,7 @@ HEADERS = {   # beim Ausliefern
 _SVG_BAD_TAGS = {"script", "foreignobject", "iframe", "embed", "object", "audio", "video", "canvas", "handler",
                  "listener", "set", "animate", "animatemotion", "animatetransform", "animatecolor", "a"}
 _DATA_IMG = re.compile(r"data:image/(png|jpeg|jpg|gif|webp);base64,", re.I)
-_CSS_BAD = re.compile(r"@import|expression\s*\(|javascript:|url\s*\(\s*['\"]?(?!#|data:image/(png|jpeg|jpg|gif|webp);)", re.I)
+_CSS_BAD = re.compile(r"@import|expression\s*\(|javascript:|url\s*\((?!\s*['\"]?(#|data:image/(png|jpeg|jpg|gif|webp);))", re.I)
 _LEN = re.compile(r"^\s*([0-9]*\.?[0-9]+)\s*(px)?\s*$")
 
 
@@ -92,7 +92,7 @@ def _svg(data: bytes) -> tuple[int, int]:
 def _raster(data: bytes) -> tuple[str, int, int]:
     from PIL import Image
     try:
-        with Image.open(io.BytesIO(data)) as im:   # liest nur den Kopf, entpackt nichts
+        with Image.open(io.BytesIO(data), formats=("PNG", "JPEG", "WEBP", "GIF")) as im:   # liest nur den Kopf, entpackt nichts
             fmt, (w, h) = im.format, im.size
             im.verify()
     except Exception:
@@ -137,11 +137,11 @@ def save(data: bytes, name: str = "", now: float | None = None) -> dict:
     mime, w, h = validate(data)
     iid = hashlib.sha256(data).hexdigest()[:16]
     meta = {"id": iid, "mime": mime, "w": w, "h": h, "name": str(name or "")[:100], "size": len(data)}
-    if get(iid) is None:
-        if len(_keys()) >= MAX_IMAGES:
-            raise ImageError(f"Höchstens {MAX_IMAGES} Bilder – nicht mehr verwendete werden nach einem Tag gelöscht")
-        store.set_setting(PREFIX + iid, {**meta, "ts": time.time() if now is None else now,
-                                         "data": base64.b64encode(data).decode()})
+    keys = _keys()
+    if PREFIX + iid not in keys and len(keys) >= MAX_IMAGES:
+        raise ImageError(f"Höchstens {MAX_IMAGES} Bilder – nicht mehr verwendete werden nach einem Tag gelöscht")
+    store.set_setting(PREFIX + iid, {**meta, "ts": time.time() if now is None else now,
+                                     "data": base64.b64encode(data).decode()})
     return meta
 
 
@@ -149,9 +149,20 @@ def get(iid: str) -> dict | None:
     return store.get_setting(PREFIX + iid) if re.fullmatch(r"[0-9a-f]{16}", iid or "") else None
 
 
-def meta(iid: str) -> dict | None:
-    d = get(iid)
-    return {k: d[k] for k in ("id", "mime", "w", "h", "name", "size")} if d else None
+_META: dict = {}   # ID = Inhalt, die Angaben ändern sich also nie
+
+
+def metas(ids) -> dict[str, dict]:
+    """{id: {id, mime, w, h, name, size}} der vorhandenen Bilder, ohne jedes Mal alle Bilddaten zu lesen."""
+    have, out = set(_keys()), {}
+    for iid in sorted(ids):
+        if PREFIX + iid not in have:
+            continue
+        if iid not in _META:
+            d = get(iid) or {}
+            _META[iid] = {k: d.get(k) for k in ("id", "mime", "w", "h", "name", "size")}
+        out[iid] = _META[iid]
+    return out
 
 
 def gc(used: set[str], now: float | None = None):

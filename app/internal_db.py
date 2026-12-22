@@ -20,6 +20,7 @@ import logging
 import math
 import os
 import re
+import shutil
 import sqlite3
 import threading
 import time
@@ -252,6 +253,21 @@ class SqliteTarget(Target):
         fl = c.execute("PRAGMA freelist_count").fetchone()[0]
         ps = c.execute("PRAGMA page_size").fetchone()[0]
         return (pc - fl) * ps
+
+    def size(self):
+        limit = self.max_bytes
+        c = self._open(create=False)
+        used = free_pages = 0
+        if c is not None:
+            try:
+                used = self.used_bytes(c)
+                free_pages = c.execute("PRAGMA freelist_count").fetchone()[0] * c.execute("PRAGMA page_size").fetchone()[0]
+            finally:
+                c.close()
+        # was auf dem Datenträger noch Platz hat (freie Seiten in der Datei werden wiederverwendet)
+        disk = used + free_pages + shutil.disk_usage(os.path.dirname(self.path)).free
+        return {"used": used, "limit": min(limit, disk) if limit else disk,
+                "limit_kind": "max_size" if limit and limit <= disk else "disk"}
 
     @staticmethod
     def _sid_list(c) -> list[int]:

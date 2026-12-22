@@ -87,6 +87,7 @@ def revoke(tid: int) -> bool:
     with store._lock:
         cur = _db().execute("DELETE FROM api_tokens WHERE id=?", (tid,))
         store.db().commit()
+        store.durable()
     return cur.rowcount > 0
 
 

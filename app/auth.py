@@ -129,12 +129,15 @@ def update_user(uid, data):
         if data.get("enabled") is False or "pw_hash" in data:
             store.db().execute("DELETE FROM sessions WHERE user_id=?", (uid,))
         store.db().commit()
+        if any(k in data for k in ("pw_hash", "role", "enabled", "ad_block", "views")):
+            store.durable()
 
 
 def delete_user(uid):
     with store._lock:
         store.db().execute("DELETE FROM users WHERE id=?", (uid,))
         store.db().commit()
+        store.durable()
 
 
 def admin_count(exclude=None):
@@ -200,6 +203,7 @@ def end_sessions(uid, before=None) -> int:
         else:
             cur = store.db().execute("DELETE FROM sessions WHERE user_id=? AND created<?", (uid, before))
         store.db().commit()
+        store.durable()
     return cur.rowcount
 
 
@@ -232,6 +236,7 @@ def end_session(tok):
         with store._lock:
             store.db().execute("DELETE FROM sessions WHERE token=?", (hashlib.sha256(tok.encode()).hexdigest(),))
             store.db().commit()
+            store.durable()
 
 
 # Pseudo-Benutzer

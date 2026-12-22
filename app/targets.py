@@ -66,6 +66,10 @@ class PartialWrite(Exception):
         self.cause = cause
 
 
+# Felder (InfluxDB-URL, Bucket, Measurement, Feld), die nicht per Pushdown aggregierbar sind (Text/Bool)
+_SLOW_FIELDS: dict[tuple, float] = {}
+
+
 # ====================================================================== Basis
 class Target:
     type_id = ""
@@ -79,6 +83,14 @@ class Target:
 
     def write(self, records: list[dict]) -> None:
         raise NotImplementedError
+
+    #: time.monotonic(), bis zu der eine Leseabfrage fertig sein muss (None = keine Gesamtfrist); setzt main
+    deadline: float | None = None
+
+    def check_deadline(self):
+        """Zwischen mehreren Einzelabfragen eines Aufrufs: Gesamtfrist überschritten -> abbrechen."""
+        if self.deadline is not None and time.monotonic() > self.deadline:
+            raise TimeoutError("Gesamtfrist der Abfrage überschritten – Zeitraum oder Variablen eingrenzen")
 
     def take_rejected(self) -> tuple[int, str | None]:
         """Anzahl und Grund der Datensätze, die write() einzeln verworfen hat (Rest wurde geschrieben)."""
@@ -200,28 +212,43 @@ class InfluxTarget(Target):
   |> map(fn: (r) => ({r with _value: float(v: r._value)}))"""
         return q
 
-    def _typed(self, fields, build, collect):
-        """build(fields, numeric) -> Flux; collect(records) sammelt. Erst alle Felder schnell, bei Typfehler je Feld,
-        nur wo nötig langsam. Verbindungsfehler/Zeitüberschreitung werden nicht wiederholt."""
+    def _typed(self, measurement, fields, build, collect):
+        """build(fields, numeric) -> Flux; collect(records) sammelt. Erst alle Felder schnell (Pushdown); scheitert
+        das an einem Typ, je Feld schnell und nur die betroffenen Felder zusammen langsam. Text-/Bool-Felder werden
+        gemerkt (_SLOW_FIELDS), damit nicht jeder Aufruf erneut je Feld probiert. Verbindungsfehler und
+        Zeitüberschreitungen werden nicht wiederholt."""
         from influxdb_client.rest import ApiException
         org = (self.params.get("org") or "").strip()
+        base = (self.params.get("url", "").strip(), self.params.get("bucket", "").strip(), measurement)
+        known = time.time() - 86400          # nach einem Tag neu probieren (Feldtyp kann sich ändern)
+        slow = [f for f in fields if _SLOW_FIELDS.get((*base, f), 0) > known]
+        fast = [f for f in fields if f not in slow]
         with self._client(timeout=30000) as c:
             qa = c.query_api()
 
             def run(fl, numeric):
                 recs = [r for t in qa.query(build(fl, numeric), org=org) for r in t.records]
                 collect(recs)
-            try:
-                run(fields, False)
-                return
-            except ApiException as e:
-                if e.status in (401, 403, 404):   # Token/Bucket: Wiederholen hilft nicht
-                    raise
-            for f in fields:
+            if fast:
                 try:
-                    run([f], False)
-                except ApiException:
-                    run([f], True)
+                    run(fast, False)
+                except ApiException as e:
+                    if e.status in (401, 403, 404):   # Token/Bucket: Wiederholen hilft nicht
+                        raise
+                    for f in fast:
+                        self.check_deadline()
+                        try:
+                            run([f], False)
+                        except ApiException as e2:
+                            if e2.status in (401, 403, 404):
+                                raise
+                            slow.append(f)
+                            if len(_SLOW_FIELDS) > 10000:
+                                _SLOW_FIELDS.clear()
+                            _SLOW_FIELDS[(*base, f)] = time.time()
+            if slow:
+                self.check_deadline()
+                run(slow, True)
 
     @staticmethod
     def _series_key(rec):
@@ -244,7 +271,7 @@ class InfluxTarget(Target):
             for rec in recs:
                 ts = int(rec.get_time().timestamp() * 1000)
                 acc.setdefault((rec.get_field(), ts, self._series_key(rec)), {})[rec.values.get("a")] = rec.get_value()
-        self._typed(fields, build, collect)
+        self._typed(measurement, fields, build, collect)
         merged: dict = {}   # (feld, ts) -> Liste je Serie
         for (f, ts, _), d in acc.items():
             merged.setdefault((f, ts), []).append(d)
@@ -282,7 +309,7 @@ class InfluxTarget(Target):
         def collect(recs):
             for rec in recs:
                 acc.setdefault(rec.get_field(), {})[rec.values.get("a")] = (rec.get_value(), rec.get_time())
-        self._typed(fields, build, collect)
+        self._typed(measurement, fields, build, collect)
         out = {}
         for f, d in acc.items():
             n = int(d.get("count", (0,))[0] or 0)
@@ -786,7 +813,7 @@ class SqlTarget(Target):
         c = self._conn()
         cur = c.cursor()
         try:
-            self._prepare_session(cur)
+            self._read_session(cur)
             if not self.wide:
                 fl = ",".join([ph] * len(fields))
                 # measurement zuerst: Index (measurement, feld, zeit)
@@ -839,7 +866,7 @@ class SqlTarget(Target):
             cur.fetchall()
             return self._ms(r[0]) if r else None
         try:
-            self._prepare_session(cur)
+            self._read_session(cur)
             if not self.wide:
                 fl = ",".join([ph] * len(fields))
                 w = f"measurement = {ph} AND feld IN ({fl}) AND zeit >= {ph} AND zeit <= {ph} AND verbindung = {ph}"
@@ -851,11 +878,13 @@ class SqlTarget(Target):
                         out[f] = {"n": int(n), "mean": float(av), "min": float(mn), "max": float(mx)}
                 w1 = f"measurement = {ph} AND feld = {ph} AND zeit >= {ph} AND zeit <= {ph} AND verbindung = {ph} AND wert_num = {ph}"
                 for f, d in out.items():
+                    self.check_deadline()
                     d["min_ms"] = first(w1, (measurement, f, t0, t1, connection, d["min"]))
                     d["max_ms"] = first(w1, (measurement, f, t0, t1, connection, d["max"]))
             else:
                 cols = self._existing_cols(cur, t)
                 for f in fields:
+                    self.check_deadline()
                     cn = cols.get(self.col_for(f))
                     if not cn or cn.lower() in self._text_cols.get(t, set()):
                         continue
@@ -886,13 +915,14 @@ class SqlTarget(Target):
         c = self._conn()
         cur = c.cursor()
         try:
-            self._prepare_session(cur)
+            self._read_session(cur)
             for t, ms in tables.items():
+                self.check_deadline()
                 try:
                     cols = self._existing_cols(cur, t)
                 except Exception:   # Tabelle gibt es (noch) nicht
                     c.rollback()
-                    self._prepare_session(cur)
+                    self._read_session(cur)
                     continue
                 if not self.wide:
                     ml = ",".join([ph] * len(ms))
@@ -927,6 +957,13 @@ class SqlTarget(Target):
         if v.tzinfo is None:
             v = v.replace(tzinfo=dt.timezone.utc)
         return int(v.timestamp() * 1000)
+
+    #: Höchstdauer einer Leseabfrage (Verlauf, Übersicht, gespeicherte Variablen) in Sekunden
+    read_timeout_s = 30
+
+    def _read_session(self, cur):
+        """Sitzung für Leseabfragen; Datenbanken ohne Zeitgrenze an der Verbindung setzen sie hier."""
+        self._prepare_session(cur)
 
     def _prepare_session(self, cur):
         pass
@@ -1238,6 +1275,12 @@ class PostgresTarget(SqlTarget):
 
     def q(self, ident):
         return f'"{ident.lower()}"'   # wie bisher ohne Anführungszeichen: PostgreSQL legt klein an
+
+    def _read_session(self, cur):
+        # psycopg hat keine Abfrage-Zeitgrenze an der Verbindung (MSSQL/MariaDB: 30 s). Nur für Lesen, die
+        # Verdichtung darf länger dauern; SET LOCAL gilt bis zum Rollback am Ende der Leseabfrage.
+        super()._read_session(cur)
+        cur.execute(f"SET LOCAL statement_timeout = {int(self.read_timeout_s * 1000)}")
 
     def _open(self):
         import psycopg

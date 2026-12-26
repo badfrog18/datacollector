@@ -4,6 +4,9 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+### Verbessert
+- **TimescaleDB:** Lädt der Datenbankserver die Erweiterung nicht („must be preloaded“, z. B. wenn der Datenordner mit einem Image ohne TimescaleDB angelegt wurde), nennt der Verbindungstest jetzt Ursache und nötigen Befehl. REST-API und MCP sind unverändert.
+
 ## [0.31.0] – 2026-12-26
 
 Keine inkompatiblen Änderungen (kein BREAKING). Bestehende Installationen bleiben unverändert.
@@ -13,7 +16,7 @@ Keine inkompatiblen Änderungen (kein BREAKING). Bestehende Installationen bleib
   - **Platz:** gemessen 10–15 statt 184 Byte je Wert (864.000 Werte, 40 Variablen, Zeilenformat), der Verlauf bleibt gleich schnell oder schneller.
   - **Einstellungen:** „Komprimieren nach (Tage)“ (Standard 7, 0 = aus) und „Abschnittslänge (Tage)“ (Standard 7). Änderungen übernimmt der Collector in die Datenbank, eine neue Abschnittslänge gilt für neue Abschnitte. Komprimiert wird im Hintergrund von der Datenbank selbst, erst wenn ein ganzer Abschnitt alt genug ist.
   - **Aufbewahrung:** Verdichten geht auch in komprimierten Abschnitten. „Löschen nach“ entfernt nur ganze Abschnitte, einzelne Werte bleiben dadurch bis zu eine Abschnittslänge länger.
-  - **Docker-Image:** `timescale/timescaledb:latest-pg18`. Die Ausgabe mit `-oss` im Namen kann nicht komprimieren, der Verbindungstest weist darauf hin. Die Erweiterung schaltet der Collector in der Datenbank selbst ein, sofern der Benutzer das darf. Wurde der Datenordner mit einem Image ohne TimescaleDB angelegt, nennt der Verbindungstest den nötigen Befehl.
+  - **Docker-Image:** `timescale/timescaledb:latest-pg18`. Die Ausgabe mit `-oss` im Namen kann nicht komprimieren, der Verbindungstest weist darauf hin. Die Erweiterung schaltet der Collector in der Datenbank selbst ein, sofern der Benutzer das darf.
   - **Vorhandene Tabellen:** Eine Tabelle vom Typ „PostgreSQL“, die schon Werte enthält, wird nicht automatisch umgebaut. Entweder einen anderen Tabellennamen wählen oder bei angehaltenem Schreiben einmalig ausführen (Sicherung vorher, sperrt die Tabelle): `ALTER TABLE messwerte DROP COLUMN id; SELECT create_hypertable('messwerte', 'zeit', chunk_time_interval => INTERVAL '7 days', create_default_indexes => false, migrate_data => true);`
   - Schnittstellen (nur ergänzt): Typ `timescaledb` in `GET /api/v1/targets` und MCP `list_databases`.
 - **InfluxDB 3.x (Core und Enterprise) als Datenbank:** neuer Typ „InfluxDB 3.x“ unter Datenbanken (URL mit Port 8181, Datenbank, API-Token). Verlauf, Verbrauch, Dashboards, Berichte, Auslastung, REST-API und MCP funktionieren wie bei den anderen Datenbanken. Getestet mit InfluxDB 3 Core 3.12.4, Enterprise ist ungetestet. „InfluxDB 2.x“ bleibt unverändert, Daten werden nicht übernommen.

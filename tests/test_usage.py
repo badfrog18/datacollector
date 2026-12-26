@@ -1,5 +1,5 @@
 """Auslastung der Datenbanken (app/usage.py, Target.size()). Echte Datenbanken wie in tests/test_retention.py über
-DC_TEST_INFLUX, DC_TEST_POSTGRES, DC_TEST_MARIADB, DC_TEST_MSSQL (JSON-Parameter)."""
+DC_TEST_INFLUX, DC_TEST_POSTGRES, DC_TEST_TIMESCALE, DC_TEST_MARIADB, DC_TEST_MSSQL (JSON-Parameter)."""
 import json
 import os
 import sys
@@ -182,6 +182,7 @@ def test_mssql_limits(files, edition, version, want):
 
 
 @pytest.mark.parametrize("typ,env", [("influxdb", "DC_TEST_INFLUX"), ("postgres", "DC_TEST_POSTGRES"),
+                                     ("timescaledb", "DC_TEST_TIMESCALE"),
                                      ("mariadb", "DC_TEST_MARIADB"), ("mssql", "DC_TEST_MSSQL")])
 def test_real_size(typ, env):
     if not os.environ.get(env):

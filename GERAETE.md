@@ -125,6 +125,7 @@ Nicht als Vorlage: **Nibe F-Serie** (Registerliste je Modell über MODBUS 40, mi
 | Microsoft SQL Server | 🧪 (Zeilen- und Spaltenformat, eine oder mehrere Tabellen) |
 | MariaDB / MySQL | 🧪 |
 | PostgreSQL | 🧪 |
+| TimescaleDB (PostgreSQL) | 🧪 (TimescaleDB 2.32 auf PostgreSQL 18, Zeilen- und Spaltenformat) |
 
 ## Quellen der Registerlisten (Wechselrichter, Messgeräte und Wärmepumpen)
 

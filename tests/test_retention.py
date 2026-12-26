@@ -5,6 +5,7 @@ Die Datenbank-Tests laufen nur, wenn eine Test-Datenbank per Umgebungsvariable a
 Ziel-Parametern), z. B.
   DC_TEST_INFLUX='{"url":"http://127.0.0.1:8086","org":"test","bucket":"dc","token":"..."}'
   DC_TEST_POSTGRES='{"host":"127.0.0.1","database":"dc","user":"postgres","password":"pg"}'
+  DC_TEST_TIMESCALE='{"host":"127.0.0.1","port":5433,"database":"dc","user":"postgres","password":"pg"}'
   DC_TEST_MARIADB='{"host":"127.0.0.1","database":"dc","user":"root","password":"root"}'
   DC_TEST_MSSQL='{"host":"127.0.0.1","database":"master","user":"sa","password":"..."}'
 Achtung: Die Tests löschen in diesen Datenbanken die Testdaten (Measurement/Tabelle rt_*).
@@ -105,6 +106,8 @@ def _env(name):
 DBS = [("influxdb", "DC_TEST_INFLUX", {}),
        ("postgres", "DC_TEST_POSTGRES", {"layout": LAYOUT_ROWS}),
        ("postgres", "DC_TEST_POSTGRES", {"layout": LAYOUT_COLS, "split": SPLIT_MEAS, "prefix": "rt_"}),
+       ("timescaledb", "DC_TEST_TIMESCALE", {"layout": LAYOUT_ROWS, "chunk_days": 1}),
+       ("timescaledb", "DC_TEST_TIMESCALE", {"layout": LAYOUT_COLS, "split": SPLIT_MEAS, "prefix": "rt_", "chunk_days": 1}),
        ("mariadb", "DC_TEST_MARIADB", {"layout": LAYOUT_ROWS}),
        ("mariadb", "DC_TEST_MARIADB", {"layout": LAYOUT_COLS}),
        ("mssql", "DC_TEST_MSSQL", {"layout": LAYOUT_ROWS}),

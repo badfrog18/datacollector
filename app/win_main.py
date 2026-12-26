@@ -493,7 +493,7 @@ def main():
         print("Oberflaeche:", ok_ui, "GUI-Module:", ok_gui)
         server.should_exit = True
         thread.join(10)
-        need_db = {"sqlite", "influxdb", "influxdb3", "mssql", "mariadb", "postgres"}
+        need_db = {"sqlite", "influxdb", "influxdb3", "mssql", "mariadb", "postgres", "timescaledb"}
         if need_db - set(ttypes):
             logging.getLogger("selftest").error("Datenbanktypen fehlen: %s", sorted(need_db - set(ttypes)))
         need = {"s7plus", "s7putget", "modbus_tcp", "mqtt", "opcua", "simulator", "mssql", "mariadb", "postgres",

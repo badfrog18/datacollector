@@ -78,7 +78,7 @@ def run():
 
 def _device(template):
     """Zu jeder Adresse der Vorlage einen eindeutigen Wert; belegt sind genau die Register der Vorlage."""
-    return {r[3]: (r[4], r[3] if r[4] in ("UINT32", "INT32") else r[3] + 0.5) for r in tpl.TEMPLATES[template]}
+    return {r[3]: (r[4], r[3] if "INT" in r[4] else r[3] + 0.5) for r in tpl.TEMPLATES[template]}
 
 
 @pytest.mark.parametrize("name,expected", [
@@ -93,6 +93,12 @@ def _device(template):
     ("Siemens SENTRON PAC5100 / PAC5200", {"spannung_l1": 200, "leistung": 232, "energie_je_impuls": 800,
                                           "impulse_bezug": 812}),
     ("Siemens SENTRON PAC3100 (RS485)", {"strom_n": 37, "frequenz": 39, "leistung": 49, "energie": 801}),
+    ("Siemens SENTRON PAC4220", {"leistung": 65, "blindleistung": 297, "bezug_t1": 801, "bezug_t1_l1": 841}),
+    # 7KT PAC1600: Handbuch-Adresse − 1
+    ("Siemens SENTRON PAC1600 7KT1651/7KT1652 (RS485)", {"spannung_l1": 1, "energie": 0x1A1F}),
+    ("Siemens SENTRON PAC1600 7KT1661/7KT1662 (RS485)", {"leistung": 0x39, "bezug": 0x1B1F, "abgabe": 0x1B23}),
+    ("Siemens SENTRON PAC1600 7KT1665/7KT1666 (RS485)", {"frequenz": 0x31, "bezug": 0x1A1F, "bezug_l1": 0x1A33,
+                                                        "abgabe_l3": 0x1A5D}),
     ("Siemens SENTRON PAC1020 (RS485)", {"leistung_l1": 19, "blindleistung_l1": 25, "leistung": 41, "energie": 801}),
 ])
 def test_addresses(name, expected):
@@ -120,7 +126,9 @@ def test_read_all(run, name, base):
     # Ab dem zweiten Zyklus: keine abgelehnten Blöcke mehr und deutlich weniger Anfragen als Werte
     srv.requests.clear()
     assert p.read(variables) == pytest.approx(want)
-    assert len(srv.requests) <= len(variables) / 3
+    if "7KT1651" not in name:   # dort liegt zwischen allen Werten eine Lücke
+        assert len(srv.requests) <= len(variables) / (1.4 if "PAC1600" in name else 3)
+    assert max(c for _, c in srv.requests) <= tpl.MAX_REGS.get(name, 120)
     assert all(srv.answer(3, s, c)[0] == 3 for s, c in list(srv.requests))
 
 

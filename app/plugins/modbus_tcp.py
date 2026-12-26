@@ -226,7 +226,8 @@ class _ModbusBase(ConnectionPlugin):
         order = self.params.get("byte_order") or ORDERS[0]
         for (rtype, unit), items in groups.items():
             items.sort(key=lambda x: x[1])
-            limit = MAX_BITS if rtype in ("coil", "discrete") else MAX_REGS
+            limit = (MAX_BITS if rtype in ("coil", "discrete")
+                     else tpl.MAX_REGS.get(self.params.get("template"), MAX_REGS))
             chunks, cur = [], []
             for it in items:
                 if cur and (it[1] + it[2] - cur[0][1] > limit):

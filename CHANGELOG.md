@@ -4,7 +4,18 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+### Verbessert
+- **Weboberfläche bei großen Anlagen und vielen Nutzern:** Mit 100 Steuerungen, 5.000 Variablen im 1-s-Takt und 50 gleichzeitigen Nutzern brauchte eine Live-Abfrage des Dashboards über 1 s, und einzelne Lesezyklen verspäteten sich um bis zu 2 s.
+  - Dashboards bauen die Liste aller Variablen nicht mehr bei jeder Live-Abfrage neu auf, sondern nur nach einer Änderung der Konfiguration.
+  - Der Live-Status (`/api/status`) wird höchstens einmal je Sekunde erzeugt und an alle offenen Browser verteilt, nach Start, Stopp oder Änderung sofort neu. Die Verbindungsliste (`/api/connections`) wird nur nach Änderungen neu erzeugt.
+  - Verlaufslinien, Kurven, Balken, Heatmaps und Zeitleisten eines Dashboards (`/api/dashboards/{id}/spark`) gelten 30 s für alle Betrachter gemeinsam, Fehler 10 s. Die Rechte werden weiterhin bei jedem Aufruf geprüft.
+  - Status, Verbindungsliste, Verlauf, Ansichten und Dashboard-Verläufe gehen mit gzip an Browser und Programme, die das anbieten.
+  - Ruhende Browser-Verbindungen bleiben 75 s statt 5 s offen. Die Statusabfrage der Verwaltungsseite pausiert im Hintergrund und startet nicht erneut, solange die letzte noch läuft.
+  - **SQL Server:** Neue Tabellen im Zeilenformat bekommen einen Index, aus dem der Verlauf allein beantwortet wird. Bisher las SQL Server für eine Verlaufskurve oft die ganze Tabelle (7 Mio. Zeilen: 0,9 s, jetzt 0,05 s), unter Last warteten Dashboards bis zu 50 s. Der Index belegt etwa 17 % mehr Platz als bisher. **Bestehende Tabellen** werden nicht automatisch geändert. Einmalig außerhalb der Hauptzeit ausführen (dauert bei großen Tabellen, blockiert währenddessen das Schreiben, der Collector puffert so lange): `CREATE INDEX [ix_messwerte_feld_zeit] ON [messwerte] (measurement, feld, zeit) INCLUDE (verbindung, wert_num) WITH (DROP_EXISTING = ON);`
+  - Felder und Adressen sind unverändert, REST-API (`/api/v1`) und MCP ebenfalls.
+
 ### Behoben
+- **Umlaute bei Einrichtungscode und Anmeldung:** Ein Einrichtungscode mit Umlauten ergab einen Serverfehler (500) statt „Einrichtungscode falsch“. Dasselbe galt bei gesetztem `WEBUI_PASSWORD` für Benutzernamen und Passwörter mit Umlauten.
 - **Windows-Dienst:** Beendet sich der Dienst beim Start mit einem Fehler, startet Windows ihn jetzt nach 5 Sekunden neu (bisher nur nach einem Absturz). Eine nicht schreibbare Meldung im Windows-Ereignisprotokoll verhindert den Start nicht mehr, und Startfehler stehen in `datacollector.log`. Bereits installierte Dienste bekommen den Neustart erst, wenn der Dienst neu installiert wird (`--service-install`).
 
 ### Intern

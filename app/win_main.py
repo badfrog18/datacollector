@@ -115,7 +115,8 @@ def set_autostart(on: bool):
 def run_server(port: int, host: str):
     import uvicorn
     from app.main import app
-    config = uvicorn.Config(app, host=host, port=port, log_config=None, access_log=False)
+    from app.run import KEEP_ALIVE_S
+    config = uvicorn.Config(app, host=host, port=port, log_config=None, access_log=False, timeout_keep_alive=KEEP_ALIVE_S)
     server = uvicorn.Server(config)
     t = threading.Thread(target=server.run, name="uvicorn", daemon=True)
     t.start()
@@ -129,6 +130,7 @@ def start_network_server(internal_port: int, internal_host: str = "127.0.0.1"):
         import uvicorn
         from app import auth, store
         from app.main import app
+        from app.run import KEEP_ALIVE_S
         cfg = store.get_setting("web_access", {}) or {}
         if not cfg.get("enabled"):
             return None
@@ -147,7 +149,8 @@ def start_network_server(internal_port: int, internal_host: str = "127.0.0.1"):
             d = os.path.join(os.path.dirname(os.path.abspath(os.environ["COLLECTOR_DB"])), "tls")
             cert, key = self_signed(os.path.join(d, "cert.pem"), os.path.join(d, "key.pem"))
             kw = {"ssl_certfile": cert, "ssl_keyfile": key}
-        config = uvicorn.Config(app, host="0.0.0.0", port=port, log_config=None, access_log=False, lifespan="off", **kw)
+        config = uvicorn.Config(app, host="0.0.0.0", port=port, log_config=None, access_log=False, lifespan="off",
+                                timeout_keep_alive=KEEP_ALIVE_S, **kw)
         server = uvicorn.Server(config)
         threading.Thread(target=server.run, name="uvicorn-netz", daemon=True).start()
         logging.info("Web-Zugang im Netzwerk auf Port %s", port)

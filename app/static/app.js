@@ -779,6 +779,16 @@ async function refreshStatus() {
   } catch (e) { /* ignore */ }
 }
 
+// Takt für refreshStatus: überspringen, solange die letzte Abfrage noch läuft (sonst stauen sich bei langsamem Server
+// immer mehr) oder die Seite nicht sichtbar ist.
+let POLLING = false;
+async function pollStatus() {
+  if (POLLING || document.hidden) return;
+  POLLING = true;
+  try { await refreshStatus(); } finally { POLLING = false; }
+}
+document.addEventListener("visibilitychange", () => { if (ME) pollStatus(); });
+
 // Nur Werte und Zustand nachtragen; Formulareingaben bleiben dabei erhalten.
 function updateDetailStatus() {
   const box = $("#connDetail"), st = STATUS[SEL];
@@ -1247,4 +1257,4 @@ $("#updInstall").onclick = async () => {
 };
 
 // Start: erst die Rolle klären, dann Daten laden und den Status laufend abfragen.
-loadMe().then(ok => { if (ok) { loadAll().then(refreshStatus); setInterval(refreshStatus, 2000); if (ME.role === "admin") loadUpdate(); } });
+loadMe().then(ok => { if (ok) { loadAll().then(refreshStatus); setInterval(pollStatus, 2000); if (ME.role === "admin") loadUpdate(); } });

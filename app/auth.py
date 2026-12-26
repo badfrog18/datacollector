@@ -37,6 +37,11 @@ def local_token() -> str:
     return os.environ.get("DATACOLLECTOR_LOCAL_TOKEN", "")
 
 
+def same(a: str, b: str) -> bool:
+    """Geheimnisse zeitkonstant vergleichen. Als Bytes, weil compare_digest bei Text mit Umlauten einen Fehler wirft."""
+    return hmac.compare_digest(a.encode("utf-8", "surrogatepass"), b.encode("utf-8", "surrogatepass"))
+
+
 # ---------- Passwörter ----------
 def hash_pw(pw: str) -> str:
     """Passwort als PBKDF2 mit eigenem Salt; Verfahren und Runden stehen im Ergebnis, damit sie später
@@ -301,7 +306,7 @@ def announce_setup():
 def check_setup_code(code: str) -> bool:
     """Einrichtungscode prüfen; ohne laufende Ersteinrichtung ist jeder Code falsch."""
     c = (code or "").strip().upper().replace(" ", "")
-    return bool(_SETUP_CODE) and hmac.compare_digest(c, _SETUP_CODE)
+    return bool(_SETUP_CODE) and same(c, _SETUP_CODE)
 
 
 def setup_done():
@@ -394,7 +399,7 @@ def login(username: str, password: str):
     """Prüft lokal, dann Notfall-Admin, dann Domäne. Gibt den Benutzer zurück oder wirft LoginError."""
     if not username or not password:
         raise LoginError("Benutzername und Passwort eingeben")
-    if ENV_PASS and hmac.compare_digest(username.strip(), ENV_USER) and hmac.compare_digest(password, ENV_PASS):
+    if ENV_PASS and same(username.strip(), ENV_USER) and same(password, ENV_PASS):
         return env_admin()   # Notfall-Zugang hat Vorrang (z. B. Passwort vergessen)
     u = get_user(username=username.strip())
     if u and u["source"] == "lokal":

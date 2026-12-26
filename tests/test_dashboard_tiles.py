@@ -289,6 +289,10 @@ def test_http_tiles_from_internal_db(client, monkeypatch):
     assert x["series"][f"{mul}:0"] and x["series"][f"{mul}:1"]
     assert set(calls) == {0}, "Abfragen müssen nacheinander laufen"
     n = len(calls)
+    assert c.post(f"/api/dashboards/{d['id']}/spark", json={}, headers=H("admin")).json() == x
+    assert len(calls) == n, "zweiter Betrachter bekommt die gemeinsame Antwort"
+    from app.web import dashboards
+    dashboards._spark_cache.clear()
     c.post(f"/api/dashboards/{d['id']}/spark", json={}, headers=H("admin"))
     assert len(calls) - n == 1, "Balken, Heatmap, Zeitleiste aus dem Zwischenspeicher"
     live = c.get(f"/api/dashboards/{d['id']}/live", headers=H("bet")).json()["tiles"]

@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field as PField
 
 from .. import meter as meter_mod, store
 from ..targets import TARGET_TYPES
-from . import dbquery
+from . import dbquery, fastjson
 
 router = APIRouter()
 
@@ -57,7 +58,7 @@ async def history_consumption(q: ConsumptionQuery):
 
 
 @router.post("/api/history")
-async def history(q: HistoryQuery):
+async def history(q: HistoryQuery, request: Request):
     """Verlauf der gewählten Variablen."""
     data, bucket = await dbquery.history(q.target, q.connection, q.measurement, q.fields, q.start, q.end, q.points)
-    return {"series": data, "bucket_s": bucket}
+    return await run_in_threadpool(fastjson.respond, request, {"series": data, "bucket_s": bucket})

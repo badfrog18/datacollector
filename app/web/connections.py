@@ -12,7 +12,7 @@ from .. import devtemplates, diag, secretutil, store
 from ..collector import browse_connection, manager, test_connection
 from ..plugins import REGISTRY
 from ..targets import targets
-from . import common
+from . import common, fastjson
 
 router = APIRouter()
 
@@ -55,9 +55,18 @@ def plugins():
     return out
 
 
+_conns = fastjson.Shared(None)    # gilt bis zur nächsten Änderung der Konfiguration
+_status = fastjson.Shared(1.0)    # die Oberfläche fragt alle 2 s, je offenem Browser
+
+
 @router.get("/api/connections")
-def connections():
+def connections(request: Request):
     """Alle Verbindungen mit Variablen, Geheimnisse maskiert."""
+    return _conns.get(store.config_gen(), _connections).response(request)
+
+
+def _connections() -> list[dict]:
+    """Inhalt von /api/connections."""
     out = []
     for c in store.list_connections():
         c = common.mask_conn(c)
@@ -234,5 +243,8 @@ async def browse_conn(cid: int):
 
 @router.get("/api/status")
 def status(request: Request):
-    """Live-Status aller Verbindungen und Datenbanken (wird von der Oberfläche laufend abgefragt)."""
-    return {"version": request.app.version, "targets": targets.status(), "connections": manager.status()}
+    """Live-Status aller Verbindungen und Datenbanken (wird von der Oberfläche laufend abgefragt).
+
+    Wird höchstens einmal je Sekunde erzeugt und an alle Nutzer verteilt, nach Start, Stopp oder Änderung sofort neu."""
+    return _status.get((store.config_gen(), manager.gen), lambda: {
+        "version": request.app.version, "targets": targets.status(), "connections": manager.status()}).response(request)

@@ -260,12 +260,24 @@ def delete(did: str) -> bool:
     return True
 
 
+_index: tuple | None = None   # (Stand der Konfiguration, Ergebnis von var_index)
+
+
 def var_index() -> dict[tuple[str, str], tuple[dict, dict]]:
-    """(Verbindungsname, Variablenname) -> (Verbindung, Variable)."""
+    """(Verbindungsname, Variablenname) -> (Verbindung, Variable). Nur lesen, das Ergebnis ist gemeinsam.
+
+    Bleibt bis zur nächsten Änderung der Konfiguration gespeichert: Jedes offene Dashboard braucht den Index alle
+    5 s, und bei 5000 Variablen war das Aufbauen der größte Teil der Rechenzeit."""
+    global _index
+    gen = store.config_gen()
+    hit = _index
+    if hit is not None and hit[0] == gen:
+        return hit[1]
     out = {}
     for c in store.list_connections():
         for v in store.list_variables(c["id"]):
             out[(c["name"], v["name"])] = (c, v)
+    _index = (gen, out)
     return out
 
 

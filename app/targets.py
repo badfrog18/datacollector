@@ -1393,6 +1393,8 @@ class MssqlTarget(SqlTarget):
         return out
 
     def _create_sql(self, t):
+        # INCLUDE: Der Verlauf kommt so allein aus dem Index. Ohne die beiden Spalten müsste SQL Server jede Zeile
+        # einzeln nachschlagen und liest deshalb oft lieber die ganze Tabelle.
         return [f"""IF OBJECT_ID(N'{t}', N'U') IS NULL BEGIN
             CREATE TABLE [{t}] (
                 id BIGINT IDENTITY(1,1) PRIMARY KEY,
@@ -1404,7 +1406,7 @@ class MssqlTarget(SqlTarget):
                 wert_text NVARCHAR(1000) NULL,
                 tags NVARCHAR(MAX) NULL,
                 einheit NVARCHAR(16) NULL);
-            CREATE INDEX [ix_{t}_feld_zeit] ON [{t}] (measurement, feld, zeit);
+            CREATE INDEX [ix_{t}_feld_zeit] ON [{t}] (measurement, feld, zeit) INCLUDE (verbindung, wert_num);
             CREATE INDEX [iz_{t}] ON [{t}] (zeit);
             END"""]
 

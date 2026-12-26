@@ -349,6 +349,7 @@ class Manager:
         self._last_written: dict[int, dict] = {}
         self._hist: dict[int, dict] = {}
         self.lock = threading.Lock()
+        self.gen = 0   # zählt bei jedem Start/Stopp hoch, damit die Oberfläche den neuen Zustand sofort sieht
 
     def start_all(self):
         """Beim Programmstart alle aktivierten Verbindungen starten."""
@@ -368,12 +369,14 @@ class Manager:
             w.last_written = self._last_written.setdefault(cid, {})
             w.hist = self._hist.setdefault(cid, new_hist())
             self.workers[cid] = w
+            self.gen += 1
             w.start()
 
     def _stop_locked(self, cid):
         """Worker herausnehmen und beenden; der Aufrufer hält die Sperre."""
         w = self.workers.pop(cid, None)
         if w:
+            self.gen += 1
             w.stop()
 
     def stop(self, cid):

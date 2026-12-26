@@ -128,6 +128,9 @@ _db = None
 # Geleert bei jeder Änderung an Variablen/Verbindungen hier im Modul und beim (Neu-)Öffnen der Datenbank
 # (Wiederherstellen einer Sicherung, Tests). Andere Module schreiben diese Tabellen nicht direkt.
 _var_cache: dict = {}
+# Zählt bei jeder Änderung an Verbindungen, Variablen oder Zielen hoch. Wer daraus Abgeleitetes zwischenspeichert
+# (Dashboard, Oberfläche), erkennt daran, dass es veraltet ist. Vor dem Lesen der Daten abfragen, nicht danach.
+_config_gen = 0
 
 
 def durable():
@@ -141,9 +144,23 @@ def durable():
             logging.getLogger(__name__).debug("wal_checkpoint: %s", e)
 
 
+def config_gen() -> int:
+    """Stand der Konfiguration, siehe _config_gen."""
+    with _lock:
+        db()   # ein (Neu-)Öffnen der Datenbank zählt als Änderung
+        return _config_gen
+
+
+def _config_changed():
+    """Nach jeder Änderung an Verbindungen, Variablen oder Zielen aufrufen, mit gehaltener Sperre."""
+    global _config_gen
+    _config_gen += 1
+
+
 def _vars_changed():
     """Zwischenspeicher der Variablen verwerfen, nach jeder Änderung an ihnen."""
     _var_cache.clear()
+    _config_changed()
 
 
 def db():
@@ -152,7 +169,7 @@ def db():
     global _db
     with _lock:
         if _db is None:
-            _var_cache.clear()
+            _vars_changed()
             _db = _conn()
             _db.executescript(SCHEMA)
             cols = [r["name"] for r in _db.execute("PRAGMA table_info(connections)")]
@@ -353,6 +370,7 @@ def create_connection(data):
     with _lock:
         cur = db().execute(f"INSERT INTO connections({','.join(d)}) VALUES({','.join('?' * len(d))})", tuple(d.values()))
         db().commit()
+        _config_changed()
         return cur.lastrowid
 
 
@@ -363,6 +381,7 @@ def update_connection(cid, data):
     with _lock:
         db().execute(f"UPDATE connections SET {','.join(k + '=?' for k in d)} WHERE id=?", (*d.values(), cid))
         db().commit()
+        _config_changed()
 
 
 def _drop_var_states(vids):
@@ -401,6 +420,7 @@ def create_target(data):
     with _lock:
         cur = db().execute(f"INSERT INTO targets({','.join(d)}) VALUES({','.join('?' * len(d))})", tuple(d.values()))
         db().commit()
+        _config_changed()
         return cur.lastrowid
 
 
@@ -409,12 +429,14 @@ def update_target(tid, data):
     with _lock:
         db().execute(f"UPDATE targets SET {','.join(k + '=?' for k in d)} WHERE id=?", (*d.values(), tid))
         db().commit()
+        _config_changed()
 
 
 def delete_target(tid):
     with _lock:
         db().execute("DELETE FROM targets WHERE id=?", (tid,))
         db().commit()
+        _config_changed()
 
 
 # ---------- variables ----------

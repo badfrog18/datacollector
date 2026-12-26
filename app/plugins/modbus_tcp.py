@@ -43,6 +43,19 @@ def _decode(regs: list[int], dtype: str, order: str, bit=None, length=None):
     return struct.unpack(">" + TYPES[dtype][1], raw)[0]
 
 
+def _runs(chunk):
+    """Block an Lücken teilen: nur unmittelbar anschließende (oder überlappende) Register bleiben zusammen."""
+    runs, end = [], None
+    for it in chunk:
+        if end is not None and it[1] <= end:
+            runs[-1].append(it)
+            end = max(end, it[1] + it[2])
+        else:
+            runs.append([it])
+            end = it[1] + it[2]
+    return runs
+
+
 def _to_int(text):
     """Zahl aus einer Eingabe, dezimal oder hexadezimal mit 0x; None bei leerem Text."""
     text = str(text).strip()
@@ -89,6 +102,7 @@ class _ModbusBase(ConnectionPlugin):
         self.client = None
         self.lock = threading.Lock()
         self._single = False  # Gerät lehnt Blockabfragen ab (z. B. KEBA: max. 1 Wert pro Anfrage)
+        self._no_gaps = False  # Gerät lehnt nur Blöcke mit nicht belegten Registern ab (z. B. Siemens PAC)
 
     def _make_client(self):
         raise NotImplementedError
@@ -186,6 +200,20 @@ class _ModbusBase(ConnectionPlugin):
             results[vid] = val
         return results
 
+    def _try_run(self, rtype, unit, runs):
+        """Prüfen, ob das Gerät einen lückenlosen Block liefert. Besteht jeder Block nur aus einem Wert, ist
+        nichts zu prüfen: Dann wird ohnehin einzeln gelesen."""
+        run = max(runs, key=len)
+        if len(run) == 1:
+            return True
+        try:
+            self._request(rtype, unit, run[0][1], max(a + n for _, a, n, _ in run) - run[0][1])
+            return True
+        except Exception:
+            if not self.client.connected:
+                raise
+            return False
+
     def _read_raw(self, variables):
         """Benachbarte Adressen zu möglichst wenigen Anfragen zusammenfassen."""
         results, groups = {}, {}
@@ -207,9 +235,13 @@ class _ModbusBase(ConnectionPlugin):
                 cur.append(it)
             if cur:
                 chunks.append(cur)
+            if self._no_gaps:
+                chunks = [r for c in chunks for r in _runs(c)]
             if self._single:
                 chunks = [[it] for c in chunks for it in c]
-            for chunk in chunks:
+            queue = list(chunks)
+            while queue:
+                chunk = queue.pop(0)
                 start = chunk[0][1]
                 end = max(a + n for _, a, n, _ in chunk)
                 try:
@@ -217,7 +249,13 @@ class _ModbusBase(ConnectionPlugin):
                 except Exception:
                     if not self.client.connected:
                         raise
-                    # Block abgelehnt (z. B. Lücke mit ungültigen Registern) -> einzeln versuchen
+                    # Block mit Lücken abgelehnt -> zuerst ohne die nicht belegten Register dazwischen versuchen
+                    runs = _runs(chunk)
+                    if len(runs) > 1 and self._try_run(rtype, unit, runs):
+                        self._no_gaps = True
+                        queue = runs + [r for c in queue for r in _runs(c)]
+                        continue
+                    # sonst einzeln versuchen
                     data = None
                     if len(chunk) > 1:
                         ok = 0

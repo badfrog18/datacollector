@@ -24,4 +24,4 @@ bacpypes3==0.2.*
 pycomm3==1.2.*
 fpdf2==2.9.*
 Pillow==13.*
-mcp==2.3.*
+mcp==2.4.*

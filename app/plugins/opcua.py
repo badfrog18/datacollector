@@ -148,7 +148,9 @@ class OpcUaPlugin(ConnectionPlugin):
         """Node-Objekt zu einer NodeId, wiederverwendet."""
         n = self._nodes.get(nid)
         if n is None:
-            n = self.client.get_node(nid)
+            from asyncua import ua
+            # Ab asyncua 3.0 nimmt get_node() keinen Text mehr an, deshalb hier selbst umwandeln
+            n = self.client.get_node(ua.NodeId.from_string(nid))
             self._nodes[nid] = n
         return n
 
@@ -191,7 +193,7 @@ class OpcUaPlugin(ConnectionPlugin):
         """Adressraum durchlaufen, begrenzt in Tiefe und Anzahl, weil er sehr groß oder zyklisch sein kann."""
         from asyncua import ua
         start = (self.params.get("browse_start") or "").strip()
-        root = self.client.get_node(start) if start else self.client.get_objects_node()
+        root = self.client.get_node(ua.NodeId.from_string(start)) if start else self.client.get_objects_node()
         items, seen = [], set()
 
         def walk(node, path, depth):

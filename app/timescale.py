@@ -27,6 +27,10 @@ TYPE_ID = "timescaledb"
 MIN_VERSION = (2, 14)   # ab hier ist die Zeilengrenze für Änderungen in komprimierten Abschnitten einstellbar
 CHUNK_DAYS = 7
 COMPRESS_DAYS = 7
+NOT_PRELOADED = ("TimescaleDB ist installiert, wird vom Server aber nicht geladen. Das passiert, wenn der Datenordner mit "
+                 "einem PostgreSQL-Image ohne TimescaleDB angelegt wurde. Als Administrator in der Datenbank ausführen: "
+                 "ALTER SYSTEM SET shared_preload_libraries = 'timescaledb'; danach den Datenbank-Container neu starten. "
+                 "Stehen in dieser Einstellung schon andere Bibliotheken, diese mit angeben.")
 
 
 def _days(params: dict, key: str, default: int, low: int, high: int, label: str) -> int:
@@ -103,6 +107,8 @@ class TimescaleTarget(PostgresTarget):
             try:
                 conn.execute("CREATE EXTENSION IF NOT EXISTS timescaledb")
             except Exception as e:
+                if "must be preloaded" in str(e):   # z. B. Datenordner, den ein Image ohne TimescaleDB angelegt hat
+                    raise ValueError(NOT_PRELOADED) from e
                 why = str(e).splitlines()[0] if str(e) else type(e).__name__
                 raise ValueError(f"TimescaleDB lässt sich in dieser Datenbank nicht einschalten: {why}") from e
             row = conn.execute(q).fetchone()

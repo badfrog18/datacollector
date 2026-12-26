@@ -120,7 +120,7 @@ class _ModbusBase(ConnectionPlugin):
 
     def browse(self):
         """Modbus kann Register nicht auflisten, daher die Einträge der gewählten Gerätevorlage."""
-        return tpl.browse_items(self.params.get("template"), self.params.get("address_base"))
+        return tpl.browse_items(str(self.params.get("template") or ""), self.params.get("address_base"))
 
     def _norm(self, v):
         """Einstellungen einer Variable prüfen und in (Art, Unit, Adresse, Anzahl, Typ) umrechnen."""
@@ -227,7 +227,7 @@ class _ModbusBase(ConnectionPlugin):
         for (rtype, unit), items in groups.items():
             items.sort(key=lambda x: x[1])
             limit = (MAX_BITS if rtype in ("coil", "discrete")
-                     else tpl.MAX_REGS.get(self.params.get("template"), MAX_REGS))
+                     else tpl.MAX_REGS.get(str(self.params.get("template")), MAX_REGS))
             chunks, cur = [], []
             for it in items:
                 if cur and (it[1] + it[2] - cur[0][1] > limit):

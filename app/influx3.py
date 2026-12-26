@@ -29,6 +29,7 @@ TYPE_ID = "influxdb3"
 SELFTEST = "datacollector_selftest"
 BODY_MAX = 5_000_000        # Bytes je Schreibanfrage; der Server nimmt ab Werk höchstens 10 MB
 TEXT_MAX = 65_000           # längere Texte kürzen (Grenze von InfluxDB 2.x, hält auch BODY_MAX ein)
+ANSWER_MAX = 32 * 1048576   # Antwort auf Schreiben, Anlegen und Ping; beim Schreiben nennt sie jede abgelehnte Zeile
 READ_S = 30                 # Zeitgrenze je Leseabfrage …
 CALL_S = 60                 # … und je Aufruf, wenn der Aufrufer keine Gesamtfrist setzt
 FIELDS_PER_QUERY = 100
@@ -164,6 +165,25 @@ class Influx3Target(Target):
                 self._session.headers["Authorization"] = f"Bearer {token}"
         return self._session.request(method, self._url + path, timeout=(10, timeout), allow_redirects=False, **kw)
 
+    def _call(self, method, path, timeout=READ_S, **kw) -> tuple[int, dict, str]:
+        """Anfrage mit kurzer Antwort -> (Status, Kopfzeilen, Text). Die Grenzen für Zeit und Menge gelten für die
+        ganze Antwort: Eine endlose (falsche Adresse, fremder Server) füllte sonst den Speicher des Collectors."""
+        r = self._request(method, path, timeout, stream=True, headers={"Accept-Encoding": "identity"}, **kw)
+        end = time.monotonic() + timeout
+        body = bytearray()
+        try:
+            while block := r.raw.read1(65536, decode_content=False):
+                body += block
+                if len(body) > ANSWER_MAX:
+                    raise ValueError("Antwort bei InfluxDB ist zu groß oder hat ein falsches Format")
+                if time.monotonic() > end:
+                    raise TimeoutError("Zeitüberschreitung bei InfluxDB")
+        except BaseException:
+            r.close()
+            raise
+        # vollständig gelesen: urllib3 hat die Verbindung schon für die nächste Anfrage freigegeben
+        return r.status_code, r.headers, body.decode("utf-8", "replace")
+
     def close(self):
         s, self._session = self._session, None
         if s is not None:
@@ -179,11 +199,11 @@ class Influx3Target(Target):
             return
         days = self._keep_days(self.params)
         if days:
-            r = self._request("POST", "/api/v3/configure/database",
-                              json={"db": self._db, "retention_period": f"{days}d"})
+            code, _, text = self._call("POST", "/api/v3/configure/database",
+                                       json={"db": self._db, "retention_period": f"{days}d"})
             # 409 = gibt es schon; 401/403 = Token ohne Verwaltungsrecht (Enterprise), dann entscheidet das Schreiben
-            if r.status_code >= 300 and r.status_code not in (401, 403, 409):
-                raise RuntimeError(f"({r.status_code}) {_message(r.text)}")
+            if code >= 300 and code not in (401, 403, 409):
+                raise RuntimeError(f"({code}) {_message(text)}")
         self._db_ready = True
 
     def _lines(self, records) -> list[tuple[str, list[tuple[str, str]], str, list[int]]]:
@@ -214,17 +234,17 @@ class Influx3Target(Target):
         start, size, part = 0, 0, []
 
         def post():
-            r = self._request("POST", "/api/v3/write_lp", data=b"\n".join(part),
-                              params={"db": self._db, "precision": "millisecond", "accept_partial": "true"})
-            if r.status_code < 300:
+            code, _, text = self._call("POST", "/api/v3/write_lp", data=b"\n".join(part),
+                                       params={"db": self._db, "precision": "millisecond", "accept_partial": "true"})
+            if code < 300:
                 return
             try:
-                data = r.json().get("data")
+                data = json.loads(text).get("data")
             except (ValueError, AttributeError):
                 data = None
-            if r.status_code not in (400, 422) or not isinstance(data, list) or not data:
+            if code not in (400, 422) or not isinstance(data, list) or not data:
                 # kein Fehler einzelner Zeilen (Token, Zahl der Datenbanken, Server überlastet): Daten behalten
-                raise RuntimeError(f"({r.status_code}) {_message(r.text)}")
+                raise RuntimeError(f"({code}) {_message(text)}")
             for d in data:
                 bad[start + int(d["line_number"]) - 1] = str(d.get("error_message"))[:300]
         for i, (head, fields, ts, _) in enumerate(lines):
@@ -444,20 +464,20 @@ class Influx3Target(Target):
     def test(self):
         """Prüft der Reihe nach Erreichbarkeit, Version, Token, Schreib- und Leserecht."""
         self.validate(self.params)
-        r = self._request("GET", "/ping", timeout=10)
-        old = r.headers.get("X-Influxdb-Version", "").lstrip("v")
+        code, head, text = self._call("GET", "/ping", timeout=10)
+        old = head.get("X-Influxdb-Version", "").lstrip("v")
         if old[:2] in ("1.", "2."):
             raise RuntimeError(f"Unter dieser Adresse läuft InfluxDB {old}. Bitte den Typ „InfluxDB 2.x“ wählen.")
         token = str(self.params.get("token") or "").strip()
-        if r.status_code == 401:
+        if code == 401:
             hint = f"Token: {len(token)} Zeichen" if token else "Token ist leer"
             raise RuntimeError(f"Token wird abgelehnt (401). {hint}. Token vollständig kopiert? "
                                "Gehört er zu dieser InfluxDB?")
         try:
-            info = r.json()
+            info = json.loads(text)
             version = f"{info['product_name'].removeprefix('InfluxDB ')} {info['version']}"
         except (ValueError, KeyError, TypeError, AttributeError):
-            raise RuntimeError(f"Unter dieser Adresse antwortet keine InfluxDB 3 (HTTP {r.status_code})") from None
+            raise RuntimeError(f"Unter dieser Adresse antwortet keine InfluxDB 3 (HTTP {code})") from None
         self._ensure_db()
         try:
             bad = self._send([(SELFTEST, [("ok", "1.0")], str(int(time.time() * 1000)), [0])])

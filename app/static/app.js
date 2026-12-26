@@ -895,7 +895,7 @@ function renderTarget() {
     <form id="tForm" class="grid" autocomplete="off">${targetFormHtml(t)}
       <div class="full row"><button class="primary">Speichern</button><button type="button" id="tTest">Verbindung testen</button></div></form>
     <pre class="result" id="tResult"></pre><pre class="result" id="targetStatus"></pre><div id="targetUsage"></div></div>
-    <div class="card" id="tRet"></div>`;
+    <div class="card" id="tRet"></div><div class="card hidden" id="tMig"></div>`;
   const form = $("#tForm");
   form.onsubmit = async e => {
     e.preventDefault();
@@ -909,6 +909,7 @@ function renderTarget() {
   };
   renderTargetList();
   renderRetention(t.id);
+  renderMigration(t.id);
 }
 
 // Aufbewahrung/Verdichtung: Status, Vorschau, Bestätigung (läuft erst nach Bestätigung)
@@ -969,6 +970,73 @@ async function renderRetention(id) {
       if (!confirm(DCI18N.t("Alte Werte werden ab jetzt regelmäßig verdichtet bzw. gelöscht. Fortfahren?"))) return;
       try { await api(`/api/targets/${id}/retention/confirm`, {method: "POST", body: {fingerprint: p.fingerprint}}); renderRetention(id); }
       catch (err) { out.innerHTML = line("Fehler: " + err.message, "error"); }
+    };
+  };
+}
+
+// Alte Werte aus einer InfluxDB 2.x übernehmen (app/migrate.py). Der Abschnitt steht bei der Zieldatenbank und nur, wenn
+// es eine Quelle gibt. Solange die Übernahme läuft, wird der Stand alle 3 s geholt.
+const MIG_TARGETS = ["timescaledb", "postgres", "mariadb", "mssql"];
+const fmtN = n => Number(n || 0).toLocaleString(DCI18N.locale());
+let MIGT = null;
+async function renderMigration(id) {
+  clearTimeout(MIGT);
+  const box = $("#tMig"), tgt = TARGETS.find(x => x.id === id);
+  const sources = TARGETS.filter(t => t.type === "influxdb");
+  if (!box || !tgt || TSEL !== id || !MIG_TARGETS.includes(tgt.type) || !sources.length) return;
+  let st;
+  try { st = await api("/api/migration"); } catch (e) { return; }
+  if (TSEL !== id || !box.isConnected) return;
+  const line = (txt, cls = "") => `<div class="${cls}">${esc(txt)}</div>`;
+  const mine = st.target === id, running = st.status === "running";
+  box.classList.remove("hidden");
+  let h = `<h3>Alte Werte übernehmen</h3>`;
+  if (mine) {
+    const label = {running: st.stopping ? "Wird angehalten …" : "Übernahme läuft", stopped: "Angehalten", done: "Fertig", error: "Abgebrochen"}[st.status];
+    h += `<div><b>${label}</b> <span translate="no">${st.pct} % · ${esc(st.source_name || "?")}</span></div>
+      <progress max="100" value="${st.pct}" style="width:100%"></progress>`;
+    if (running) h += line(`Übernommen bis ${fmtTs(st.pos)}`);
+    h += line(`${fmtN(st.written)} Werte geschrieben, ${fmtN(st.existing)} waren schon vorhanden`);
+    if (st.rejected) h += line(`${fmtN(st.rejected)} Werte von der Datenbank abgelehnt`, "error");
+    if (st.error) h += line(`Fehler: ${st.error}`, "error");
+  }
+  if (running && mine) h += `<div class="row"><button type="button" id="migStop">Anhalten</button></div>`;
+  else if (running) h += line("Gerade läuft eine Übernahme in eine andere Datenbank.", "muted");
+  else {
+    h += `<p class="help">Kopiert die Werte des Collectors aus einer InfluxDB 2.x hierher. Die InfluxDB wird nur gelesen, schon vorhandene Werte werden ausgelassen. Der Collector schreibt währenddessen normal weiter.</p>
+      <div class="grid"><label>Quelle<select id="migSrc">${sources.map(t => `<option value="${t.id}" translate="no"${t.id === st.source ? " selected" : ""}>${esc(t.name)}</option>`).join("")}</select></label>
+      <label>Werte ab (leer = alle)<input type="date" id="migSince"></label></div>
+      <div class="row"><button type="button" id="migPrev">Vorschau</button></div><div id="migOut"></div>`;
+  }
+  box.innerHTML = h;
+  if (running) MIGT = setTimeout(() => renderMigration(id), 3000);
+  if ($("#migStop")) $("#migStop").onclick = async e => {
+    e.target.disabled = true;
+    try { await api("/api/migration/stop", {method: "POST"}); } catch (err) { /* der Stand unten zeigt es */ }
+    renderMigration(id);
+  };
+  if (!$("#migPrev")) return;
+  const out = $("#migOut");
+  $("#migSrc").onchange = $("#migSince").onchange = () => { out.innerHTML = ""; };   // Vorschau passt nicht mehr
+  $("#migPrev").onclick = async e => {
+    const since = $("#migSince").value;   // Datum in Ortszeit
+    const body = {source: +$("#migSrc").value, target: id, since: since ? new Date(since + "T00:00").getTime() / 1000 : null};
+    e.target.disabled = true; out.innerHTML = line("Zähle Werte …", "muted");
+    let p;
+    try { p = await api("/api/migration/preview", {method: "POST", body}); }
+    catch (err) { out.innerHTML = line("Fehler: " + err.message, "error"); e.target.disabled = false; return; }
+    e.target.disabled = false;
+    if (!p.values) { out.innerHTML = line("Keine Werte gefunden.", "muted"); return; }
+    out.innerHTML = line(`${fmtN(p.values)} Werte von ${fmtTs(p.first)} bis ${fmtTs(p.last)}`) +
+      `<div class="tablewrap"><table><thead><tr><th>Verbindung</th><th>Measurement</th><th>Werte</th><th>Erster Wert</th></tr></thead><tbody translate="no">` +
+      p.series.map(s => `<tr><td>${esc(s.connection)}</td><td>${esc(s.measurement)}</td><td>${fmtN(s.values)}</td><td>${fmtTs(s.first)}</td></tr>`).join("") + `</tbody></table></div>` +
+      (p.done_until ? line(`Bis ${fmtTs(p.done_until)} schon übernommen, es geht dahinter weiter.`) +
+        `<label class="inline"><input type="checkbox" id="migFull"> Alles erneut vergleichen</label>` : "") +
+      `<div class="row"><button type="button" class="primary" id="migStart">Übernahme starten</button></div><div id="migErr"></div>`;
+    $("#migStart").onclick = async ev => {
+      ev.target.disabled = true;
+      try { await api("/api/migration/start", {method: "POST", body: {...body, full: !!$("#migFull")?.checked}}); renderMigration(id); }
+      catch (err) { $("#migErr").innerHTML = line("Fehler: " + err.message, "error"); ev.target.disabled = false; }
     };
   };
 }

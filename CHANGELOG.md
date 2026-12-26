@@ -4,6 +4,14 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+### Neu
+- **Alte Werte aus InfluxDB 2.x übernehmen:** Beim Umstieg auf TimescaleDB, PostgreSQL, MariaDB/MySQL oder SQL Server (Zeilenformat) kopiert der Collector die bisherigen Werte in die neue Datenbank. Unter *Datenbanken* die neue Datenbank wählen, dann *Alte Werte übernehmen → Vorschau → Übernahme starten*. Beide Datenbanken müssen dafür angelegt sein.
+  - Läuft im Hintergrund, der Collector schreibt weiter. Die InfluxDB wird nur gelesen. Übernommen wird alles, was der Collector geschrieben hat, auch von gelöschten oder umbenannten Variablen; fremde Daten im selben Bucket nicht.
+  - **Keine doppelten Werte:** Schon vorhandene Werte werden ausgelassen, auch wenn beide Datenbanken parallel beschrieben werden. Nach Anhalten, Verbindungsabbruch oder Neustart geht es an derselben Stelle weiter, ein zweiter Lauf holt nur neue Werte nach. InfluxDB zählt jeden Abschnitt vorab; fehlen beim Lesen Werte, wird er wiederholt.
+  - Die Einheit kommt aus dem Tag `unit`, sonst aus der heutigen Einstellung der Variable. Die Verdichtung beider Datenbanken ruht währenddessen. Bei TimescaleDB werden fertige Abschnitte gleich komprimiert.
+  - Gemessen: 4,4 Mio. Werte in rund 70 s nach TimescaleDB.
+  - Schnittstellen (nur ergänzt): `GET /api/v1/migration` und MCP `get_migration` zeigen den Stand. Starten und anhalten kann nur ein Admin (`/api/migration/start`, `/stop`).
+
 ### Verbessert
 - **TimescaleDB:** Lädt der Datenbankserver die Erweiterung nicht („must be preloaded“, z. B. wenn der Datenordner mit einem Image ohne TimescaleDB angelegt wurde), nennt der Verbindungstest jetzt Ursache und nötigen Befehl. REST-API und MCP sind unverändert.
 

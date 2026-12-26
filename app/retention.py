@@ -721,6 +721,9 @@ def _due(t, now) -> bool:
             return False
     except RetentionError:
         return False
+    from . import migrate
+    if migrate.busy(t["id"]):   # Übernahme alter Werte: erst danach verdichten
+        return False
     if t["id"] in _force:
         return True
     st = state(t["id"])

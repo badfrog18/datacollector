@@ -196,6 +196,31 @@ class TimescaleTarget(PostgresTarget):
             for row in rows:
                 copy.write_row(row)
 
+    def after_import(self, tables: list[str], until: float):
+        """Nach einem Abschnitt der Übernahme alter Werte (app/migrate.py): fertige Abschnitte gleich komprimieren.
+        Sonst lägen bis zum nächsten Lauf des Hintergrundauftrags alle Werte unkomprimiert auf der Platte."""
+        days = _days(self.params, "compress_days", COMPRESS_DAYS, 0, 36500, "Komprimieren nach")
+        if not days or not self._can_compress:
+            return
+        conn = self._conn()
+        for t in tables:
+            try:
+                with conn.cursor() as cur:
+                    cur.execute("SELECT format('%%I.%%I', c.chunk_schema, c.chunk_name) FROM timescaledb_information.chunks c "
+                                "JOIN timescaledb_information.hypertables h USING (hypertable_schema, hypertable_name) "
+                                "WHERE c.hypertable_schema = current_schema() AND c.hypertable_name = %s AND h.compression_enabled "
+                                "AND NOT c.is_compressed AND c.range_end <= to_timestamp(%s) "
+                                "AND c.range_end <= now() - make_interval(days => %s) ORDER BY c.range_end",
+                                (t.lower(), until, days))
+                    for (chunk,) in cur.fetchall():
+                        cur.execute(f"SELECT {self._fn('compress_chunk')}(%s::regclass, if_not_compressed => true)", (chunk,))
+                        conn.commit()   # je Abschnitt, damit Sperren kurz bleiben
+                conn.commit()
+            except Exception as e:  # nur Platz: Der Hintergrundauftrag holt es nach
+                conn.rollback()
+                log.warning("TimescaleDB: Komprimieren von %s nach der Übernahme: %s", t,
+                            str(e).splitlines()[0][:200] if str(e) else type(e).__name__)
+
     # --- Test und Aufbewahrung ---
     def test(self):
         self.validate(self.params)

@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field as PField
 
-from .. import diag, internal_db, retention, store, targets as targets_mod, usage
+from .. import diag, internal_db, migrate, retention, store, targets as targets_mod, usage
 from ..targets import TARGET_TYPES, targets
 from . import common
 
@@ -178,6 +178,46 @@ def retention_run(tid: int):
         raise HTTPException(400, "Aufbewahrung ist nicht bestätigt")
     retention.wake(tid)
     return {"ok": True}
+
+
+# ---------- Alte Werte übernehmen ----------
+class MigrationIn(BaseModel):
+    source: int
+    target: int
+    since: float | None = PField(None, ge=0, le=4102444800)   # Unix-Sekunden, leer = alles
+    full: bool = False
+
+
+@router.get("/api/migration")
+def migration_state():
+    """Stand der laufenden bzw. letzten Übernahme."""
+    return migrate.state()
+
+
+@router.post("/api/migration/preview")
+async def migration_preview(m: MigrationIn):
+    """Zählt, was übernommen würde. Es wird nichts geschrieben."""
+    try:
+        return await run_in_threadpool(migrate.preview, m.source, m.target, m.since)
+    except (migrate.MigrationError, retention.RetentionError) as e:
+        raise HTTPException(400, str(e))
+    except Exception as e:
+        raise HTTPException(502, migrate._err(e, store.get_target(m.source)))
+
+
+@router.post("/api/migration/start")
+def migration_start(m: MigrationIn):
+    """Übernahme starten bzw. fortsetzen."""
+    try:
+        return migrate.start(m.source, m.target, m.since, m.full)
+    except (migrate.MigrationError, retention.RetentionError) as e:
+        raise HTTPException(400, str(e))
+
+
+@router.post("/api/migration/stop")
+def migration_stop():
+    """Übernahme anhalten."""
+    return migrate.stop_job()
 
 
 # ---------- Festplatten-Puffer ----------

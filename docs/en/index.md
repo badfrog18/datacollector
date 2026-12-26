@@ -2,6 +2,8 @@
 
 Datencollector reads values from PLCs, inverters, wallboxes, meters and smart-home systems and writes them to one or more databases (InfluxDB, Microsoft SQL Server, MariaDB/MySQL, PostgreSQL). Everything is set up in the browser: add a connection, tick the variables, start.
 
+▶️ **Video:** [Datencollector introduction on YouTube](https://www.youtube.com/watch?v=XSsuayWTrSs) (in German)
+
 ![Connections with live values](../img/connections.png)
 
 ## Quick start

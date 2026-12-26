@@ -4,6 +4,9 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+### Dokumentation
+- [Vorstellungsvideo auf YouTube](https://www.youtube.com/watch?v=XSsuayWTrSs) in README und Wiki (Deutsch und Englisch) verlinkt.
+
 ### Verbessert
 - **Weboberfläche bei großen Anlagen und vielen Nutzern:** Mit 100 Steuerungen, 5.000 Variablen im 1-s-Takt und 50 gleichzeitigen Nutzern brauchte eine Live-Abfrage des Dashboards über 1 s, und einzelne Lesezyklen verspäteten sich um bis zu 2 s.
   - Dashboards bauen die Liste aller Variablen nicht mehr bei jeder Live-Abfrage neu auf, sondern nur nach einer Änderung der Konfiguration.

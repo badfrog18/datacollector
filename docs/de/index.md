@@ -2,6 +2,8 @@
 
 Der Datencollector liest Werte aus Steuerungen, Wechselrichtern, Wallboxen, Zählern und Smart-Home-Systemen und schreibt sie in eine oder mehrere Datenbanken (InfluxDB, Microsoft SQL Server, MariaDB/MySQL, PostgreSQL). Eingerichtet wird alles im Browser: Verbindung anlegen, Variablen anhaken, starten.
 
+▶️ **Video:** [Vorstellung des Datencollectors auf YouTube](https://www.youtube.com/watch?v=XSsuayWTrSs)
+
 ![Verbindungen mit Live-Werten](../img/connections.png)
 
 ## Schnellstart

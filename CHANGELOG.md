@@ -13,6 +13,7 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
   - Schnittstellen (nur ergänzt): `GET /api/v1/migration` und MCP `get_migration` zeigen den Stand. Starten und anhalten kann nur ein Admin (`/api/migration/start`, `/stop`).
 
 ### Verbessert
+- **MCP: alle Felder einer Variable einstellbar.** `update_variables` und `add_variables` kennen jetzt auch Zählerart (`meter`, beim Ändern neu) und Zähler-Optionen (`meter_options`: Überlauf, max. Verbrauch je Stunde, 0-Werte, Stichtag), Schreibregel samt Bedingung (`write`), Measurement und Tags, `add_variables` zusätzlich das Abfrageintervall. Einheiten dürfen wie in der Oberfläche 16 statt 12 Zeichen haben. `list_variables` zeigt diese Einstellungen, wenn sie vom Standard abweichen. Nur ergänzt, bisherige Aufrufe bleiben gültig. In der REST-API waren alle Felder schon vorhanden.
 - **TimescaleDB:** Lädt der Datenbankserver die Erweiterung nicht („must be preloaded“, z. B. wenn der Datenordner mit einem Image ohne TimescaleDB angelegt wurde), nennt der Verbindungstest jetzt Ursache und nötigen Befehl. REST-API und MCP sind unverändert.
 
 ## [0.31.0] – 2026-12-26

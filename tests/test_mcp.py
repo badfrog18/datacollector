@@ -280,6 +280,64 @@ def test_update_variables(env, monkeypatch):
     assert any(r[0] == "MCP: Variablen geändert" for r in rows)
 
 
+def test_variable_meter_and_other_fields(env, monkeypatch):
+    """Alle Felder des Variablen-Dialogs sind auch über MCP einstellbar."""
+    from app import mcp_server
+    c, main, tok, cid = env
+    monkeypatch.setitem(mcp_server._ctx, "check_variables", lambda conn, pl: {})
+
+    def change(**kw):
+        d, err = call(c, tok["ew"], "update_variables", connection="SPS", changes=[{"variable": "Zähler", **kw}])
+        assert err is None, err
+        return d
+
+    def var(name="Zähler"):
+        return next(x for x in store.list_variables(cid) if x["name"] == name)
+
+    # Zählerart setzen: Einheit der Variable gilt auch für den Zähler, Rest sind Vorgabewerte
+    assert change(meter="strom_bezug")["changed"] == [{"variable": "Zähler", "changed": ["meter"]}]
+    assert var()["meter"] == {"kind": "strom_bezug", "unit": "kWh", "rollover": 0, "max_per_h": 0,
+                              "ignore_zero": True, "stichtag": "01-01"}
+    # Optionen einzeln ändern, null = Vorgabewert, Art und übrige Optionen bleiben
+    change(meter_options={"rollover": 65536, "stichtag": "10-01"})
+    change(meter_options={"rollover": None, "ignore_zero": False}, unit="MWh")
+    m = var()["meter"]
+    assert (m["kind"], m["unit"], m["rollover"], m["ignore_zero"], m["stichtag"]) == ("strom_bezug", "MWh", 0, False, "10-01")
+    change(meter="waerme")
+    assert var()["meter"]["kind"] == "waerme" and var()["meter"]["stichtag"] == "10-01"
+    # Tags, Schreibregel: nur angegebene Schlüssel, null entfernt
+    change(tags={"ort": "Keller", "art": "x"}, measurement="energie", interval_s=60,
+           write={"mode": "aenderung", "deadband": 0.5, "condition": "Leistung > 5"})
+    change(tags={"art": None}, write={"deadband": None})
+    v = var()
+    assert v["tags"] == {"ort": "Keller"} and v["measurement"] == "energie"
+    assert v["write"] == {"mode": "aenderung", "condition": "Leistung > 5"}
+    d, _ = call(c, tok["er"], "list_variables", connection="SPS", search="Zähler")
+    e = d["items"][0]
+    assert e["meter"] == "waerme" and e["meter_options"] == {"ignore_zero": False, "stichtag": "10-01"}
+    assert e["write"] == v["write"] and e["tags"] == v["tags"] and e["interval_s"] == 60 and e["measurement"] == "energie"
+    # Kein Zähler mehr: Einheit der Variable bleibt; Optionen ohne Art werden abgelehnt
+    change(meter="")
+    assert not var()["meter"] and var()["unit"] == "MWh"
+    assert "meter kind" in change(meter_options={"rollover": 5})["skipped"][0]["reason"]
+    # Ungültiges ändert nichts
+    assert "Bedingung" in change(write={"condition": "Leistung >"})["skipped"][0]["reason"]
+    for bad in ({"meter": "strom"}, {"meter_options": {"stichtag": "13-01"}}, {"write": {"mode": "x"}}, {"write": {"modus": "immer"}}):
+        d, err = call(c, tok["ew"], "update_variables", connection="SPS", changes=[{"variable": "Zähler", **bad}])
+        assert d is None and err
+    assert var()["write"] == v["write"] and not var()["meter"]
+    # Anlegen mit denselben Feldern, Einheit bis 16 Zeichen wie in der Oberfläche
+    d, err = call(c, tok["ew"], "add_variables", connection="SPS", variables=[
+        {"name": "Gas", "params": {"json_path": "g"}, "unit": "m³ (Normkubik)", "meter": "gas", "meter_options": {"max_per_h": 10},
+         "interval_s": 300, "measurement": "gas", "tags": {"a": "b"}, "write": {"mode": "immer"}},
+        {"name": "Falsch", "params": {"json_path": "f"}, "meter_options": {"max_per_h": 10}},
+        {"name": "Falsch2", "params": {"json_path": "f"}, "write": {"condition": "("}}])
+    assert err is None and d["created"] == ["Gas"] and len(d["skipped"]) == 2
+    g = var("Gas")
+    assert g["meter"]["kind"] == "gas" and g["meter"]["max_per_h"] == 10 and g["meter"]["unit"] == g["unit"] == "m³ (Normkubik)"
+    assert (g["interval_s"], g["measurement"], g["tags"], g["write"]) == (300, "gas", {"a": "b"}, {"mode": "immer"})
+
+
 def test_dashboards(env):
     c, main, tok, cid = env
     assert "save_dashboard" not in tool_names(c, tok["er"]) and "list_dashboards" in tool_names(c, tok["er"])

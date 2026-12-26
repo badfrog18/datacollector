@@ -26,7 +26,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp_types import ListToolsResult, ToolAnnotations
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
 from . import api_v1, auth, diag, store
@@ -39,6 +39,7 @@ MAX_CHARS = 120_000            # größte Antwort je Werkzeug (Zeichen JSON)
 MAX_BODY = 512 * 1024          # größte Anfrage
 RATE_PER_MIN = 120             # Aufrufe je Benutzer/Token und Minute
 MAX_LIST = 1000
+_METER_DEFAULTS = {"rollover": 0, "max_per_h": 0, "ignore_zero": True, "stichtag": "01-01"}
 
 _ctx: dict = {}
 _user_var: contextvars.ContextVar[dict | None] = contextvars.ContextVar("dc_mcp_user", default=None)
@@ -246,7 +247,8 @@ def list_variables(connection: Annotated[str, Field(description="Connection name
                    search: Annotated[str, Field(description="Filter by variable name (case-insensitive)")] = "",
                    include_params: Annotated[bool, Field(description="Include the address parameters of each variable")] = False,
                    limit: Annotated[int, Field(ge=1, le=MAX_LIST)] = 300) -> Any:
-    """List variables with unit, meter kind and (optionally) address parameters."""
+    """List variables with unit, meter kind and (optionally) address parameters. Own interval, measurement, tags,
+    write rule and meter options are only listed where they differ from the default."""
     conns = [api_v1._conn(connection)] if connection else store.list_connections()
     unit_of = api_v1._ctx["unit_of"]
     out = []
@@ -258,6 +260,13 @@ def list_variables(connection: Annotated[str, Field(description="Connection name
                  "unit": unit_of(v), "meter": (v.get("meter") or {}).get("kind") or None}
             if v.get("scale", 1) != 1 or v.get("offset", 0):
                 e.update(scale=v.get("scale"), offset=v.get("offset"))
+            for k in ("interval_s", "measurement", "tags", "write"):
+                if v.get(k):
+                    e[k] = v[k]
+            if e["meter"]:
+                mo = {k: v["meter"][k] for k, std in _METER_DEFAULTS.items() if v["meter"].get(k, std) != std}
+                if mo:
+                    e["meter_options"] = mo
             if include_params:
                 e["params"] = v.get("params") or {}
             out.append(e)
@@ -575,15 +584,66 @@ async def browse_connection(connection: Annotated[str, Field(description="Connec
 
 # Eingaben der Werkzeuge. Die Beschreibungen sind Englisch und landen im Schema, das der Client sieht. Deshalb
 # hier Kommentare statt Docstrings: Ein Docstring käme ins Schema.
+# Bei den Unterobjekten unbekannte Schlüssel ablehnen: ein Tippfehler würde sonst stillschweigend nichts ändern.
+class MeterOptions(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    rollover: Optional[float] = Field(None, allow_inf_nan=False, ge=0, le=1e18, description="Reading at which the meter "
+                                      "restarts at 0, e.g. 4294967296 (scale already applied), 0 = none (default)")
+    max_per_h: Optional[float] = Field(None, allow_inf_nan=False, ge=0, le=1e12, description="Max. plausible consumption "
+                                       "per hour, larger jumps count as read errors, 0 = no check (default)")
+    ignore_zero: Optional[bool] = Field(None, description="Discard 0 readings as read errors (default true)")
+    stichtag: Optional[str] = Field(None, pattern=r"^(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$",
+                                    description="Start of the consumption year, MM-DD (default 01-01)")
+
+
+class WriteRule(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mode: Optional[str] = Field(None, pattern="^(immer|aenderung)$",
+                                description="immer = write every value, aenderung = only on change")
+    deadband: Optional[float] = Field(None, allow_inf_nan=False, ge=0, description="On change: ignore smaller changes")
+    heartbeat_s: Optional[float] = Field(None, allow_inf_nan=False, ge=0, le=10 ** 7,
+                                         description="On change: write at least every n seconds")
+    condition: Optional[str] = Field(None, max_length=2000, description="Record only while this formula is true, e.g. "
+                                                                        "[PV/PAC] > 50")
+
+
+_METER_PATTERN = r"^(|strom_bezug|strom_einspeisung|wasser|gas|waerme|sonstige)$"
+_METER_KINDS = ("strom_bezug (electricity import), strom_einspeisung (electricity export), wasser (water), gas, "
+                "waerme (heat), sonstige (other)")
+
+
+def _patch(old: dict | None, new: dict) -> dict:
+    """Einzelne Schlüssel ändern, Rest behalten; None entfernt den Schlüssel."""
+    return {k: x for k, x in {**(old or {}), **new}.items() if x is not None}
+
+
+def _meter_data(old: dict | None, kind: str | None, opts: MeterOptions | None, unit: str) -> dict:
+    """Zähler-Einstellungen aus Bestand und Änderung. Leere Art = kein Zähler, dann fallen auch die Optionen weg."""
+    kind = (old or {}).get("kind", "") if kind is None else kind
+    if not kind:
+        if opts is not None:
+            raise ValueError("meter_options need a meter kind, set 'meter' too")
+        return {}
+    m = _patch(old, opts.model_dump(exclude_unset=True) if opts else {})
+    m.pop("unit", None)   # kommt immer von der Variable
+    # Über das Modell der Oberfläche: gleiche Prüfung und gleiche Vorgabewerte für fehlende Angaben
+    return {**_ctx["VariableIn"](name="x", meter={**m, "kind": kind}).meter.model_dump(), "unit": unit}
+
+
 class NewVariable(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     params: dict[str, Any] = Field(default_factory=dict, description="Address parameters (see list_connection_types)")
-    unit: str = Field("", max_length=12)
+    unit: str = Field("", max_length=16)
     scale: float = Field(1, allow_inf_nan=False, ge=-1e15, le=1e15)
     offset: float = Field(0, allow_inf_nan=False, ge=-1e15, le=1e15)
     enabled: bool = True
-    meter: str = Field("", pattern=r"^(|strom_bezug|strom_einspeisung|wasser|gas|waerme|sonstige)$",
-                       description="Meter kind for meter readings (enables consumption), empty = none")
+    meter: str = Field("", pattern=_METER_PATTERN, description="Meter kind for meter readings (enables consumption), "
+                                                               f"empty = none: {_METER_KINDS}")
+    meter_options: Optional[MeterOptions] = Field(None, description="Only with a meter kind")
+    interval_s: float = Field(0, allow_inf_nan=False, ge=0, le=604800, description="Own read interval, 0 = like connection")
+    measurement: str = Field("", max_length=200, description="Own measurement/table, empty = like connection")
+    tags: dict[str, str] = Field(default_factory=dict, description="Additional tags")
+    write: Optional[WriteRule] = Field(None, description="Own write rule, missing values = like connection")
 
 
 def _check_addresses(c: dict, params_list: list[dict]) -> tuple[dict[int, str], list[str]]:
@@ -616,9 +676,13 @@ async def add_variables(connection: Annotated[str, Field(description="Connection
             skipped.append({"name": nv.name, "reason": "exists"})
             continue
         try:
+            # Zähler-Einheit nicht mitgeben: var_data übernimmt sie von der Variable
+            meter = {k: x for k, x in _meter_data(None, nv.meter, nv.meter_options, "").items() if k != "unit"}
             vi = _ctx["VariableIn"](name=nv.name, enabled=nv.enabled, scale=nv.scale, offset=nv.offset,
-                                    params=nv.params, unit=nv.unit, meter={"kind": nv.meter, "unit": nv.unit})
-            _ctx["check_var"](c["type"], vi.params)
+                                    params=nv.params, unit=nv.unit, meter=meter, interval_s=nv.interval_s,
+                                    measurement=nv.measurement.strip(), tags=nv.tags,
+                                    write=nv.write.model_dump(exclude_none=True) if nv.write else {})
+            _ctx["check_var"](c["type"], vi.params, vi.write)
             ok.append((nv, vi))
             existing.add(nv.name)
         except Exception as e:  # noqa: BLE001
@@ -646,11 +710,18 @@ class VariableChange(BaseModel):
     name: Optional[str] = Field(None, min_length=1, max_length=200, description="New name (history in the database "
                                                                                "stays under the old name)")
     enabled: Optional[bool] = Field(None, description="false = stop reading/recording this variable")
-    unit: Optional[str] = Field(None, max_length=12)
+    unit: Optional[str] = Field(None, max_length=16)
     scale: Optional[float] = Field(None, allow_inf_nan=False, ge=-1e15, le=1e15)
     offset: Optional[float] = Field(None, allow_inf_nan=False, ge=-1e15, le=1e15)
     interval_s: Optional[float] = Field(None, ge=0, le=604800, description="Own read interval, 0 = like connection")
     params: Optional[dict[str, Any]] = Field(None, description="Address parameters to change (others stay)")
+    meter: Optional[str] = Field(None, pattern=_METER_PATTERN, description="Meter kind for meter readings (enables "
+                                 f"consumption), empty string = no meter: {_METER_KINDS}. Set the unit too if it is missing")
+    meter_options: Optional[MeterOptions] = Field(None, description="Meter options to change (others stay, null = default)")
+    measurement: Optional[str] = Field(None, max_length=200, description="Own measurement/table, empty string = like "
+                                       "connection (existing values stay in the old one)")
+    tags: Optional[dict[str, Optional[str]]] = Field(None, description="Tags to change (others stay, null = remove)")
+    write: Optional[WriteRule] = Field(None, description="Write rule values to change (others stay, null = like connection)")
 
 
 @_tool(write=True, title="Change variables")
@@ -658,8 +729,8 @@ async def update_variables(connection: Annotated[str, Field(description="Connect
                            changes: Annotated[list[VariableChange], Field(min_length=1, max_length=200)],
                            check_addresses: Annotated[bool, Field(description="Check changed addresses against the "
                                                                   "device (default true)")] = True) -> Any:
-    """Change variables of a connection: enable/disable, rename, unit, scale, offset, read interval or address
-    parameters. Only given fields change. Nothing is deleted; disable variables that are not wanted. A running
+    """Change variables of a connection: enable/disable, rename, unit, scale, offset, read interval, meter kind and
+    options, write rule, measurement, tags or address parameters. Only given fields change. Nothing is deleted; disable variables that are not wanted. A running
     connection restarts."""
     from . import units
     u = _user()
@@ -691,10 +762,20 @@ async def update_variables(connection: Annotated[str, Field(description="Connect
                 data["unit"] = units.clean(ch.unit)
                 if (v.get("meter") or {}).get("kind"):
                     data["meter"] = {**v["meter"], "unit": data["unit"]}
-            if ch.params is not None:
-                p = {**(v.get("params") or {}), **ch.params}
-                _ctx["check_var"](c["type"], p, v.get("write"))
-                data["params"] = p
+            if ch.meter is not None or ch.meter_options is not None:
+                data["meter"] = _meter_data(v.get("meter"), ch.meter, ch.meter_options,
+                                            data.get("unit", api_v1._ctx["unit_of"](v)))
+            if ch.measurement is not None:
+                data["measurement"] = ch.measurement.strip()
+            if ch.tags is not None:
+                data["tags"] = _patch(v.get("tags"), ch.tags)
+            if ch.write is not None:
+                data["write"] = _patch(v.get("write"), ch.write.model_dump(exclude_unset=True))
+            if ch.params is not None or ch.write is not None:
+                p = {**(v.get("params") or {}), **(ch.params or {})}
+                _ctx["check_var"](c["type"], p, data.get("write", v.get("write")))
+                if ch.params is not None:
+                    data["params"] = p
             if not data:
                 raise ValueError("nothing to change")
             plan.append((ch, v, data))

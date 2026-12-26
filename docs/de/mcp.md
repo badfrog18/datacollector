@@ -28,8 +28,8 @@ Läuft im selben Prozess (Docker und Windows-EXE), kein eigener Container nötig
 | `create_connection` ✎ | neue Verbindung (standardmäßig gestoppt) |
 | `update_connection` ✎ | nur angegebene Felder; Adresswechsel verlangt das Passwort neu |
 | `test_connection`, `browse_connection` ✎ | Verbindungstest, Variablen suchen |
-| `add_variables` ✎ | bis 200 Variablen, vorhandene Namen werden übersprungen. Adressen werden vorher am Gerät geprüft (bisher S7CommPlus), unbekannte mit Grund übersprungen; ist das Gerät nicht erreichbar, wird angelegt und gewarnt (`check_addresses=false` schaltet die Prüfung ab) |
-| `update_variables` ✎ | Variablen ein-/ausschalten, umbenennen, Einheit, Faktor, Offset, Intervall, Adresse ändern (kein Löschen; Umbenennen: Verlauf bleibt unter dem alten Namen) |
+| `add_variables` ✎ | bis 200 Variablen mit allen Einstellungen der Oberfläche (auch Zähler, Schreibregel, Tags), vorhandene Namen werden übersprungen. Adressen werden vorher am Gerät geprüft (bisher S7CommPlus), unbekannte mit Grund übersprungen; ist das Gerät nicht erreichbar, wird angelegt und gewarnt (`check_addresses=false` schaltet die Prüfung ab) |
+| `update_variables` ✎ | Variablen ein-/ausschalten, umbenennen, Einheit, Faktor, Offset, Intervall, Adresse, Zählerart und -optionen, Schreibregel, Measurement und Tags ändern (kein Löschen; Umbenennen: Verlauf bleibt unter dem alten Namen) |
 | `reload_symbols` ✎ | Symboltabelle einer laufenden S7CommPlus-Verbindung neu laden (z. B. nach einem Download), ohne die Verbindung zu stoppen |
 | `list_dashboards`, `save_dashboard` ✎ | Dashboards lesen bzw. anlegen/ersetzen (gleiche Prüfung wie in der Oberfläche), kennen alle Kacheltypen; Kacheln behalten beim Ersetzen ihre `id`. Bilder hochladen geht nicht über MCP |
 

@@ -1,5 +1,5 @@
 """Schreibziele: InfluxDB 2.x, Microsoft SQL Server, MariaDB/MySQL, PostgreSQL; in eigenen Modulen die interne
-Datenbank (app/internal_db.py) und InfluxDB 3.x (app/influx3.py).
+Datenbank (app/internal_db.py), InfluxDB 3.x (app/influx3.py) und TimescaleDB (app/timescale.py).
 
 Jedes Ziel hat einen eigenen Puffer und Schreib-Thread. Ist ein Ziel nicht
 erreichbar, puffert es – erst im Speicher, dann auf der Festplatte (Größe
@@ -685,12 +685,17 @@ class SqlTarget(Target):
         try:
             for sql in (self._create_wide_sql(t) if self.wide else self._create_sql(t)):
                 cur.execute(sql)
+            self._after_create(cur, t)
             c.commit()
             self._cols[t] = self._existing_cols(cur, t)
             c.rollback()
         finally:
             cur.close()
         return self._cols[t]
+
+    def _after_create(self, cur, t):
+        """Nach dem Anlegen, noch in derselben Transaktion; auch bei Tabellen, die es schon gab (TimescaleDB)."""
+        pass
 
     def _ensure_cols(self, t, wanted: dict[str, bool]):
         """wanted: spalte -> ist_text. Fehlende Spalten per ALTER TABLE anlegen."""
@@ -1946,5 +1951,5 @@ class TargetManager:
 
 targets = TargetManager()
 
-# Interne Datenbank und InfluxDB 3 tragen sich beim Import selbst in TARGET_TYPES ein
-from . import influx3, internal_db  # noqa: E402,F401
+# Interne Datenbank, InfluxDB 3 und TimescaleDB tragen sich beim Import selbst in TARGET_TYPES ein
+from . import influx3, internal_db, timescale  # noqa: E402,F401

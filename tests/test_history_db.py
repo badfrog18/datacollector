@@ -19,6 +19,8 @@ from test_retention import _cleanup, _env  # noqa: E402
 DBS = [("influxdb", "DC_TEST_INFLUX", {}),
        ("postgres", "DC_TEST_POSTGRES", {"layout": LAYOUT_ROWS}),
        ("postgres", "DC_TEST_POSTGRES", {"layout": LAYOUT_COLS, "split": SPLIT_MEAS, "prefix": "hq_"}),
+       ("timescaledb", "DC_TEST_TIMESCALE", {"layout": LAYOUT_ROWS}),
+       ("timescaledb", "DC_TEST_TIMESCALE", {"layout": LAYOUT_COLS, "split": SPLIT_MEAS, "prefix": "hq_"}),
        ("mariadb", "DC_TEST_MARIADB", {"layout": LAYOUT_ROWS}),
        ("mariadb", "DC_TEST_MARIADB", {"layout": LAYOUT_COLS}),
        ("mssql", "DC_TEST_MSSQL", {"layout": LAYOUT_ROWS}),

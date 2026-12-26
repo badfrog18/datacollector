@@ -389,7 +389,7 @@ BAD = [{"measurement": "pv", "tags": {"connection": "WR 😀"}, "ts_ms": 1_766_0
 
 
 @pytest.mark.parametrize("typ,env", [("mssql", "DC_TEST_MSSQL"), ("mariadb", "DC_TEST_MARIADB"),
-                                     ("postgres", "DC_TEST_POSTGRES")])
+                                     ("postgres", "DC_TEST_POSTGRES"), ("timescaledb", "DC_TEST_TIMESCALE")])
 @pytest.mark.parametrize("layout", [LAYOUT_ROWS, LAYOUT_COLS])
 def test_abgelehnte_werte_blockieren_nicht_echt(typ, env, layout):
     base = os.environ.get(env)
@@ -548,7 +548,7 @@ def test_worker_zaehlt_verworfene(worker):
 
 
 @pytest.mark.parametrize("typ,env", [("mssql", "DC_TEST_MSSQL"), ("mariadb", "DC_TEST_MARIADB"),
-                                     ("postgres", "DC_TEST_POSTGRES")])
+                                     ("postgres", "DC_TEST_POSTGRES"), ("timescaledb", "DC_TEST_TIMESCALE")])
 def test_giftstapel_echt(typ, env):
     """Admin-Tabelle mit CHECK-Constraint: ein abgelehnter Wert darf den Rest des Stapels nicht blockieren."""
     base = os.environ.get(env)

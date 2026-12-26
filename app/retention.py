@@ -605,6 +605,8 @@ def backend(t: dict):
     """Passende Umsetzung für den Datenbanktyp."""
     from .targets import TARGET_TYPES, InfluxTarget
     tgt = TARGET_TYPES[t["type"]](t["params"])
+    if not tgt.supports_retention:   # InfluxDB 3 kann einzelne Werte nicht löschen
+        raise RetentionError("Verdichtung ist mit diesem Datenbanktyp nicht möglich")
     if hasattr(tgt, "retention_backend"):   # interne Datenbank (app/internal_db.py)
         return tgt.retention_backend(t["id"])
     return InfluxBackend(tgt, t["id"]) if isinstance(tgt, InfluxTarget) else SqlBackend(tgt, t["id"])

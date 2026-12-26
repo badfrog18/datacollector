@@ -4,6 +4,16 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+### Neu
+- **InfluxDB 3.x (Core und Enterprise) als Datenbank:** neuer Typ „InfluxDB 3.x“ unter Datenbanken (URL mit Port 8181, Datenbank, API-Token). Verlauf, Verbrauch, Dashboards, Berichte, Auslastung, REST-API und MCP funktionieren wie bei den anderen Datenbanken. Getestet mit InfluxDB 3 Core 3.12.4, Enterprise ist ungetestet. „InfluxDB 2.x“ bleibt unverändert, Daten werden nicht übernommen.
+  - **Lange Zeiträume mit Core:** Core lässt je Abfrage nur 432 Dateien zu (rund 72 h). Der Collector fragt längere Zeiträume in Abschnitten ab und rechnet sie exakt zusammen. Gemessen mit 173.000 Zeilen über 60 Tage: 4 s für 1 Variable, 9 s für 20.
+  - **Schreiben:** gemessen rund 20.000 Werte/s. InfluxDB 3 bestätigt jeden Stapel erst nach bis zu 1 s, deshalb zeigt die Schreiblast in der Diagnose hier höhere Werte als bei anderen Datenbanken.
+  - **Aufbewahrung:** „Werte behalten (Tage)“ gilt nur beim Anlegen der Datenbank, Core kann die Dauer später nicht ändern. Verdichten alter Werte ist nicht möglich, weil InfluxDB 3 keine einzelnen Werte löscht.
+  - **Grenzen von Core:** 5 Datenbanken, 2000 Tabellen, 500 Spalten je Tabelle. Eine Verbindung mit mehr Variablen auf mehrere Measurements aufteilen; was nicht passt, wird als verworfen gezählt und gemeldet.
+  - Wechselt eine Variable den Typ (z. B. Zahl zu Text), lehnt InfluxDB 3 nur diesen Wert ab, die übrigen werden geschrieben. Eine Variable darf nicht `time` heißen.
+  - Die fertigen Grafana-Dashboards gibt es für InfluxDB 3 noch nicht (die vorhandenen verwenden Flux). Die Umgebungsvariablen `INFLUX_*` legen weiterhin InfluxDB 2.x an.
+  - Schnittstellen (nur ergänzt): Typ `influxdb3` in `GET /api/v1/targets` und MCP `list_databases`.
+
 ### Dokumentation
 - [Vorstellungsvideo auf YouTube](https://www.youtube.com/watch?v=XSsuayWTrSs) in README und Wiki (Deutsch und Englisch) verlinkt.
 

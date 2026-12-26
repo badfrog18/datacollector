@@ -920,6 +920,9 @@ async function renderRetention(id) {
   let r;
   try { r = await api(`/api/targets/${id}/retention`); } catch (e) { box.innerHTML = ""; return; }
   if (TSEL !== id) return;
+  // Datenbanktyp ohne Verdichtung (InfluxDB 3): kein Abschnitt
+  const tgt = TARGETS.find(x => x.id === id);
+  if (tgt && !TTYPES[tgt.type]?.fields.some(f => f.key === "ret_enabled")) { box.innerHTML = ""; return; }
   const line = (txt, cls = "") => `<div class="${cls}">${esc(txt)}</div>`;
   let h = `<h3>Aufbewahrung und Verdichtung</h3>`;
   const c = r.cfg;

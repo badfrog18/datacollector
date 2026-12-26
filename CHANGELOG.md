@@ -4,6 +4,9 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+### Verbessert
+- **TimescaleDB:** Lädt der Datenbankserver die Erweiterung nicht („must be preloaded“, z. B. wenn der Datenordner mit einem Image ohne TimescaleDB angelegt wurde), nennt der Verbindungstest jetzt Ursache und nötigen Befehl. REST-API und MCP sind unverändert.
+
 ## [0.31.0] – 2026-12-26
 
 Keine inkompatiblen Änderungen (kein BREAKING). Bestehende Installationen bleiben unverändert.

@@ -46,6 +46,21 @@ def test_ohne_spalte_id():
         assert "PRIMARY KEY" not in sql and " id " not in sql and "zeit TIMESTAMPTZ NOT NULL" in sql
 
 
+def test_nicht_vorgeladen():
+    """Datenordner aus einem Image ohne TimescaleDB: Die Meldung nennt den Ausweg."""
+    class Conn:
+        def execute(self, sql, *a):
+            if sql.startswith("CREATE EXTENSION"):
+                raise RuntimeError('extension "timescaledb" must be preloaded\nHINT: ...')
+            self.row = (1,) if "pg_available_extensions" in sql else None
+            return self
+
+        def fetchone(self):
+            return self.row
+    with pytest.raises(ValueError, match="ALTER SYSTEM SET shared_preload_libraries"):
+        TimescaleTarget({})._check_extension(Conn())
+
+
 # ------------------------------------------------------------------ mit Datenbank
 def _params(env="DC_TEST_TIMESCALE", **kw):
     base = _env(env)

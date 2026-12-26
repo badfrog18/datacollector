@@ -1401,6 +1401,7 @@
  "Thermische Leistung [kW]": "Thermal power [kW]",
  "Threads": "Threads",
  "Timeout (s)": "Timeout (s)",
+ "TimescaleDB ist installiert, wird vom Server aber nicht geladen. Das passiert, wenn der Datenordner mit einem PostgreSQL-Image ohne TimescaleDB angelegt wurde. Als Administrator in der Datenbank ausführen: ALTER SYSTEM SET shared_preload_libraries = 'timescaledb'; danach den Datenbank-Container neu starten. Stehen in dieser Einstellung schon andere Bibliotheken, diese mit angeben.": "TimescaleDB is installed but not loaded by the server. This happens when the data folder was created with a PostgreSQL image without TimescaleDB. Run as administrator in the database: ALTER SYSTEM SET shared_preload_libraries = 'timescaledb'; then restart the database container. If this setting already lists other libraries, include them.",
  "TimescaleDB lässt sich in dieser Datenbank nicht einschalten: {0}": "TimescaleDB cannot be enabled in this database: {0}",
  "TimescaleDB {0} ist zu alt, nötig ist mindestens {1}": "TimescaleDB {0} is too old, at least {1} is required",
  "Titel": "Title",

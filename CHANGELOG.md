@@ -12,6 +12,9 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
   - Gemessen: 4,4 Mio. Werte in rund 70 s nach TimescaleDB.
   - Schnittstellen (nur ergänzt): `GET /api/v1/migration` und MCP `get_migration` zeigen den Stand. Starten und anhalten kann nur ein Admin (`/api/migration/start`, `/stop`).
 
+### Verbessert
+- **TimescaleDB:** Lädt der Datenbankserver die Erweiterung nicht („must be preloaded“, z. B. wenn der Datenordner mit einem Image ohne TimescaleDB angelegt wurde), nennt der Verbindungstest jetzt Ursache und nötigen Befehl. REST-API und MCP sind unverändert.
+
 ## [0.31.0] – 2026-12-26
 
 Keine inkompatiblen Änderungen (kein BREAKING). Bestehende Installationen bleiben unverändert.

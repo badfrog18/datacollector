@@ -12,6 +12,8 @@
 
 📖 **Documentation / wiki:** [badfrog18.github.io/datacollector](https://badfrog18.github.io/datacollector/en/) (English and German, also in [docs/en](docs/en/index.md)) – installation, every connection type with settings and troubleshooting, databases, meters, users, FAQ.
 
+▶️ **Video:** [Datencollector introduction on YouTube](https://www.youtube.com/watch?v=XSsuayWTrSs) (in German).
+
 **Read values from PLCs, inverters, wallboxes, meters and smart-home systems and write them to InfluxDB or SQL – set up entirely in the browser.**
 
 Datencollector is a lightweight, plugin-based data logger with a web UI. Add a connection, tick the variables you want, press *Start* – values flow into one or more databases. Runs as a Docker container (Unraid, any amd64/arm64 host), as a native Windows app/service, or directly on a Raspberry Pi.

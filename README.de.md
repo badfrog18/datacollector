@@ -21,6 +21,8 @@ Alles wird über die Weboberfläche eingerichtet: Verbindung anlegen, Variablen 
 
 📖 **Wiki / Dokumentation:** [badfrog18.github.io/datacollector](https://badfrog18.github.io/datacollector/) (Deutsch und Englisch, auch unter [docs/de](docs/de/index.md)) – Installation, jeder Verbindungstyp mit Einstellungen und Fehlerbehebung, Datenbanken, Zähler, Benutzer, FAQ.
 
+▶️ **Video:** [Vorstellung des Datencollectors auf YouTube](https://www.youtube.com/watch?v=XSsuayWTrSs)
+
 ![Verlauf](docs/img/history.png)
 
 ## Inhalt

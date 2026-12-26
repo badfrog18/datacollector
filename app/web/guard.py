@@ -9,7 +9,6 @@ import base64
 import logging
 import os
 import re
-import secrets
 import time
 
 from fastapi import HTTPException, Request
@@ -117,7 +116,7 @@ def token_user(request: Request, tok: str | None = None, via: str = "bearer"):
 def current_user(request: Request):
     """Benutzer der Anfrage bestimmen: Windows-Fenster, Sitzung, API-Token, App-Cookie, zuletzt Basic-Anmeldung."""
     if auth.local_token() and client_ip(request) in ("127.0.0.1", "::1") and \
-            secrets.compare_digest(request.cookies.get(LOCAL_COOKIE, ""), auth.local_token()):
+            auth.same(request.cookies.get(LOCAL_COOKIE, ""), auth.local_token()):
         return auth.local_window_admin()
     u = auth.session_user(request.cookies.get(COOKIE))
     if u:

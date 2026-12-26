@@ -4,7 +4,6 @@ Welche Rolle welchen Aufruf darf, steht zentral in guard.py. Hier wird nur gepr√
 """
 from __future__ import annotations
 
-import secrets
 import sys
 import time
 
@@ -110,7 +109,7 @@ def api_logout(request: Request):
 def local_login(request: Request, t: str = ""):
     """Windows-Fenster: meldet sich mit dem nur im Programm bekannten Schl√ºssel an."""
     resp = RedirectResponse("/", status_code=303)
-    if auth.local_token() and t and guard.client_ip(request) in ("127.0.0.1", "::1") and secrets.compare_digest(t, auth.local_token()):
+    if auth.local_token() and t and guard.client_ip(request) in ("127.0.0.1", "::1") and auth.same(t, auth.local_token()):
         resp.set_cookie(guard.LOCAL_COOKIE, t, httponly=True, samesite="strict")
     return resp
 

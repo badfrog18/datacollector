@@ -171,3 +171,22 @@ def test_spark_error_kept_only_briefly(client, monkeypatch):
 def test_keep_alive_longer_than_dashboard_poll():
     from app.run import KEEP_ALIVE_S
     assert KEEP_ALIVE_S > 60
+
+
+# ------------------------------------------------------------------ Umlaute in Geheimnissen
+def test_umlauts_in_secrets_are_wrong_not_an_error(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from app import main
+    monkeypatch.setattr(store, "DB_PATH", str(tmp_path / "collector.db"))
+    monkeypatch.setattr(store, "_db", None)
+    monkeypatch.setattr(auth, "_SETUP_CODE", "ABCD-1234")
+    auth.cleared("setup:testclient")
+    c = TestClient(main.app, raise_server_exceptions=False)
+    body = {"code": "ÄÖÜ-ß", "username": "chef", "password": "geheim123"}
+    r = c.post("/api/setup", json=body, headers={"X-DC": "1"})
+    assert r.status_code == 400 and "Einrichtungscode falsch" in r.json()["detail"]
+    auth.cleared("setup:testclient")
+    monkeypatch.setattr(auth, "ENV_PASS", "Schlüssel99")
+    assert auth.login("admin", "Schlüssel99")["role"] == "admin"
+    with pytest.raises(auth.LoginError):
+        auth.login("Müller", "falsch")

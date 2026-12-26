@@ -1,4 +1,5 @@
-"""Schreibziele: InfluxDB, Microsoft SQL Server, MariaDB/MySQL, PostgreSQL, interne Datenbank (app/internal_db.py).
+"""Schreibziele: InfluxDB 2.x, Microsoft SQL Server, MariaDB/MySQL, PostgreSQL; in eigenen Modulen die interne
+Datenbank (app/internal_db.py) und InfluxDB 3.x (app/influx3.py).
 
 Jedes Ziel hat einen eigenen Puffer und Schreib-Thread. Ist ein Ziel nicht
 erreichbar, puffert es – erst im Speicher, dann auf der Festplatte (Größe
@@ -64,20 +65,20 @@ METRICS_MAX = 50 * 1048576   # /metrics von InfluxDB: höchstens so viel lesen �
 METRICS_LINE = 65536         # … und so lange Zeilen
 
 
-def _bounded_lines(raw, until: float):
+def _bounded_lines(raw, until: float, what: str = "/metrics"):
     """Zeilen einer HTTP-Antwort (urllib3) mit Gesamtgrenze für Zeit und Menge. read1 liefert, was gerade da ist:
     So greift die Zeitgrenze auch, wenn die Gegenstelle tröpfelt oder nie einen Zeilenumbruch schickt."""
     rest, total = b"", 0
     while True:
         block = raw.read1(65536, decode_content=False)
         if time.monotonic() > until:
-            raise TimeoutError("Zeitüberschreitung bei /metrics")
+            raise TimeoutError(f"Zeitüberschreitung bei {what}")
         if not block:
             break
         total += len(block)
         *lines, rest = (rest + block).split(b"\n")
         if total > METRICS_MAX or len(rest) > METRICS_LINE:
-            raise ValueError("Antwort von /metrics ist zu groß oder kein Metrik-Text")
+            raise ValueError(f"Antwort bei {what} ist zu groß oder hat ein falsches Format")
         yield from lines
     if rest:
         yield rest
@@ -152,6 +153,12 @@ class Target:
 
     def close(self):
         pass
+
+    #: Datensätze je Aufruf von write()
+    batch = BATCH
+
+    #: Verdichtung/Löschen alter Werte durch den Collector möglich (app/retention.py)?
+    supports_retention = True
 
     #: kann Verlauf für den Viewer liefern?
     supports_history = False
@@ -1736,10 +1743,10 @@ class TargetWorker:
         werden kann."""
         from_disk = self.disk is not None and len(self.disk) > 0
         if from_disk:
-            ids, batch = self.disk.peek(BATCH)
+            ids, batch = self.disk.peek(self.target.batch)
         else:
             with self.lock:
-                batch = [self.buffer[i] for i in range(min(BATCH, len(self.buffer)))]
+                batch = [self.buffer[i] for i in range(min(self.target.batch, len(self.buffer)))]
                 self._inflight = len(batch)
         if not batch:
             return False
@@ -1939,5 +1946,5 @@ class TargetManager:
 
 targets = TargetManager()
 
-# Interne Datenbank (app/internal_db.py) trägt sich beim Import selbst in TARGET_TYPES ein
-from . import internal_db  # noqa: E402,F401
+# Interne Datenbank und InfluxDB 3 tragen sich beim Import selbst in TARGET_TYPES ein
+from . import influx3, internal_db  # noqa: E402,F401

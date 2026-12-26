@@ -44,6 +44,8 @@ def test_aus_ist_standard():
     c = retention.cfg({})
     assert c["enabled"] is False
     for cls in TARGET_TYPES.values():
+        if not cls.supports_retention:   # InfluxDB 3 (tests/test_influx3.py)
+            continue
         f = {x.key: x for x in cls.fields}
         # Ausnahme interne Datenbank: eigene Datei des Collectors, Aufbewahrung ab Werk an (tests/test_internal_db.py)
         assert f["ret_enabled"].default is (cls.type_id == "sqlite")

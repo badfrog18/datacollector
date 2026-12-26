@@ -141,7 +141,7 @@ class DbUsage(BaseModel):
 class Target(BaseModel):
     id: int
     name: str
-    type: str = Field(description="sqlite (internal database) | influxdb | postgres | mariadb | mssql")
+    type: str = Field(description="sqlite (internal database) | influxdb (2.x) | influxdb3 (3.x) | postgres | mariadb | mssql")
     enabled: bool
     history: bool = Field(description="Can be queried with /api/v1/history")
     usage: Optional[DbUsage] = Field(None, description="Storage and write load (null = disabled)")

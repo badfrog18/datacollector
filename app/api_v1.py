@@ -479,6 +479,26 @@ def targets_list():
                    usage=db_usage(st.get(t["id"]))) for t in store.list_targets()]
 
 
+class Migration(BaseModel):
+    status: str = Field(description="none | running | stopped | done | error")
+    pct: Optional[float] = Field(None, description="Progress in percent of the time range")
+    source: Optional[int] = Field(None, description="Database id (InfluxDB 2.x)")
+    target: Optional[int] = Field(None, description="Database id")
+    position: Optional[str] = Field(None, description="Copied up to this time, ISO 8601 UTC")
+    written: int = Field(0, description="Values written in this run")
+    existing: int = Field(0, description="Values skipped because the target already had them")
+    rejected: int = Field(0, description="Values the target database refused")
+    error: Optional[str] = None
+
+
+@router.get("/migration", response_model=Migration, summary="Copying old values between databases: state")
+def migration_state():
+    from . import migrate
+    st = migrate.state()
+    return Migration(position=_iso(st["pos"]) if "pos" in st else None,
+                     **{k: st[k] for k in Migration.model_fields if k in st})
+
+
 # Je Measurement eine Abfrage, weil Variablen einer Verbindung in verschiedenen Measurements liegen können.
 @router.get("/history", dependencies=_LIMITED, response_model=History, summary="Historic values from a database",
             description="Mean per bucket (bucket = (end-start)/points). With agg=minmax also the real lowest/highest "

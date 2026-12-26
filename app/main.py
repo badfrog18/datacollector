@@ -17,7 +17,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.routing import Route
 
-from . import adcheck, api_v1, auth, backup, diag, internal_db, remote_backup, report, retention, store, updates, usage
+from . import adcheck, api_v1, auth, backup, diag, internal_db, migrate, remote_backup, report, retention, store, updates, usage
 from .collector import browse_connection, check_variables, manager
 from .plugins import REGISTRY, load_plugins
 from .targets import TARGET_TYPES, targets
@@ -53,6 +53,7 @@ async def lifespan(app):
     backup.start(VERSION)
     remote_backup.start()
     retention.start()
+    migrate.start_service()   # eine unterbrochene Übernahme alter Werte läuft weiter
     usage.start()
     report.start(VERSION)
     adcheck.start()
@@ -61,6 +62,7 @@ async def lifespan(app):
     backup.stop()
     remote_backup.stop()
     retention.stop()
+    migrate.stop_service()
     usage.stop()
     report.stop()
     adcheck.stop()

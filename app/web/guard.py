@@ -33,6 +33,7 @@ VIEWER_OK = [("GET", r"/ansicht"), ("GET", r"/api/me"), ("PUT", r"/api/me/lang")
 # nur Admin
 ADMIN_ONLY = [("*", r"/api/users.*"), ("*", r"/api/auth/.*"), ("GET", r"/api/audit"),
               ("POST", r"/api/targets.*"), ("PUT", r"/api/targets/.*"), ("DELETE", r"/api/targets/.*"),
+              ("POST", r"/api/migration/.*"),
               ("*", r"/api/notify.*"), ("PUT", r"/api/buffer"), ("GET", r"/api/export"), ("POST", r"/api/import"),
               ("*", r"/api/web-access"), ("*", r"/api/update.*"), ("*", r"/api/backups.*"),
               ("*", r"/api/monitoring.*"), ("*", r"/api/tokens.*"),
@@ -42,13 +43,13 @@ READ_POSTS = [r"/api/history", r"/api/history/consumption", r"/api/views/\d+/his
               r"/api/connections/\d+/check-addresses",
               r"/api/targets/test", r"/api/notify/test", r"/api/auth/ldap/test", r"/api/login", r"/api/logout",
               r"/api/connections/\d+/ets-import", r"/api/connections/\d+/diagnose", r"/api/connections/diagnose",
-              r"/api/backups/remote/test", r"/api/targets/\d+/retention/preview", r"/api/reports/render",
+              r"/api/backups/remote/test", r"/api/targets/\d+/retention/preview", r"/api/migration/preview", r"/api/reports/render",
               r"/api/dashboards/[^/]+/spark", r"/mcp"]   # /mcp: Konfig-Werkzeuge prüfen Schreibrecht und protokollieren selbst
 # Davon darf ein API-Token mit Umfang "read" nur aufrufen, was wirklich nur liest. Tests (Verbindung, Datenbank,
 # Benachrichtigung, Sicherungsziel) gehören nicht dazu: sie bauen Verbindungen zu frei wählbaren Adressen auf,
 # verschicken Nachrichten oder legen beim Ziel etwas an (Testpunkt, Tabelle, Testdatei).
 TOKEN_READ_POSTS = [r"/api/history", r"/api/history/consumption", r"/api/views/\d+/history", r"/api/dashboards/[^/]+/spark",
-                    r"/api/reports/render", r"/api/targets/\d+/retention/preview", r"/api/logout", r"/mcp"]
+                    r"/api/reports/render", r"/api/targets/\d+/retention/preview", r"/api/migration/preview", r"/api/logout", r"/mcp"]
 # Größte Anfrage: ohne Anmeldung erreichbare Aufrufe (Anmeldung, Ersteinrichtung) bzw. alle übrigen
 # (größter Upload: Sicherung mit 64 MB)
 MAX_PUBLIC_BODY = 64 * 1024
@@ -180,6 +181,7 @@ AUDIT_TEXT = [
     (r"/api/targets.*", "Datenbank geändert"), (r"/api/notify.*", "Benachrichtigung geändert"),
     (r"/api/targets/\d+/retention/confirm", "Aufbewahrung/Verdichtung bestätigt (verdichtet und löscht alte Werte)"),
     (r"/api/targets/\d+/retention/run", "Verdichtung gestartet"),
+    (r"/api/migration/start", "Übernahme alter Werte gestartet"), (r"/api/migration/stop", "Übernahme alter Werte angehalten"),
     (r"/api/buffer", "Puffer geändert"), (r"/api/import", "Konfiguration eingespielt"),
     (r"/api/users.*", "Benutzer geändert"), (r"/api/auth/.*", "Domänen-Anmeldung geändert"),
     (r"/api/auth/ldap/recheck", "Neuprüfung der Domänenbenutzer gestartet"),

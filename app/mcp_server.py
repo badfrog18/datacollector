@@ -383,6 +383,16 @@ def list_databases() -> Any:
     return out
 
 
+@_tool(title="Old value transfer")
+def get_migration() -> Any:
+    """State of copying old values from InfluxDB 2.x into an SQL database: status (none, running, stopped, done, error),
+    pct, position (copied up to this time), written, existing (skipped, already there), rejected, error. Read only: an
+    admin starts and stops it in the web interface."""
+    r = api_v1.migration_state().model_dump()
+    tn = _target_names()
+    return {**r, "source": tn.get(r["source"], r["source"]), "target": tn.get(r["target"], r["target"]), "error": _err(r["error"])}
+
+
 @_tool(title="Alarms")
 def get_alarms(active_only: Annotated[bool, Field(description="Only alarms that are currently active or delayed")] = False) -> Any:
     """Limit alarm rules with their current state (Alarm, verzögert = delayed, kein Wert = no value, aus = off)."""

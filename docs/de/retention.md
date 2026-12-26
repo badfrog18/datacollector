@@ -2,6 +2,10 @@
 
 Je Datenbank (Reiter **Datenbanken**, nur Admin) lassen sich alte Rohwerte zusammenfassen und sehr alte löschen. **Standardmäßig aus** – nichts wird ohne Bestätigung verändert.
 
+**Nicht mit InfluxDB 3.x:** Dort lassen sich keine einzelnen Werte löschen. Es gibt nur *Werte behalten (Tage)* beim Anlegen der Datenbank, siehe [Datenbanken](databases.md#influxdb-3x-core-und-enterprise).
+
+**TimescaleDB:** Verdichten geht auch in komprimierten Abschnitten. *Löschen nach* entfernt nur ganze Abschnitte, einzelne Werte bleiben dadurch bis zu eine Abschnittslänge länger. Der frei gewordene Platz erscheint erst nach dem Autovacuum.
+
 ## Stufen
 
 | Einstellung | Standard | Wirkung |
@@ -43,3 +47,12 @@ Neue Tabellen bekommen automatisch einen Index auf `zeit`, damit Verdichten und 
 * SQL Server: `CREATE INDEX [iz_<tabelle>] ON [<tabelle>] (zeit);`
 
 MSSQL schreibt verdichtete Werte per Bulk Copy; scheitert das, wird der Abschnitt zurückgerollt und per INSERT geschrieben.
+
+## Index für den Verlauf (SQL Server, bestehende Tabellen)
+
+Neue Tabellen im Zeilenformat bekommen automatisch einen Index, aus dem der Verlauf allein beantwortet wird (gemessen mit 7 Mio. Zeilen: 0,05 statt 0,9 s, etwa 17 % mehr Platz). **Bestehende Tabellen** werden nicht geändert. Einmalig außerhalb der Hauptzeit ausführen; bei großen Tabellen dauert das und blockiert währenddessen das Schreiben, der Collector puffert so lange:
+
+```sql
+CREATE INDEX [ix_messwerte_feld_zeit] ON [messwerte] (measurement, feld, zeit)
+INCLUDE (verbindung, wert_num) WITH (DROP_EXISTING = ON);
+```

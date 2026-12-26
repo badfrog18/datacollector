@@ -2,6 +2,10 @@
 
 Per database (tab **Databases**, admins only) old raw values can be combined into averages and very old values deleted. **Off by default** – nothing is changed without confirmation.
 
+**Not with InfluxDB 3.x:** individual values cannot be deleted there. There is only *Keep values (days)* when the database is created, see [Databases](databases.md#influxdb-3x-core-and-enterprise).
+
+**TimescaleDB:** downsampling also works in compressed sections. *Delete after* removes whole sections only, so single values stay up to one section length longer. The freed space shows up after autovacuum.
+
 ## Stages
 
 | Setting | Default | Effect |
@@ -43,3 +47,12 @@ New tables automatically get an index on `zeit`, so downsampling and deleting do
 * SQL Server: `CREATE INDEX [iz_<table>] ON [<table>] (zeit);`
 
 MSSQL writes downsampled values via Bulk Copy; if that fails, the section is rolled back and written with INSERT.
+
+## Index for history (SQL Server, existing tables)
+
+New tables in row layout automatically get an index that answers history queries on its own (measured with 7 M rows: 0.05 instead of 0.9 s, about 17 % more space). **Existing tables** are not changed. Run once outside peak hours; on large tables this takes a while and blocks writing meanwhile, the collector buffers during that time:
+
+```sql
+CREATE INDEX [ix_messwerte_feld_zeit] ON [messwerte] (measurement, feld, zeit)
+INCLUDE (verbindung, wert_num) WITH (DROP_EXISTING = ON);
+```

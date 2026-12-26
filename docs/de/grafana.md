@@ -5,9 +5,11 @@ Fertige Dashboards zum Importieren liegen im Repository unter [`grafana/`](https
 | Datei | Datenquelle in Grafana |
 |---|---|
 | `datacollector-influxdb.json` | InfluxDB 2.x, Abfragesprache **Flux** |
-| `datacollector-postgres.json` | PostgreSQL |
+| `datacollector-postgres.json` | PostgreSQL, TimescaleDB |
 | `datacollector-mariadb.json` | MySQL (für MariaDB und MySQL) |
 | `datacollector-mssql.json` | Microsoft SQL Server |
+
+Für **InfluxDB 3.x** gibt es noch kein fertiges Dashboard.
 
 **Importieren:** Grafana → Dashboards → Neu → Importieren → JSON-Datei hochladen, dann oben die **Datenquelle** wählen. Getestet mit Grafana 10.4, 11.6 und 13.0.
 

@@ -23,7 +23,7 @@ Unten im Reiter **Sicherung** (nur Admin): jede Sicherung wird zusätzlich kopie
 
 | Art | Beispiele | Wichtige Felder |
 |---|---|---|
-| **SMB-Freigabe** | Windows-Server, NAS | Server, Freigabe, Unterordner, Benutzer (`DOMÄNE\benutzer`), Port 445, optional *SMB-Verschlüsselung erzwingen (SMB 3)* |
+| **SMB-Freigabe** | Windows-Server, NAS | Server, Freigabe, Unterordner, Benutzer (`DOMÄNE\benutzer`), Port 445, optional *SMB-Verschlüsselung erzwingen (SMB 3)*. Verlangt die Sitzung Signierung oder Verschlüsselung, muss der Server so antworten |
 | **S3-kompatibel** | AWS, MinIO, Backblaze B2, Wasabi | Endpunkt-URL, Region, Bucket (muss existieren), Ordner im Bucket, Access/Secret Key |
 | **WebDAV** | Nextcloud, ownCloud, NAS | Ordner-URL (Nextcloud: `https://cloud.example.com/remote.php/dav/files/BENUTZER/Backups`), Benutzer, App-Passwort |
 

@@ -6,7 +6,7 @@
 
 Reiter **Verlauf**: Datenbank wählen, links bis zu 8 Variablen anhaken, Zeitraum wählen (1 h … 5 Jahre).
 
-* Die Werte kommen direkt aus InfluxDB, MSSQL, MariaDB oder PostgreSQL und werden auf ca. 1 Punkt pro Bildschirmpixel gemittelt – auch ein Jahr lädt flott.
+* Die Werte kommen direkt aus der gewählten Datenbank (InfluxDB, SQL Server, MariaDB, PostgreSQL, TimescaleDB oder interne Datenbank) und werden auf ca. 1 Punkt pro Bildschirmpixel gemittelt – auch ein Jahr lädt flott.
 * **Zoom:** Bereich mit der Maus aufziehen, Doppelklick = zurück. Beim Überfahren zeigt ein Feld Zeit und Werte.
 * **Lücken:** Zeiten ohne Wert (z. B. bei *nur bei Änderung*) werden überbrückt. Mit *Lücke ab 15 min / 1 h / 6 h zeigen* wird die Linie bei längeren Pausen unterbrochen – so sieht man Ausfälle.
 * *Jede Variable eigenes Diagramm* (Standard) oder alle in einem.

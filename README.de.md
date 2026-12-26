@@ -4,9 +4,9 @@
 
 Liest Werte aus Geräten und schreibt sie in eine oder mehrere Datenbanken. Läuft als Docker-Container (z. B. auf Unraid), als Windows-Programm oder direkt auf einem Raspberry Pi.
 
-* **Quellen (Verbindungen):** Siemens S7 (S7CommPlus), Siemens S7 (PUT/GET), Modbus TCP mit Gerätevorlagen (Wechselrichter SMA, Fronius, SolarEdge/SunSpec, Huawei, Kostal, Victron, Sungrow, SolaX, GoodWe, Growatt; Zähler Eastron; Wallboxen KEBA, Alfen, Phoenix/Wallbe, Webasto, Mennekes; Wärmepumpen Lambda, iDM, Stiebel Eltron, Nibe), Modbus RTU (RS485), MQTT, OPC UA, BACnet/IP, EtherNet/IP (Allen-Bradley, Omron), SNMP, Fronius (Solar API), KEBA-Wallbox (UDP), go-e Charger, evcc, HTTP/REST (JSON), Shelly, Tasmota, Home Assistant, IP-Symcon, Creality-3D-Drucker (K1/K2), KNX (KNXnet/IP), Stromzähler-Lesekopf (SML/D0, USB/TCP/WLAN), Wasserzähler (AI-on-the-Edge), SQL-Abfragen (MSSQL/MariaDB/PostgreSQL), berechnete Variablen (Formeln, auch mit `integral`/`delta`/`mean`), Simulator
+* **Quellen (Verbindungen):** Siemens S7 (S7CommPlus), Siemens S7 (PUT/GET), Modbus TCP mit Gerätevorlagen (Wechselrichter SMA, Fronius, SolarEdge/SunSpec, Huawei, Kostal, Victron, Sungrow, SolaX, GoodWe, Growatt; Zähler Eastron und Siemens SENTRON PAC; Wallboxen KEBA, Alfen, Phoenix/Wallbe, Webasto, Mennekes; Wärmepumpen Lambda, iDM, Stiebel Eltron, Nibe), Modbus RTU (RS485), MQTT, OPC UA, BACnet/IP, EtherNet/IP (Allen-Bradley, Omron), SNMP, Fronius (Solar API), KEBA-Wallbox (UDP), go-e Charger, evcc, HTTP/REST (JSON), Shelly, Tasmota, Home Assistant, IP-Symcon, Creality-3D-Drucker (K1/K2), KNX (KNXnet/IP), Stromzähler-Lesekopf (SML/D0, USB/TCP/WLAN), Wasserzähler (AI-on-the-Edge), SQL-Abfragen (MSSQL/MariaDB/PostgreSQL), berechnete Variablen (Formeln, auch mit `integral`/`delta`/`mean`), Simulator
 * **Geräteliste:** alle unterstützten Geräte mit Schnittstelle und Teststand stehen in [GERAETE.md](GERAETE.md).
-* **Ziele (Datenbanken):** **interne Datenbank (SQLite, ohne Server, bei Neuinstallation schon angelegt)**, InfluxDB 2.x, Microsoft SQL Server, MariaDB/MySQL, PostgreSQL – pro Verbindung auswählbar
+* **Ziele (Datenbanken):** **interne Datenbank (SQLite, ohne Server, bei Neuinstallation schon angelegt)**, InfluxDB 2.x, InfluxDB 3.x (Core/Enterprise), Microsoft SQL Server, MariaDB/MySQL, PostgreSQL, TimescaleDB – pro Verbindung auswählbar
 * **Verlauf und Benutzer:** Diagramme direkt aus der Datenbank, voreingestellte Ansichten für Betrachter im Browser, Benutzerverwaltung mit Rollen (Admin/Bearbeiter/Betrachter) und Anmeldung mit Active-Directory-Konto
 * **Überwachung:** Verbindungstest in Stufen (DNS → Ping → Port → Protokoll → Testwert) mit Fehlererklärung, Diagnose-Seite (Lesedauern, Schreibraten, Puffer, Auslastung der Datenbanken, letzte Fehler), Meldung „Datenbank fast voll“, Benachrichtigung bei Störungen, Grenzwert-Alarme und Anomalie-Erkennung (gelerntes Tagesprofil) je Variable
 * **Dashboard und App:** Kacheln mit Live-Werten, Gauges, Verlaufslinien, Energiefluss, Verbrauchsbalken, Zustands-Zeitleiste, Heatmap und Anlagenbild unter `/dashboard`, als App aufs Handy installierbar (PWA)
@@ -32,7 +32,8 @@ Alles wird über die Weboberfläche eingerichtet: Verbindung anlegen, Variablen 
 | `app/main.py` | Startpunkt: baut WebUI-Server und REST-API (FastAPI) zusammen, Versionsnummer |
 | `app/web/` | Endpunkte der WebUI und REST-API, je Thema eine Datei; Zugriffsrechte in `guard.py` |
 | `app/collector.py` | Ein Lese-Thread pro Verbindung, automatische Wiederverbindung |
-| `app/targets.py` | Schreibziele (InfluxDB, MSSQL, MariaDB, PostgreSQL), je Ziel eigener Schreib-Thread und Puffer |
+| `app/targets.py` | Schreibziele (InfluxDB 2, MSSQL, MariaDB, PostgreSQL, SQLite), je Ziel eigener Schreib-Thread und Puffer |
+| `app/influx3.py`, `app/timescale.py` | Schreibziele InfluxDB 3 und TimescaleDB |
 | `app/diskqueue.py` | Festplatten-Puffer bei Datenbank-Ausfall (`/data/puffer/`) |
 | `app/notify.py` | Benachrichtigungen bei Störungen |
 | `app/alarms.py` | Grenzwert-Alarme je Variable (Auswertung) |
@@ -92,7 +93,7 @@ Ohne GitHub geht es weiterhin lokal: Ordner nach `/mnt/user/appdata/datacollecto
 
 ## Einrichtung in der WebUI
 
-1. Reiter **Datenbanken → + Neue Datenbank**: Typ wählen (Interne Datenbank, InfluxDB, MSSQL, MariaDB, PostgreSQL), Zugangsdaten eintragen → *Verbindung testen* → *Speichern*. Es können beliebig viele Datenbanken angelegt werden. Bei einer Neuinstallation gibt es schon eine **Interne Datenbank** (SQLite, Datei im Datenordner, 1 GB, Aufbewahrung ab Werk an; abschaltbar mit `INTERNAL_DB=0`), dann kann dieser Schritt entfallen.
+1. Reiter **Datenbanken → + Neue Datenbank**: Typ wählen (Interne Datenbank, InfluxDB 2.x, InfluxDB 3.x, MSSQL, MariaDB, PostgreSQL, TimescaleDB), Zugangsdaten eintragen → *Verbindung testen* → *Speichern*. Es können beliebig viele Datenbanken angelegt werden. Bei einer Neuinstallation gibt es schon eine **Interne Datenbank** (SQLite, Datei im Datenordner, 1 GB, Aufbewahrung ab Werk an; abschaltbar mit `INTERNAL_DB=0`), dann kann dieser Schritt entfallen.
    InfluxDB-Token unter *Load Data → API Tokens* anlegen (Schreibrecht auf den Bucket genügt).
 2. **+ Neue Verbindung** → Typ wählen (z. B. *Siemens S7 (S7CommPlus)*, *Fronius (Solar API)*, *Modbus TCP*), IP bzw. Zugangsdaten eintragen. Die Hinweise zu den einzelnen Typen stehen weiter unten.
 3. **Variablen suchen** liest die verfügbaren Werte aus dem Gerät (bei der SPS die Symboltabelle, bei Modbus die gewählte Gerätevorlage) – anhaken und übernehmen. Oder **+ Variable** und Adresse eintippen.
@@ -112,6 +113,10 @@ Weitere Funktionen mit eigener Wiki-Seite: [Verbindungstest und Diagnose](https:
 ### So landen die Daten in der Datenbank
 
 **InfluxDB:** Measurement = Verbindungsname (oder eigenes, pro Verbindung oder Variable), Tag `connection=<Verbindungsname>` + eigene Tags (z. B. `standort=keller`), Feld = Variablenname, Wert × Faktor + Offset. Alle Zahlen werden als Float geschrieben, damit es keine Feldtyp-Konflikte gibt (InfluxDB lehnt z. B. `21` nach `21.4` im selben Feld ab).
+
+**InfluxDB 3.x:** Tabelle = Measurement, je Variable eine Spalte, Datenbank und API-Token statt Organisation und Bucket. Keine Verdichtung alter Werte, Core ist auf 5 Datenbanken und 500 Spalten je Tabelle begrenzt. Details im [Wiki](https://badfrog18.github.io/datacollector/databases/).
+
+**TimescaleDB:** wie PostgreSQL, zusätzlich Aufteilung nach Zeit und automatische Komprimierung (gemessen 10–15 statt 184 Byte je Wert). Details und Umbau vorhandener Tabellen im [Wiki](https://badfrog18.github.io/datacollector/databases/).
 
 **MSSQL / MariaDB / PostgreSQL:** In der Datenbank-Einstellung werden zwei Dinge gewählt:
 
@@ -181,7 +186,7 @@ Feld **Aufzeichnen nur wenn** an Verbindung und Variable, mit der Formel-Syntax,
 
 ## Verlauf (Datenbank-Viewer)
 
-Reiter **Verlauf**: Datenbank wählen, links bis zu 8 Variablen anhaken, Zeitraum wählen (1 h … 5 Jahre). Die Werte werden direkt aus InfluxDB, MSSQL, MariaDB oder PostgreSQL gelesen und auf ca. 1 Punkt pro Bildschirmpixel gemittelt, damit auch ein Jahr flott lädt. Im Diagramm Bereich aufziehen = Zoom, Doppelklick = zurück; beim Überfahren der Kurve zeigt ein Feld neben dem Mauszeiger Zeit und Wert (zusätzlich in der Legende); *CSV* exportiert die angezeigten Daten. Zeiten ohne Wert (z. B. bei *Schreiben nur bei Änderung*) werden überbrückt, die Linie läuft durch und das Feld am Mauszeiger zeigt den zuletzt gültigen Wert. Wer Ausfälle sehen will, wählt *Lücke ab 15 min / 1 h / 6 h zeigen*: dann wird die Linie bei längeren Pausen unterbrochen (einzelne Werte dazwischen erscheinen als Punkt). Die Einstellung gilt auch auf der Betrachter-Seite und wird im Browser gemerkt. Standardmäßig bekommt jede Variable ein eigenes Diagramm (unterschiedliche Einheiten), abschaltbar.
+Reiter **Verlauf**: Datenbank wählen, links bis zu 8 Variablen anhaken, Zeitraum wählen (1 h … 5 Jahre). Die Werte werden direkt aus der gewählten Datenbank gelesen und auf ca. 1 Punkt pro Bildschirmpixel gemittelt, damit auch ein Jahr flott lädt. Im Diagramm Bereich aufziehen = Zoom, Doppelklick = zurück; beim Überfahren der Kurve zeigt ein Feld neben dem Mauszeiger Zeit und Wert (zusätzlich in der Legende); *CSV* exportiert die angezeigten Daten. Zeiten ohne Wert (z. B. bei *Schreiben nur bei Änderung*) werden überbrückt, die Linie läuft durch und das Feld am Mauszeiger zeigt den zuletzt gültigen Wert. Wer Ausfälle sehen will, wählt *Lücke ab 15 min / 1 h / 6 h zeigen*: dann wird die Linie bei längeren Pausen unterbrochen (einzelne Werte dazwischen erscheinen als Punkt). Die Einstellung gilt auch auf der Betrachter-Seite und wird im Browser gemerkt. Standardmäßig bekommt jede Variable ein eigenes Diagramm (unterschiedliche Einheiten), abschaltbar.
 
 Die Variablenliste links zeigt lange Namen vollständig, fasst Variablen mit gemeinsamem Präfix (z. B. DB-Name) unter einer Zwischenüberschrift zusammen und lässt Verbindungen und Gruppen auf- und zuklappen; die Seitenleiste ist an der unteren rechten Ecke breiter ziehbar. Y-Achse, Legende und Tooltip zeigen die **Einheit** der Variable (Feld *Einheit* im Variablen-Dialog, bei *Variablen suchen* oft vorbelegt).
 
@@ -548,7 +553,7 @@ Der Collector fragt alle 12 Stunden bei GitHub nach der neuesten Version (nur di
 ## Bibliotheken
 
 Alle verwendeten Bibliotheken mit Lizenz stehen in [THIRD_PARTY.md](THIRD_PARTY.md), die Versionen in `requirements.txt`. Wichtig zu wissen:
-* [s7commplus](https://pypi.org/project/s7commplus/) 0.9.0 (S7CommPlus V1/V2-TLS/V3, symbolischer Zugriff) ist vom Autor an S7-1200 (FW 4.x) und S7-1500 getestet; die **S7-1200 G2 ist dort nicht ausdrücklich validiert**.
+* [s7commplus](https://pypi.org/project/s7commplus/) 0.10.0 (S7CommPlus V1/V2-TLS/V3, symbolischer Zugriff): Laut Autor funktioniert die Anmeldung mit Passwort an jeder S7-1200 G2, und eine S7-1200 mit Firmware V4.0 lässt sich verbinden. Der Datencollector selbst ist an einer S7-1214C G2 getestet.
 * [influxdb-client](https://pypi.org/project/influxdb-client/) spricht InfluxDB 2.x; InfluxDB 1.8 geht über deren Kompatibilitäts-API.
 
 ## Lizenz

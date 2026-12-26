@@ -36,6 +36,10 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 - **Windows-Dienst:** Beendet sich der Dienst beim Start mit einem Fehler, startet Windows ihn jetzt nach 5 Sekunden neu (bisher nur nach einem Absturz). Eine nicht schreibbare Meldung im Windows-Ereignisprotokoll verhindert den Start nicht mehr, und Startfehler stehen in `datacollector.log`. Bereits installierte Dienste bekommen den Neustart erst, wenn der Dienst neu installiert wird (`--service-install`).
 
 ### Intern
+- **Abhängigkeiten aktualisiert:** s7commplus 0.10.0, python-snap7 3.9.0, asyncua 3.0, smbprotocol 1.18, mcp 2.4, Docker-Image auf Python 3.15, GitHub-Action für Releases 3.1.0.
+  - **S7CommPlus:** Laut Hersteller der Bibliothek funktioniert die Anmeldung mit Passwort jetzt an jeder S7-1200 G2, und eine S7-1200 mit Firmware V4.0 lässt sich verbinden.
+  - **SMB-Sicherungsziel:** Antworten des Servers müssen signiert bzw. verschlüsselt sein, wenn die Sitzung das verlangt (Sicherheitskorrektur in smbprotocol, GHSA-mprw-c765-93mh).
+  - **OPC UA:** Lesen und „Suchen ab NodeId“ an asyncua 3.0 angepasst. Adressen und Konfiguration sind unverändert, REST-API und MCP ebenfalls.
 - **Windows-Bau:** Der Selbsttest der EXE prüft die Datenbanktypen jetzt nach Namen statt nach Anzahl. Mit InfluxDB 3 schlug er sonst fehl.
 - **`app/main.py` aufgeteilt:** Die rund 3.100 Zeilen liegen jetzt nach Themen getrennt in `app/web/` (Anmeldung, Verbindungen, Variablen, Datenbanken, Verlauf, Dashboards usw.), `main.py` baut daraus nur noch die App zusammen. Die Routen für HTML-Seiten sind in einer Tabelle zusammengefasst (`app/web/pages.py`), Pfade dort laufen über `pathlib`. Module und Funktionen sind kommentiert. Keine Änderung an Adressen, REST-API, MCP, Konfiguration oder Verhalten.
 - **Code kommentiert:** Module und Funktionen in `app/` (Python und Oberfläche) und in der Android-App haben jetzt kurze deutsche Kommentare zu Zweck und Hintergrund. Nur Kommentare, kein geändertes Verhalten; REST-API und MCP sind unverändert.

@@ -50,6 +50,31 @@ from(bucket: "Datacollector")
 | Löschen nach (Tage, 0 = nie) | `0` | Löscht alle Werte dieses Ziels, die älter sind |
 <!-- /AUTO -->
 
+## InfluxDB 3.x (Core und Enterprise)
+
+Eigener Typ neben „InfluxDB 2.x“: URL mit Port **8181**, **Datenbank** und **API-Token** (Organisation und Bucket gibt es nicht). Verlauf, Verbrauch, Dashboard, Berichte, Auslastung, [REST-API](api.md) und [MCP](mcp.md) funktionieren wie bei den anderen Datenbanken. Getestet mit InfluxDB 3 Core 3.12.4, Enterprise ist ungetestet. Daten aus InfluxDB 2.x werden nicht übernommen.
+
+* **Datenmodell:** Tabelle = Measurement, Tag `connection` plus eigene Tags, je Variable eine Spalte. Eine Variable darf nicht `time` heißen. Wechselt eine Variable den Typ (z. B. Zahl zu Text), lehnt InfluxDB 3 nur diesen Wert ab, die übrigen werden geschrieben.
+* **Grenzen von Core:** 5 Datenbanken, 2000 Tabellen, 500 Spalten je Tabelle. Eine Verbindung mit mehr Variablen auf mehrere Measurements aufteilen; was nicht passt, wird als verworfen gezählt und gemeldet.
+* **Lange Zeiträume mit Core:** Core lässt je Abfrage nur 432 Dateien zu (rund 72 h). Der Collector fragt längere Zeiträume in Abschnitten ab und rechnet sie zusammen. Gemessen mit 173.000 Zeilen über 60 Tage: 4 s für 1 Variable, 9 s für 20.
+* **Schreiben:** rund 20.000 Werte/s gemessen. Der Server bestätigt jeden Stapel erst nach bis zu 1 s, deshalb zeigt die Diagnose hier eine höhere Schreiblast als bei anderen Datenbanken.
+* **Aufbewahrung:** nur über *Werte behalten (Tage)* und nur, wenn der Collector die Datenbank anlegt. [Verdichten](retention.md) ist nicht möglich, weil InfluxDB 3 keine einzelnen Werte löscht.
+* Fertige Grafana-Dashboards gibt es noch nicht (die vorhandenen verwenden Flux). Die Umgebungsvariablen `INFLUX_*` legen weiterhin InfluxDB 2.x an.
+
+<!-- AUTO:target:influxdb3 -->
+**InfluxDB 3.x (Core/Enterprise)** – Tabelle = Verbindungsname, Tags = connection + eigene Tags, Spalten = Variablen. InfluxDB 3 Core erlaubt höchstens 5 Datenbanken und 500 Spalten je Tabelle: Verbindungen mit mehr Variablen auf mehrere Measurements aufteilen.
+
+*Einstellungen der Datenbank*
+
+| Feld | Standard | Hinweis |
+|---|---|---|
+| URL (Pflichtfeld) |  | z. B. http://192.168.178.60:8181 |
+| Datenbank (Pflichtfeld) |  | Nur Buchstaben, Ziffern, _ und -. Fehlt sie, wird sie beim ersten Schreiben angelegt. |
+| API-Token |  | 🔒 wird nie angezeigt oder exportiert |
+| Werte behalten (Tage, 0 = unbegrenzt) | `0` | Gilt nur, wenn der Collector die Datenbank anlegt. InfluxDB 3 Core kann die Aufbewahrungsdauer später nicht mehr ändern. Verdichten alter Werte ist mit InfluxDB 3 nicht möglich. |
+| Einheit als Tag „unit“ schreiben | `False` | Schreibt die Einheit der Variable (W, kWh, °C …) als Tag unit. Grafana zeigt sie dann im Namen an. Achtung: Für bestehende Reihen entsteht beim Einschalten eine neue Serie (anderer Tag-Satz). |
+<!-- /AUTO -->
+
 ## MSSQL, MariaDB, PostgreSQL
 
 In der Datenbank-Einstellung werden zwei Dinge gewählt:
@@ -173,11 +198,53 @@ SELECT zeit, leistung, energie_heute FROM pv ORDER BY zeit DESC LIMIT 10;
 | Löschen nach (Tage, 0 = nie) | `0` | Löscht alle Werte dieses Ziels, die älter sind |
 <!-- /AUTO -->
 
+### TimescaleDB
+
+Eigener Typ „TimescaleDB (PostgreSQL)“ für PostgreSQL mit der Erweiterung TimescaleDB (mindestens 2.14, getestet mit 2.32.3 auf PostgreSQL 18.7). Tabellen- und Spaltenformat, Verlauf, Aufbewahrung, REST-API, MCP und die PostgreSQL-[Grafana-Dashboards](grafana.md) funktionieren wie bei PostgreSQL.
+
+* Tabellen werden nach Zeit in Abschnitte geteilt (Hypertable, ohne Spalte `id`) und ältere Abschnitte im Hintergrund von der Datenbank komprimiert, sobald ein ganzer Abschnitt alt genug ist.
+* **Platz:** gemessen 10–15 statt 184 Byte je Wert (864.000 Werte, 40 Variablen, Zeilenformat), der Verlauf bleibt gleich schnell oder schneller.
+* **Docker-Image:** `timescale/timescaledb:latest-pg18`. Die Ausgabe mit `-oss` im Namen kann nicht komprimieren, der Verbindungstest weist darauf hin. Die Erweiterung schaltet der Collector in der Datenbank selbst ein, sofern der Benutzer das darf.
+* **Vorhandene Tabellen** vom Typ „PostgreSQL“ mit Werten werden nicht automatisch umgebaut. Entweder einen anderen Tabellennamen wählen oder bei angehaltenem Schreiben einmalig ausführen (vorher sichern, sperrt die Tabelle):
+
+```sql
+ALTER TABLE messwerte DROP COLUMN id;
+SELECT create_hypertable('messwerte', 'zeit', chunk_time_interval => INTERVAL '7 days',
+                         create_default_indexes => false, migrate_data => true);
+```
+
+<!-- AUTO:target:timescaledb -->
+**TimescaleDB (PostgreSQL)** – PostgreSQL mit der Erweiterung TimescaleDB: Tabellen werden nach Zeit geteilt und ältere Werte automatisch komprimiert (deutlich weniger Speicher). Für PostgreSQL ohne die Erweiterung den Typ „PostgreSQL“ wählen.
+
+*Einstellungen der Datenbank*
+
+| Feld | Standard | Hinweis |
+|---|---|---|
+| Server (Pflichtfeld) |  |  |
+| Port | `5432` |  |
+| Datenbank (Pflichtfeld) |  |  |
+| Benutzer (Pflichtfeld) |  |  |
+| Passwort |  | 🔒 wird nie angezeigt oder exportiert |
+| SSL | `prefer` | verify-full = Zertifikat und Servername prüfen (empfohlen) · Auswahl: `disable`, `prefer`, `require`, `verify-ca`, `verify-full` |
+| CA-Zertifikat (Datei) |  | PEM-Datei im Datenordner, nur für verify-ca/verify-full mit eigener CA |
+| Komprimieren nach (Tage, 0 = aus) | `7` | Komprimierte Werte bleiben normal lesbar. Komprimiert wird ein Abschnitt erst, wenn alle seine Werte so alt sind. |
+| Abschnittslänge (Tage) | `7` | Gilt für neue Abschnitte. 7 passt für die meisten Anlagen, bei mehreren Tausend Variablen im Sekundentakt besser 1. |
+| Tabellen | `Eine Tabelle für alle Werte` | „Je Measurement“: Tabellenname = Measurement der Verbindung bzw. Variable (z. B. Measurement „pv“ → Tabelle pv). So lassen sich Werte auf mehrere Tabellen verteilen. · Auswahl: `Eine Tabelle für alle Werte`, `Eigene Tabelle je Measurement` |
+| Tabelle | `messwerte` | Bei „Eine Tabelle“: deren Name. Wird automatisch angelegt, falls nicht vorhanden. |
+| Präfix für Tabellennamen |  | Nur bei „je Measurement“, z. B. dc_ → dc_pv, dc_wallbox |
+| Format | `Zeilen: eine Zeile pro Wert` | Spalten: je Zeitpunkt eine Zeile, jede Variable eine eigene Spalte (neue Variablen = neue Spalte, automatisch). · Auswahl: `Zeilen: eine Zeile pro Wert`, `Spalten: eine Spalte pro Variable` |
+| Aufbewahrung und Verdichtung | `False` | Alte Rohwerte zu Mittelwerten zusammenfassen. Läuft erst nach Vorschau und Bestätigung. |
+| Rohwerte behalten (Tage) | `30` |  |
+| Danach verdichten auf | `1 min` | Mittelwert je Intervall; Zähler: Höchstwert · Auswahl: `1 min`, `5 min`, `15 min`, `1 h` |
+| Stundenmittel ab (Tage, 0 = aus) | `365` |  |
+| Löschen nach (Tage, 0 = nie) | `0` | Löscht alle Werte dieses Ziels, die älter sind |
+<!-- /AUTO -->
+
 ## Auslastung der Datenbanken
 
 Die [Diagnose-Seite](diagnostics.md#diagnose-seite) und der Reiter Datenbanken zeigen den belegten Speicher, das Wachstum pro Tag und eine Schätzung, wann die Datenbank voll ist, dazu Schreiblast und Schreibdauer. Abfrage alle 10 Minuten aus den Systemtabellen. Fehlt das Recht (z. B. InfluxDB-Token nur mit Schreibrecht), steht das in der Anzeige; das Schreiben läuft weiter.
 
-* Grenze: interne Datenbank = Höchstgröße bzw. freier Speicher auf dem Datenträger; SQL Server = Express Edition (10 GB, ab SQL Server 2025 50 GB) oder Höchstgröße der Dateien. InfluxDB, PostgreSQL und MariaDB melden nur die Größe, InfluxDB 1.x gar nichts.
+* Grenze: interne Datenbank = Höchstgröße bzw. freier Speicher auf dem Datenträger; SQL Server = Express Edition (10 GB, ab SQL Server 2025 50 GB) oder Höchstgröße der Dateien. InfluxDB, PostgreSQL, TimescaleDB und MariaDB melden nur die Größe (InfluxDB 3 ohne die jüngsten, noch nicht in Dateien geschriebenen Werte), InfluxDB 1.x gar nichts.
 * Benachrichtigung „Datenbank fast voll“: siehe [Benachrichtigung](notifications.md).
 
 ## Grafana
@@ -189,3 +256,5 @@ Lese-Abfragen an PostgreSQL, MSSQL und MariaDB brechen nach 30 s ab.
 ## Verlauf bei geändertem Measurement (SQL, Zeilenformat)
 
 Der Verlauf filtert nach Measurement und nutzt den Index (measurement, feld, zeit). Bei „Eine Tabelle für alle Werte“ erscheinen Werte unter einem **früheren Measurement-Namen** daher nicht mehr automatisch im Verlauf (wie bei InfluxDB). Abrufbar bleiben sie über `measurement` in der [API](api.md) bzw. den [MCP-Werkzeugen](mcp.md) (`list_stored_variables` zeigt, was gespeichert ist).
+
+Neue Tabellen im Zeilenformat bekommen unter SQL Server einen Index, aus dem der Verlauf allein beantwortet wird. Für bestehende Tabellen siehe [Index für den Verlauf](retention.md#index-fur-den-verlauf-sql-server-bestehende-tabellen).

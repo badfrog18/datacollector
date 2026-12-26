@@ -6,7 +6,7 @@
 * **Addressing:** "0-based" = address as in the protocol. If the manual counts from 1 ("register 1" = first register), choose "1-based". Old notation 30001/40001 (3 = input, 4 = holding register): drop the leading digit and choose the *register type*, so 40001 → holding register, address 1, 1-based.
   Exception: SunSpec devices (Fronius, SolarEdge) and SMA use real register numbers like 40071 or 30775 – enter them directly with "0-based" (the device templates do this automatically).
 * Variable: register type (holding FC3, input FC4, coil FC1, discrete input FC2), address, data type (INT16 … FLOAT64, BOOL, STRING). BOOL from a register: specify bit 0–15. Order and unit ID can be overridden per variable.
-* Neighbouring registers are read in one request (max. 120). If the device rejects a block, registers are read individually; the collector remembers this.
+* Neighbouring registers are read in one request (max. 120). If the device rejects a block because of unused registers (e.g. Siemens PAC), the collector reads the gap-free sub-blocks. If the device allows only one value per request (e.g. KEBA), values are read individually. It remembers this.
 * **Scale factor registers (SunSpec):** value = raw value × 10^SF. An **invalid raw value** (e.g. `0x8000`) is not written.
 
 ## Modbus RTU (RS485)
@@ -44,6 +44,10 @@ Choose a **device template** in the connection; **Search variables** then lists 
 | iDM Navigator 2.0 | 1 | Enable Modbus TCP in the Navigator. |
 | Stiebel Eltron WPM via ISG | 1 | ISG web/plus required. Total counters = kWh part + 1000 × MWh part. Not for ventilation units (LWZ). |
 | Nibe S series | 1 | S1155/S1255/S1156/S1256/S320/S325/S330/S332, SMO S40 with built-in Modbus TCP. |
+| Siemens SENTRON PAC2200, PAC3200, PAC3120/3220, PAC4200, PAC4220 | as set on device | 7KM meters, Modbus TCP or RS485 (depending on the model). |
+| Siemens SENTRON PAC5100/PAC5200 | as set on device | Energy only as counting pulses: kWh = `impulse_bezug` × `energie_je_impuls` / 1000 ([formula variable](formula.md)). |
+| Siemens SENTRON PAC3100, PAC1020 | as set on device (PAC3100 factory 126) | RS485, PAC3100 factory setting 19200 baud 8N2. |
+| Siemens SENTRON 7KT PAC1600 (3 templates) | 1 | RS485, factory setting 9600 baud 8N1. |
 
 The templates from Huawei on are based on the manufacturer documentation and not yet tested on real hardware (📄 in the [device list](https://github.com/badfrog18/datacollector/blob/main/GERAETE.md)). Feedback welcome as a GitHub issue.
 

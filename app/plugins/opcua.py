@@ -149,8 +149,12 @@ class OpcUaPlugin(ConnectionPlugin):
         n = self._nodes.get(nid)
         if n is None:
             from asyncua import ua
+            from asyncua.ua import ua_binary
             # Ab asyncua 3.0 nimmt get_node() keinen Text mehr an, deshalb hier selbst umwandeln
-            n = self.client.get_node(ua.NodeId.from_string(nid))
+            node_id = ua.NodeId.from_string(nid)
+            # Nicht übertragbare Werte (z. B. ns über 65535) hier ablehnen, sonst scheitert die Sammelabfrage aller
+            ua_binary.nodeid_to_binary(node_id)
+            n = self.client.get_node(node_id)
             self._nodes[nid] = n
         return n
 

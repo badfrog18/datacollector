@@ -50,6 +50,31 @@ from(bucket: "Datacollector")
 | Delete after (days, 0 = never) | `0` | Deletes all values of this target that are older |
 <!-- /AUTO -->
 
+## InfluxDB 3.x (Core and Enterprise)
+
+A separate type next to "InfluxDB 2.x": URL with port **8181**, **database** and **API token** (there is no organisation or bucket). History, consumption, dashboard, reports, utilization, [REST API](api.md) and [MCP](mcp.md) work as with the other databases. Tested with InfluxDB 3 Core 3.12.4, Enterprise is untested. Data from InfluxDB 2.x is not migrated.
+
+* **Data model:** table = measurement, tag `connection` plus your own tags, one column per variable. A variable must not be named `time`. If a variable changes its type (e.g. number to text), InfluxDB 3 rejects only that value, the others are written.
+* **Limits of Core:** 5 databases, 2000 tables, 500 columns per table. Split a connection with more variables across several measurements; what does not fit is counted as discarded and reported.
+* **Long time ranges with Core:** Core allows only 432 files per query (about 72 h). The collector queries longer ranges in sections and combines them. Measured with 173,000 rows over 60 days: 4 s for 1 variable, 9 s for 20.
+* **Writing:** about 20,000 values/s measured. The server acknowledges each batch only after up to 1 s, so the diagnostics show a higher write load here than with other databases.
+* **Retention:** only via *Keep values (days)* and only when the collector creates the database. [Downsampling](retention.md) is not possible because InfluxDB 3 cannot delete individual values.
+* There are no ready-made Grafana dashboards yet (the existing ones use Flux). The `INFLUX_*` environment variables still create InfluxDB 2.x.
+
+<!-- AUTO:target:influxdb3 -->
+**InfluxDB 3.x (Core/Enterprise)** – Table = connection name, tags = connection + own tags, columns = variables. InfluxDB 3 Core allows at most 5 databases and 500 columns per table: split connections with more variables across several measurements.
+
+*Database settings*
+
+| Field | Default | Notes |
+|---|---|---|
+| URL (required) |  | e.g. http://192.168.178.60:8181 |
+| Database (required) |  | Only letters, digits, _ and -. Created on the first write if it does not exist. |
+| API-Token |  | 🔒 never shown or exported |
+| Keep values (days, 0 = unlimited) | `0` | Only applies if the collector creates the database. InfluxDB 3 Core cannot change the retention period later. Downsampling old values is not possible with InfluxDB 3. |
+| Write unit as tag “unit” | `False` | Writes the variable's unit (W, kWh, °C …) as tag unit. Grafana then shows it in the name. Note: when switched on, existing series continue as a new series (different tag set). |
+<!-- /AUTO -->
+
 ## MSSQL, MariaDB, PostgreSQL
 
 Two things are chosen in the database settings:
@@ -175,11 +200,53 @@ SELECT zeit, leistung, energie_heute FROM pv ORDER BY zeit DESC LIMIT 10;
 | Delete after (days, 0 = never) | `0` | Deletes all values of this target that are older |
 <!-- /AUTO -->
 
+### TimescaleDB
+
+A separate type "TimescaleDB (PostgreSQL)" for PostgreSQL with the TimescaleDB extension (2.14 or newer, tested with 2.32.3 on PostgreSQL 18.7). Row and column layout, history, retention, REST API, MCP and the PostgreSQL [Grafana dashboards](grafana.md) work as with PostgreSQL.
+
+* Tables are split into time sections (hypertable, without the `id` column) and older sections are compressed by the database in the background once a whole section is old enough.
+* **Space:** 10–15 instead of 184 bytes per value measured (864,000 values, 40 variables, row layout); history is as fast or faster.
+* **Docker image:** `timescale/timescaledb:latest-pg18`. The `-oss` edition cannot compress; the connection test points this out. The collector enables the extension in the database itself if the user is allowed to.
+* **Existing tables** of type "PostgreSQL" that already contain values are not converted automatically. Either choose another table name or run once while writing is stopped (back up first, locks the table):
+
+```sql
+ALTER TABLE messwerte DROP COLUMN id;
+SELECT create_hypertable('messwerte', 'zeit', chunk_time_interval => INTERVAL '7 days',
+                         create_default_indexes => false, migrate_data => true);
+```
+
+<!-- AUTO:target:timescaledb -->
+**TimescaleDB (PostgreSQL)** – PostgreSQL with the TimescaleDB extension: tables are split by time and older values are compressed automatically (much less storage). For PostgreSQL without the extension choose the type “PostgreSQL”.
+
+*Database settings*
+
+| Field | Default | Notes |
+|---|---|---|
+| Server (required) |  |  |
+| Port | `5432` |  |
+| Database (required) |  |  |
+| Users (required) |  |  |
+| Password |  | 🔒 never shown or exported |
+| SSL | `prefer` | verify-full = verify certificate and server name (recommended) · Options: `disable`, `prefer`, `require`, `verify-ca`, `verify-full` |
+| CA certificate (file) |  | PEM file in the data folder, only for verify-ca/verify-full with own CA |
+| Compress after (days, 0 = off) | `7` | Compressed values stay readable as usual. A chunk is only compressed once all of its values are that old. |
+| Chunk length (days) | `7` | Applies to new chunks. 7 suits most installations; with several thousand variables every second, 1 is better. |
+| Tables | `One table for all values` | “Own table per measurement”: table name = measurement of the connection or variable (e.g. measurement “pv” → table pv). This way values can be spread over several tables. · Options: `One table for all values`, `Own table per measurement` |
+| Table | `messwerte` | With “One table for all values”: its name. Created automatically if it does not exist. |
+| Prefix for table names |  | Only with “Own table per measurement”, e.g. dc_ → dc_pv, dc_wallbox |
+| Format | `Rows: one row per value` | Columns: one row per point in time, each variable its own column (new variables = new column, automatically). · Options: `Rows: one row per value`, `Columns: one column per variable` |
+| Retention and downsampling | `False` | Combine old raw values into averages. Runs only after preview and confirmation. |
+| Keep raw values (days) | `30` |  |
+| Then downsample to | `1 min` | Average per interval; meters: maximum · Options: `1 min`, `5 min`, `15 min`, `1 h` |
+| Hourly averages from (days, 0 = off) | `365` |  |
+| Delete after (days, 0 = never) | `0` | Deletes all values of this target that are older |
+<!-- /AUTO -->
+
 ## Database utilization
 
 The [diagnostics page](diagnostics.md#diagnostics-page) and the Databases tab show the used storage, growth per day and an estimate of when the database is full, plus write load and write duration. Queried every 10 minutes from the system tables. If the permission is missing (e.g. an InfluxDB token with write access only), the display says so; writing continues.
 
-* Limit: internal database = maximum size or free disk space; SQL Server = Express Edition (10 GB, 50 GB from SQL Server 2025) or the maximum file size. InfluxDB, PostgreSQL and MariaDB report only the size, InfluxDB 1.x nothing.
+* Limit: internal database = maximum size or free disk space; SQL Server = Express Edition (10 GB, 50 GB from SQL Server 2025) or the maximum file size. InfluxDB, PostgreSQL, TimescaleDB and MariaDB report only the size (InfluxDB 3 without the newest values not yet written to files), InfluxDB 1.x nothing.
 * "Database almost full" notification: see [Notifications](notifications.md).
 
 ## Grafana
@@ -191,3 +258,5 @@ Read queries to PostgreSQL, MSSQL and MariaDB are aborted after 30 s.
 ## History after a measurement change (SQL, row format)
 
 History filters by measurement and uses the index (measurement, field, time). With "one table for all values", values under a **former measurement name** therefore no longer show up in history automatically (like InfluxDB). They stay retrievable via `measurement` in the [API](api.md) or the [MCP tools](mcp.md) (`list_stored_variables` shows what is stored).
+
+On SQL Server, new tables in row layout get an index that answers history queries on its own. For existing tables see [Index for history](retention.md#index-for-history-sql-server-existing-tables).

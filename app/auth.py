@@ -399,6 +399,10 @@ def login(username: str, password: str):
     """Prüft lokal, dann Notfall-Admin, dann Domäne. Gibt den Benutzer zurück oder wirft LoginError."""
     if not username or not password:
         raise LoginError("Benutzername und Passwort eingeben")
+    try:
+        (username + password).encode("utf-8")
+    except UnicodeEncodeError:   # einzelnes Surrogat aus JSON, damit scheiterte sonst die Datenbank-Abfrage
+        raise LoginError("Benutzername oder Passwort falsch") from None
     if ENV_PASS and same(username.strip(), ENV_USER) and same(password, ENV_PASS):
         return env_admin()   # Notfall-Zugang hat Vorrang (z. B. Passwort vergessen)
     u = get_user(username=username.strip())
@@ -738,11 +742,17 @@ def views_for(user):
 
 
 # ---------- Änderungsprotokoll ----------
+def _storable(s) -> str:
+    """Einzelne Surrogate (aus JSON) ersetzen, SQLite kann sie nicht speichern."""
+    return str(s).encode("utf-8", "replace").decode("utf-8")
+
+
 def audit(username, action, detail=""):
+    """Eintrag im Änderungsprotokoll. Ein Fehler hier darf die eigentliche Aktion nicht verhindern."""
     try:
         with store._lock:
             store.db().execute("INSERT INTO audit(ts,username,action,detail) VALUES(?,?,?,?)",
-                               (time.time(), username, action, detail[:500]))
+                               (time.time(), _storable(username), action, _storable(detail[:500])))
             # höchstens 5000 Einträge behalten
             store.db().execute("DELETE FROM audit WHERE id <= (SELECT MAX(id) FROM audit) - 5000")
             store.db().commit()

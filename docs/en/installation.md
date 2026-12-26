@@ -64,6 +64,7 @@ A compose example is in the repository (`docker-compose.yml`). Images are availa
 
 * Data and log: `%LOCALAPPDATA%\Datencollector`, as a service `%ProgramData%\Datencollector`.
 * **Windows service / server without login:** tray menu or `Datencollector.exe --service-install` (as administrator). With a domain account: `--service-user COMPANY\svc-collector` (password is prompted) or gMSA `--service-user COMPANY\gmsa-collector$`. Remove with `--service-remove`.
+* If the service exits with an error during startup, Windows restarts it after 5 seconds; the reason is in `datacollector.log`. Services installed earlier get this only after running `--service-install` again.
 * **Network access** (e.g. for viewers): *Users → Web access on the network*, choose a port, restart the program/service, add the firewall rule shown.
 * More options: `--minimized`, `--no-window`, `--data <folder>`, `--port <no>`, `--set-password <user> <password>`.
 * MSSQL with Windows authentication: see [Databases](databases.md#microsoft-sql-server).

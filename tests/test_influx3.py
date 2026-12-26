@@ -95,6 +95,58 @@ def test_lines():
 
 
 # ------------------------------------------------------------------ Schreiben
+def test_antwort_ohne_ende_wird_begrenzt(srv, monkeypatch):
+    """Schreiben, Anlegen und Ping dürfen eine endlose Antwort weder in den Speicher lesen noch ewig warten."""
+    H, t = srv
+    call = influx3.Influx3Target._call
+    monkeypatch.setattr(influx3, "ANSWER_MAX", 1_000_000)
+    monkeypatch.setattr(influx3.Influx3Target, "_call", lambda self, m, p, timeout=30, **kw: call(self, m, p, 0.5, **kw))
+
+    def endless(chunk, pause):
+        def _do(self):
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            self.send_response(200)
+            self.end_headers()
+            try:
+                while True:
+                    self.wfile.write(chunk)
+                    self.wfile.flush()
+                    time.sleep(pause)
+            except OSError:
+                pass
+        return _do
+    for chunk, pause, err in ((b"x" * 65536, 0, ValueError), (b"x", 0.05, TimeoutError)):
+        monkeypatch.setattr(H, "do_POST", endless(chunk, pause))
+        monkeypatch.setattr(H, "do_GET", endless(chunk, pause))
+        for params, fn in (({}, lambda: t.write([rec({"v": 1})])), ({"keep_days": 5}, lambda: t.write([rec({"v": 1})])),
+                           ({}, t.test)):
+            t.params = {**P, "url": t.params["url"], **params}
+            t._db_ready = False
+            t0 = time.monotonic()
+            with pytest.raises(err):
+                fn()
+            assert time.monotonic() - t0 < 4
+
+
+def test_verbindung_wird_wiederverwendet(srv, monkeypatch):
+    H, t = srv
+    monkeypatch.setattr(H, "protocol_version", "HTTP/1.1")
+    ports = []
+
+    def reply(p, b):
+        return (204, "") if len(ports) % 2 else (400, {"error": "x", "data": [{"line_number": 1, "error_message": "y"}]})
+    H.reply = reply
+    do = H.do_POST
+
+    def _do(self):
+        ports.append(self.client_address[1])
+        do(self)
+    monkeypatch.setattr(H, "do_POST", _do)
+    for _ in range(4):
+        t._send(t._lines([rec({"v": 1})]))
+    assert len(ports) == 4 and len(set(ports)) == 1
+
+
 def test_write_ok_und_aufgeteilt(srv, monkeypatch):
     H, t = srv
     H.reply = lambda p, b: (204, "")

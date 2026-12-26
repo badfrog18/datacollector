@@ -298,6 +298,36 @@ def test_login_seite_gemeinsamer_zaehler_mit_domaenen_praefix(db):
     assert c.post("/api/login", json={"username": "admin", "password": "Admin-Pass-1"}, headers=h).status_code == 429
 
 
+def test_einzelnes_surrogat_bei_anmeldung_und_einrichtung(db):
+    """Ein einzelnes Surrogat lässt sich nicht speichern: falsche Zugangsdaten statt Serverfehler, und es zählt mit."""
+    from fastapi.testclient import TestClient
+    from app import main
+    c = TestClient(main.app)
+    h = {"X-DC": "1", "Content-Type": "application/json"}
+    for code in ("\\ud800", "ä"):
+        r = c.post("/api/setup", content='{"code": "%s", "username": "a", "password": "Admin-Pass-1"}' % code, headers=h)
+        assert r.status_code in (400, 401, 403), r.text
+    auth._FAILS.clear()
+    auth.create_user({"username": "admin", "pw_hash": auth.hash_pw("Admin-Pass-1"), "role": "admin"})
+    codes = [c.post("/api/login", content=b, headers=h).status_code for b in
+             ['{"username": "admin", "password": "\\ud800"}'] + ['{"username": "\\ud800", "password": "x"}'] * (auth.FAIL_MAX + 1)]
+    assert codes == [401] * (auth.FAIL_MAX + 1) + [429]
+    assert auth.list_audit()[0]["action"] == "Anmeldung fehlgeschlagen"
+
+
+def test_modbus_vorlage_falscher_typ(db):
+    from app.plugins.modbus_tcp import ModbusTcpPlugin
+    c = _editor_client()
+    conn = {"name": "M", "type": "modbus_tcp", "enabled": False, "interval_s": 5}
+    for bad in (["x"], {"a": 1}):
+        r = c.post("/api/connections", json={**conn, "params": {"host": "127.0.0.1", "template": bad}})
+        assert r.status_code == 400, r.text
+        p = ModbusTcpPlugin({"host": "127.0.0.1", "template": bad})   # schon gespeicherte Konfiguration
+        p._request = lambda rtype, unit, start, count: [7] * count
+        assert p._read_raw([{"id": 1, "address": 0, "register_type": "Holding Register (FC3)", "datatype": "UINT16"}])
+    assert c.post("/api/connections", json={**conn, "params": {"host": "127.0.0.1", "template": None}}).status_code == 200
+
+
 def _editor_client():
     from fastapi.testclient import TestClient
     from app import main

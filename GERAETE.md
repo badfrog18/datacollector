@@ -122,6 +122,7 @@ Nicht als Vorlage: **Nibe F-Serie** (Registerliste je Modell über MODBUS 40, mi
 | Datenbank | Teststand |
 |---|---|
 | InfluxDB 2.x | ✅ (Unraid, InfluxDB 2.10) |
+| InfluxDB 3.x (Core/Enterprise) | 🧪 (InfluxDB 3 Core 3.12.4, Enterprise ungetestet) |
 | Microsoft SQL Server | 🧪 (Zeilen- und Spaltenformat, eine oder mehrere Tabellen) |
 | MariaDB / MySQL | 🧪 |
 | PostgreSQL | 🧪 |

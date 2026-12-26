@@ -116,7 +116,7 @@ def test_postgres_read_timeout():
     tgt.close()
     import psycopg
     p = json.loads(raw)
-    lock = psycopg.connect(host=p["host"], dbname=p["database"], user=p["user"], password=p.get("password", ""))
+    lock = psycopg.connect(host=p["host"], port=p.get("port") or 5432, dbname=p["database"], user=p["user"], password=p.get("password", ""))
     lock.execute("LOCK TABLE hq_lock IN ACCESS EXCLUSIVE MODE")     # Transaktion bleibt offen
     try:
         r = TARGET_TYPES["postgres"](params)

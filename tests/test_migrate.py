@@ -1,9 +1,12 @@
-"""Übernahme alter Werte aus InfluxDB 2.x (app/migrate.py).
+"""Übernahme von Werten zwischen Datenbanken (app/migrate.py, app/migrate_io.py).
 
-Die Datenbank-Tests brauchen DC_TEST_INFLUX und eine SQL-Datenbank (siehe test_retention.py und test_timescale.py).
-Achtung: löscht dort die Tabelle mig_werte und die Measurements mig_*.
+Die Datenbank-Tests brauchen DC_TEST_INFLUX, DC_TEST_INFLUX3, DC_TEST_TIMESCALE, DC_TEST_POSTGRES, DC_TEST_MARIADB bzw.
+DC_TEST_MSSQL (siehe test_retention.py, test_timescale.py und test_influx3.py). Geprüft wird jede Kombination, für die
+beide Datenbanken angegeben sind; die interne Datenbank ist immer dabei.
+Achtung: löscht dort die Tabellen und Measurements mig_*. Parallele Läufe brauchen je eigene Datenbanken.
 """
 import csv
+import json
 import os
 import sys
 import time
@@ -13,8 +16,8 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.dirname(__file__))
 
-from app import migrate, retention, store  # noqa: E402
-from app.targets import LAYOUT_COLS, LAYOUT_ROWS, TARGET_TYPES  # noqa: E402
+from app import migrate, migrate_io, retention, store  # noqa: E402
+from app.targets import LAYOUT_COLS, LAYOUT_ROWS, SPLIT_MEAS, TARGET_TYPES  # noqa: E402
 from test_retention import _env, db  # noqa: E402,F401
 
 
@@ -38,7 +41,8 @@ class _Resp:
 
 
 def _source(monkeypatch, text):
-    s = migrate.Source({"url": "http://x", "bucket": "b", "token": "t"})
+    names = migrate_io.Names.__new__(migrate_io.Names)
+    s = migrate_io.make({"type": "influxdb", "params": {"url": "http://x", "bucket": "b", "token": "t"}}, names)
     monkeypatch.setattr(s.s, "post", lambda *a, **k: _Resp(text))
     return s
 
@@ -55,9 +59,9 @@ def test_csv_typen_und_sonderzeichen(monkeypatch):
             ",_result,2,2026-12-01T00:00:01.123456789Z,true,B,pv,PV\r\n")
     t0 = 1796083200000
     assert list(_source(monkeypatch, text).values(0, 1)) == [
-        (t0 + 123, "pv", "P", 1.5, (("connection", "Wärme"),)),
-        (t0 + 1000, "pv", "S", 'a "x",\nb', (("connection", "PV"),)),
-        (t0 + 1123, "pv", "B", True, (("connection", "PV"),))]
+        (t0 + 123, "pv", "Wärme", "P", 1.5, (), None),
+        (t0 + 1000, "pv", "PV", "S", 'a "x",\nb', (), None),
+        (t0 + 1123, "pv", "PV", "B", True, (), None)]
 
 
 @pytest.mark.parametrize("anno", ["#datatype,string,string\r\n", ""])
@@ -76,12 +80,23 @@ def _targets(**dst):
     return a, b
 
 
-def test_nur_passende_datenbanken(db):  # noqa: F811
-    a, b = _targets(type="timescaledb", params={"layout": LAYOUT_COLS})
-    for x, y, why in ((a, b, "Zeilenformat"), (b, a, "nur aus"), (a, a, "nur nach"), (a, 99, "nicht gefunden")):
+def test_quelle_und_ziel_pruefen(db):  # noqa: F811
+    a, b = _targets(type="timescaledb", params={"host": "x", "table": "m"})
+    c = store.create_target({"name": "Kopie", "type": "postgres", "enabled": False, "params": {"host": "X", "table": "m"}})
+    for x, y, why in ((a, a, "dieselbe"), (b, c, "dieselbe"), (a, 99, "nicht gefunden")):
         with pytest.raises(migrate.MigrationError, match=why):
             migrate.start(x, y)
     assert migrate.state() == {"status": "none"}
+
+
+@pytest.mark.parametrize("v,kind,is_bool,want", [
+    (1.0, None, True, True), (1.0, None, False, 1.0), (2.0, None, True, 2.0), (5, None, False, 5.0), (True, "num", False, 1.0),
+    (0.0, "bool", False, False), (0.5, "bool", False, None), ("true", "bool", False, True), (3.0, "int", False, 3),
+    (3.5, "int", False, None), ("1,5", "num", False, 1.5), ("an", "num", False, None), (1.5, "text", False, "1.5"),
+    (False, "text", False, "false"), (float("nan"), None, False, None), ("x", None, True, "x")])
+def test_convert(v, kind, is_bool, want):
+    got = migrate._convert(v, kind, is_bool)
+    assert got == want and type(got) is type(want)
 
 
 def test_marke(db):  # noqa: F811
@@ -156,8 +171,12 @@ def _wait(timeout=60):
     return migrate.state()
 
 
+def _tags_key(v):
+    return json.dumps(json.loads(v) if isinstance(v, str) else v or {}, sort_keys=True)
+
+
 def _rows(tgt):
-    return sorted((tgt._ms(z), m, v, f, n, x, migrate._tags_key(t), e) for z, m, v, f, n, x, t, e in
+    return sorted((tgt._ms(z), m, v, f, n, x, _tags_key(t), e) for z, m, v, f, n, x, t, e in
                   _sql(tgt, "SELECT zeit, measurement, verbindung, feld, wert_num, wert_text, tags, einheit FROM mig_werte"))
 
 
@@ -168,7 +187,7 @@ def _expected(recs):
         tags = {k: v for k, v in r["tags"].items() if k not in ("connection", "unit")}
         for f, v in r["fields"].items():
             out.append((r["ts_ms"], r["measurement"], r["tags"]["connection"], f, None if isinstance(v, str) else float(v),
-                        v if isinstance(v, str) else None, migrate._tags_key(tags), unit.get(f)))
+                        v if isinstance(v, str) else None, _tags_key(tags), unit.get(f)))
     return sorted(out)
 
 
@@ -216,7 +235,7 @@ def test_abbruch_und_neustart(pair, monkeypatch):
     a, b, tgt, recs = pair
     cls = TARGET_TYPES[store.get_target(b)["type"]]
     real, calls = cls.write, []
-    monkeypatch.setattr(migrate, "BATCH", 200)
+    monkeypatch.setattr(migrate_io.Io, "batch", 200)
 
     def write(self, r):
         calls.append(len(r))
@@ -279,3 +298,166 @@ def test_rechte():
         assert guard._match(guard.ADMIN_ONLY, "POST", f"/api/migration/{x}")
         assert (f"/api/migration/{x}" in guard.TOKEN_READ_POSTS) == (x == "preview")
     assert not guard._match(guard.VIEWER_OK, "GET", "/api/migration")
+
+
+# ------------------------------------------------------------------ jede Kombination
+KINDS = {"influx2": ("influxdb", "DC_TEST_INFLUX", {}), "influx3": ("influxdb3", "DC_TEST_INFLUX3", {}),
+         "sqlite": ("sqlite", None, {}), "timescale": ("timescaledb", "DC_TEST_TIMESCALE", {"table": "mig_ts"}),
+         "timescale-spalten": ("timescaledb", "DC_TEST_TIMESCALE", {"table": "mig_tsw", "layout": LAYOUT_COLS}),
+         "postgres-je": ("postgres", "DC_TEST_POSTGRES", {"split": SPLIT_MEAS, "prefix": "mig_r_"}),
+         "postgres-spalten-je": ("postgres", "DC_TEST_POSTGRES", {"split": SPLIT_MEAS, "prefix": "mig_w_", "layout": LAYOUT_COLS}),
+         "mariadb": ("mariadb", "DC_TEST_MARIADB", {"table": "mig_m"}),
+         "mariadb-spalten": ("mariadb", "DC_TEST_MARIADB", {"table": "mig_mw", "layout": LAYOUT_COLS}),
+         "mssql": ("mssql", "DC_TEST_MSSQL", {"table": "mig_s"}),
+         "mssql-spalten": ("mssql", "DC_TEST_MSSQL", {"table": "mig_sw", "layout": LAYOUT_COLS})}
+
+
+def _kind_params(kind, side):
+    typ, env, extra = KINDS[kind]
+    if not env:
+        return typ, {"file": f"mig_{side}.db", "max_mb": 0}
+    base = _env(env)
+    if not base:
+        pytest.skip(f"{env} nicht gesetzt")
+    return typ, {**base, **extra}
+
+
+def _wipe(typ, params):
+    """Testdaten entfernen."""
+    t = TARGET_TYPES[typ](params)
+    if typ == "influxdb":
+        with t._client() as c:
+            for m in ("mig pv", "mig_alt", "mig_zwei", "Gelöscht"):
+                c.delete_api().delete("1970-01-01T00:00:00Z", "2100-01-01T00:00:00Z", f'_measurement="{m}"',
+                                      bucket=params["bucket"], org=params["org"])
+    elif typ == "influxdb3":
+        for m in ("mig pv", "mig_alt", "mig_zwei", "Gelöscht"):
+            t._call("DELETE", "/api/v3/configure/table", params={"db": t._db, "table": m, "hard_delete_at": "now"})
+    elif typ != "sqlite":
+        names = [r[0] for r in _sql(t, f"SELECT table_name FROM information_schema.tables WHERE table_schema = {t.schema_sql}")]
+        for n in names:
+            if n.lower().startswith("mig_"):
+                _sql(t, f"DROP TABLE {t.q(n)}", fetch=False)
+    t.close()
+
+
+def _all(io):
+    """Alles, was in der Datenbank steht: {(ts, …Rohnamen)}: Wert}"""
+    out, n = {}, 0
+    a = int(time.time()) - 6 * 86400
+    while a < time.time() + 60:
+        for ts, *k, v, tags, _ in io.values(a, a + 86400):
+            out[(ts, *k, tags)] = v
+            n += 1
+        a += 86400
+    assert n == len(out), "doppelte Werte"
+    return out
+
+
+def _as(io, data):
+    """Schlüssel so, wie io sie speichert; Ja/Nein als 1/0, Texte bleiben."""
+    return {(k[0], io.key(*k[1:])): (v if isinstance(v, str) else round(float(v), 9)) for k, v in data.items()}
+
+
+@pytest.mark.parametrize("dst", KINDS)
+@pytest.mark.parametrize("src", KINDS)
+def test_kombination(db, src, dst, monkeypatch):  # noqa: F811
+    if src == dst and src != "sqlite":
+        pytest.skip("gleiche Datenbank")
+    (st, sp), (dt_, dp) = _kind_params(src, "a"), _kind_params(dst, "b")
+    monkeypatch.setattr(migrate, "MAX_ROWS", 300)
+    _wipe(st, sp)
+    _wipe(dt_, dp)
+    cid = store.create_connection({"name": "PV Süd", "type": "simulator", "measurement": "mig pv", "params": {}})
+    for n, m in (("Leistung [W]", ""), ("An", ""), ("Status", ""), ("Zähler", "mig_zwei")):
+        store.create_variable(cid, {"name": n, "params": {}, "measurement": m, "unit": "W" if m else ""})
+    # Typ der laufenden Ja/Nein-Variable, wie ihn der Collector kennt
+    monkeypatch.setattr(migrate_io.Names, "_live", lambda self: self.bools.add(("PV Süd", "An")))
+    a, b = (store.create_target({"name": n, "type": t, "enabled": False, "params": p}) for n, t, p in (("A", st, sp), ("B", dt_, dp)))
+    now = int(time.time()) - 600
+    recs = []
+    for i in range(120):
+        ts = (now - (119 - i) * 3000) * 1000 + 123
+        tag = {"connection": "PV Süd"}
+        recs += [{"measurement": "mig pv", "tags": tag, "ts_ms": ts, "fields": {"Leistung [W]": i / 7, "An": i % 3 == 0}},
+                 {"measurement": "mig_zwei", "tags": tag, "ts_ms": ts, "fields": {"Zähler": 1000.0 + i}, "unit": "W"},
+                 {"measurement": "mig_alt", "tags": {"connection": "Gelöscht", "ort": "Keller, links"}, "ts_ms": ts,
+                  "fields": {"t1": 20.0 + i}}]
+        if i % 10 == 0:
+            recs.append({"measurement": "mig pv", "tags": tag, "ts_ms": ts, "fields": {"Status": f'läuft "{i}"'}})
+    n_all = sum(len(r["fields"]) for r in recs)
+    names = migrate_io.Names()
+    s, d = migrate_io.make(store.get_target(a), names), migrate_io.make(store.get_target(b), names)
+    try:
+        s.tgt.write(recs)
+        # beide wurden schon parallel beschrieben. Eine gemeinsame Spaltentabelle kennt kein Measurement: Bei gelöschten
+        # Verbindungen gilt deren Name, sie lassen sich im Ziel nicht wiedererkennen
+        lost = getattr(s.tgt, "wide", False) and not s.tgt.split
+        live = [r for r in recs if r["ts_ms"] > recs[-1]["ts_ms"] - 30 * 3000_000 and not (lost and r["measurement"] == "mig_alt")]
+        d.tgt.write(live)
+        s.close()
+        have = _all(s)
+        assert len(have) == n_all
+        by_name = {(k[1], k[2], k[3]) for k in have if k[2] == "PV Süd"}
+        assert by_name == {("mig pv", "PV Süd", "Leistung [W]"), ("mig pv", "PV Süd", "An"), ("mig pv", "PV Süd", "Status"),
+                           ("mig_zwei", "PV Süd", "Zähler")}
+        p = migrate.preview(a, b)
+        assert p["values"] == n_all and abs(p["first"] - recs[0]["ts_ms"] / 1000) < 0.01
+        migrate.start(a, b)
+        r = _wait()
+        n_live = sum(len(x["fields"]) for x in live)
+        assert (r["status"], r["error"], r["warning"]) == ("done", None, None), r
+        assert (r["read"], r["existing"], r["written"], r["rejected"]) == (n_all, n_live, n_all - n_live, 0), r
+        assert _as(d, _all(d)) == _as(d, have)
+        if d.merge and isinstance(d, migrate_io.SqlIo):   # je Zeitpunkt eine Zeile, nicht je Wert
+            rows = sum(x[0] for t in d._tables() for x in d._rows(f"SELECT COUNT(*) FROM {d.tgt.q(t)}"))
+            assert rows <= len(recs)
+        migrate.start(a, b, full=True)
+        r = _wait()
+        assert (r["status"], r["written"], r["existing"]) == ("done", 0, n_all), r
+        # die Quelle ist unverändert, und laufende Ja/Nein-Werte nimmt das Ziel weiter an
+        assert _all(s) == have
+        d.tgt.write([{"measurement": "mig pv", "tags": {"connection": "PV Süd"}, "ts_ms": (now + 5) * 1000, "fields": {"An": True}}])
+        assert d.tgt.take_rejected()[0] == 0
+    finally:
+        s.close()
+        d.close()
+        _wipe(st, sp)
+        _wipe(dt_, dp)
+
+
+def test_interne_datenbank_zu_klein(db):  # noqa: F811
+    a = store.create_target({"name": "A", "type": "sqlite", "enabled": False, "params": {"file": "a.db", "max_mb": 0}})
+    b = store.create_target({"name": "B", "type": "sqlite", "enabled": False, "params": {"file": "b.db", "max_mb": 50}})
+    t = TARGET_TYPES["sqlite"]({"file": "a.db", "max_mb": 0})
+    now = int(time.time()) - 600
+    t.write([{"measurement": "m", "tags": {"connection": "c"}, "ts_ms": (now - i) * 1000, "fields": {"x": 1.0}} for i in range(1000)])
+    t.close()
+    assert migrate.preview(a, b)["warnings"] == []
+    old, migrate.SQLITE_ROW = migrate.SQLITE_ROW, 100_000
+    try:
+        assert "zu klein" in migrate.preview(a, b)["warnings"][0]
+        migrate.start(a, b)
+        st = _wait()
+        assert st["status"] == "error" and "zu klein" in st["error"] and st["written"] == 0
+    finally:
+        migrate.SQLITE_ROW = old
+
+
+def test_unpassender_typ_wird_gezaehlt(db):  # noqa: F811
+    """InfluxDB legt den Typ eines Feldes fest: Nur die Werte, die nicht passen, bleiben zurück."""
+    typ, params = _kind_params("influx2", "b")
+    _wipe(typ, params)
+    a = store.create_target({"name": "A", "type": "sqlite", "enabled": False, "params": {"file": "a.db", "max_mb": 0}})
+    b = store.create_target({"name": "B", "type": typ, "enabled": False, "params": params})
+    now = int(time.time()) - 600
+    rec = lambda i, f: {"measurement": "mig_alt", "tags": {"connection": "c"}, "ts_ms": (now - i) * 1000, "fields": f}  # noqa: E731
+    s, d = TARGET_TYPES["sqlite"]({"file": "a.db", "max_mb": 0}), TARGET_TYPES[typ](params)
+    s.write([rec(i, {"x": "Text", "y": float(i)}) for i in range(1, 11)])
+    d.write([rec(0, {"x": 1.0})])
+    s.close()
+    d.close()
+    migrate.start(a, b)
+    st = _wait()
+    _wipe(typ, params)
+    assert (st["status"], st["written"], st["rejected"]) == ("done", 10, 10) and "x" in st["warning"]

@@ -974,16 +974,15 @@ async function renderRetention(id) {
   };
 }
 
-// Alte Werte aus einer InfluxDB 2.x übernehmen (app/migrate.py). Der Abschnitt steht bei der Zieldatenbank und nur, wenn
-// es eine Quelle gibt. Solange die Übernahme läuft, wird der Stand alle 3 s geholt.
-const MIG_TARGETS = ["timescaledb", "postgres", "mariadb", "mssql"];
+// Alte Werte aus einer anderen Datenbank übernehmen (app/migrate.py), jeder Typ in jeden. Der Abschnitt steht bei der
+// Zieldatenbank und nur, wenn es eine zweite Datenbank gibt. Solange die Übernahme läuft, wird der Stand alle 3 s geholt.
 const fmtN = n => Number(n || 0).toLocaleString(DCI18N.locale());
 let MIGT = null;
 async function renderMigration(id) {
   clearTimeout(MIGT);
   const box = $("#tMig"), tgt = TARGETS.find(x => x.id === id);
-  const sources = TARGETS.filter(t => t.type === "influxdb");
-  if (!box || !tgt || TSEL !== id || !MIG_TARGETS.includes(tgt.type) || !sources.length) return;
+  const sources = TARGETS.filter(t => t.id !== id);
+  if (!box || !tgt || TSEL !== id || !sources.length) return;
   let st;
   try { st = await api("/api/migration"); } catch (e) { return; }
   if (TSEL !== id || !box.isConnected) return;
@@ -997,13 +996,13 @@ async function renderMigration(id) {
       <progress max="100" value="${st.pct}" style="width:100%"></progress>`;
     if (running) h += line(`Übernommen bis ${fmtTs(st.pos)}`);
     h += line(`${fmtN(st.written)} Werte geschrieben, ${fmtN(st.existing)} waren schon vorhanden`);
-    if (st.rejected) h += line(`${fmtN(st.rejected)} Werte von der Datenbank abgelehnt`, "error");
+    if (st.rejected) h += line(`${fmtN(st.rejected)} Werte von der Datenbank abgelehnt`, "error") + (st.warning ? line(st.warning, "muted") : "");
     if (st.error) h += line(`Fehler: ${st.error}`, "error");
   }
   if (running && mine) h += `<div class="row"><button type="button" id="migStop">Anhalten</button></div>`;
   else if (running) h += line("Gerade läuft eine Übernahme in eine andere Datenbank.", "muted");
   else {
-    h += `<p class="help">Kopiert die Werte des Collectors aus einer InfluxDB 2.x hierher. Die InfluxDB wird nur gelesen, schon vorhandene Werte werden ausgelassen. Der Collector schreibt währenddessen normal weiter.</p>
+    h += `<p class="help">Kopiert die Werte des Collectors aus einer anderen Datenbank hierher. Die Quelle wird nur gelesen, schon vorhandene Werte werden ausgelassen. Der Collector schreibt währenddessen normal weiter.</p>
       <div class="grid"><label>Quelle<select id="migSrc">${sources.map(t => `<option value="${t.id}" translate="no"${t.id === st.source ? " selected" : ""}>${esc(t.name)}</option>`).join("")}</select></label>
       <label>Werte ab (leer = alle)<input type="date" id="migSince"></label></div>
       <div class="row"><button type="button" id="migPrev">Vorschau</button></div><div id="migOut"></div>`;
@@ -1032,6 +1031,7 @@ async function renderMigration(id) {
       p.series.map(s => `<tr><td>${esc(s.connection)}</td><td>${esc(s.measurement)}</td><td>${fmtN(s.values)}</td><td>${fmtTs(s.first)}</td></tr>`).join("") + `</tbody></table></div>` +
       (p.done_until ? line(`Bis ${fmtTs(p.done_until)} schon übernommen, es geht dahinter weiter.`) +
         `<label class="inline"><input type="checkbox" id="migFull"> Alles erneut vergleichen</label>` : "") +
+      (p.warnings || []).map(w => line(w, "error")).join("") +
       `<div class="row"><button type="button" class="primary" id="migStart">Übernahme starten</button></div><div id="migErr"></div>`;
     $("#migStart").onclick = async ev => {
       ev.target.disabled = true;

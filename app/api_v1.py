@@ -482,7 +482,7 @@ def targets_list():
 class Migration(BaseModel):
     status: str = Field(description="none | running | stopped | done | error")
     pct: Optional[float] = Field(None, description="Progress in percent of the time range")
-    source: Optional[int] = Field(None, description="Database id (InfluxDB 2.x)")
+    source: Optional[int] = Field(None, description="Database id")
     target: Optional[int] = Field(None, description="Database id")
     position: Optional[str] = Field(None, description="Copied up to this time, ISO 8601 UTC")
     written: int = Field(0, description="Values written in this run")

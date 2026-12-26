@@ -50,6 +50,23 @@ def test_read(server):
     assert "NodeId fehlt" in str(r[5])
 
 
+def test_nicht_uebertragbare_nodeid_bremst_die_anderen_nicht(server, monkeypatch):
+    """ns über 65535 lässt sich nicht kodieren. Nur diese Variable fällt aus, die übrigen kommen gesammelt."""
+    url, ids = server
+    p = _plugin(url)
+    try:
+        calls = []
+        real = p.client.read_attributes
+        monkeypatch.setattr(p.client, "read_attributes", lambda n: calls.append(len(n)) or real(n))
+        monkeypatch.setattr(p.client, "check_connection", lambda: pytest.fail("Sammelabfrage gescheitert"))
+        r = p.read([{"id": 1, "node_id": ids["temp"]}, {"id": 2, "node_id": "ns=70000;s=x"},
+                    {"id": 3, "node_id": "ns=2;i=99999999999"}, {"id": 4, "node_id": ids["an"]}])
+    finally:
+        p.disconnect()
+    assert calls == [2] and r[1] == 21.5 and r[4] is True
+    assert "Ungültige NodeId" in str(r[2]) and "Ungültige NodeId" in str(r[3])
+
+
 def test_browse(server):
     url, ids = server
     p = _plugin(url)

@@ -11,11 +11,11 @@ Fertige Dashboards für die Daten, die der Datencollector schreibt. Je Zieldaten
 | Datei | Datenquelle in Grafana | Abfragesprache |
 |---|---|---|
 | `datacollector-influxdb.json` | InfluxDB 2.x, Abfragesprache **Flux** | Flux |
-| `datacollector-postgres.json` | PostgreSQL | SQL |
+| `datacollector-postgres.json` | PostgreSQL, TimescaleDB | SQL |
 | `datacollector-mariadb.json` | MySQL (für MariaDB und MySQL) | SQL |
 | `datacollector-mssql.json` | Microsoft SQL Server | SQL |
 
-**Importieren:** Grafana → Dashboards → Neu → Importieren → JSON-Datei hochladen. Danach oben bei **Datenquelle** die passende Datenquelle wählen. Getestet mit Grafana 10.4 und 13.0, InfluxDB 2.7, PostgreSQL 16, MariaDB 11 und SQL Server 2022.
+**Importieren:** Grafana → Dashboards → Neu → Importieren → JSON-Datei hochladen. Danach oben bei **Datenquelle** die passende Datenquelle wählen. Für InfluxDB 3.x gibt es noch kein Dashboard. Getestet mit Grafana 10.4 und 13.0, InfluxDB 2.7, PostgreSQL 16, MariaDB 11 und SQL Server 2022.
 
 **Auswahl oben im Dashboard**
 
@@ -43,11 +43,11 @@ Ready-made dashboards for the data the collector writes. One file per target dat
 | File | Grafana data source | Query language |
 |---|---|---|
 | `datacollector-influxdb.json` | InfluxDB 2.x, query language **Flux** | Flux |
-| `datacollector-postgres.json` | PostgreSQL | SQL |
+| `datacollector-postgres.json` | PostgreSQL, TimescaleDB | SQL |
 | `datacollector-mariadb.json` | MySQL (for MariaDB and MySQL) | SQL |
 | `datacollector-mssql.json` | Microsoft SQL Server | SQL |
 
-**Import:** Grafana → Dashboards → New → Import → upload the JSON file. Then pick your data source in the **Data source** selector at the top. Tested with Grafana 10.4 and 13.0, InfluxDB 2.7, PostgreSQL 16, MariaDB 11 and SQL Server 2022.
+**Import:** Grafana → Dashboards → New → Import → upload the JSON file. Then pick your data source in the **Data source** selector at the top. There is no dashboard for InfluxDB 3.x yet. Tested with Grafana 10.4 and 13.0, InfluxDB 2.7, PostgreSQL 16, MariaDB 11 and SQL Server 2022.
 
 **Selectors at the top**
 

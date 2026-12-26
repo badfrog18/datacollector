@@ -4,6 +4,10 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.31.0] – 2026-12-26
+
+Keine inkompatiblen Änderungen (kein BREAKING). Bestehende Installationen bleiben unverändert.
+
 ### Neu
 - **TimescaleDB als Datenbank:** neuer Typ „TimescaleDB (PostgreSQL)“ für PostgreSQL mit dieser Erweiterung. Tabellen werden nach Zeit in Abschnitte geteilt (Hypertable) und ältere Abschnitte automatisch komprimiert. Verlauf, Verbrauch, Dashboards, Berichte, Auslastung, Aufbewahrung, REST-API und MCP funktionieren wie bei PostgreSQL, die Grafana-Dashboards für PostgreSQL passen ebenfalls. Getestet mit TimescaleDB 2.32.3 auf PostgreSQL 18.7, nötig ist mindestens 2.14. Der Typ „PostgreSQL“ bleibt unverändert.
   - **Platz:** gemessen 10–15 statt 184 Byte je Wert (864.000 Werte, 40 Variablen, Zeilenformat), der Verlauf bleibt gleich schnell oder schneller.
@@ -26,6 +30,7 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ### Dokumentation
 - [Vorstellungsvideo auf YouTube](https://www.youtube.com/watch?v=XSsuayWTrSs) in README und Wiki (Deutsch und Englisch) verlinkt.
+- README und Wiki (Deutsch und Englisch) um InfluxDB 3, TimescaleDB und Siemens SENTRON PAC ergänzt.
 
 ### Verbessert
 - **Modbus: weniger Anfragen bei Geräten mit Lücken in der Registerliste.** Lehnt ein Gerät einen Block wegen nicht belegter Register ab (z. B. Siemens PAC), liest der Collector jetzt die lückenlosen Teilblöcke, statt dauerhaft jeden Wert einzeln abzufragen. Geräte, die nur einen Wert je Anfrage erlauben (z. B. KEBA), werden wie bisher einzeln gelesen.
@@ -41,6 +46,14 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 ### Behoben
 - **Umlaute bei Einrichtungscode und Anmeldung:** Ein Einrichtungscode mit Umlauten ergab einen Serverfehler (500) statt „Einrichtungscode falsch“. Dasselbe galt bei gesetztem `WEBUI_PASSWORD` für Benutzernamen und Passwörter mit Umlauten.
 - **Windows-Dienst:** Beendet sich der Dienst beim Start mit einem Fehler, startet Windows ihn jetzt nach 5 Sekunden neu (bisher nur nach einem Absturz). Eine nicht schreibbare Meldung im Windows-Ereignisprotokoll verhindert den Start nicht mehr, und Startfehler stehen in `datacollector.log`. Bereits installierte Dienste bekommen den Neustart erst, wenn der Dienst neu installiert wird (`--service-install`).
+
+### Sicherheit
+Befunde der Prüfung vor v0.31.0 (kein kritischer oder hoher, 1 × mittel, 4 × niedrig), bis auf Pillow behoben:
+- **InfluxDB 3 (mittel):** Antworten beim Schreiben, Anlegen der Datenbank und Verbindungstest haben jetzt eine Grenze für Zeit und Menge. Bisher konnte eine Gegenstelle, die endlos sendet (falsche URL, fremder Server), den Speicher des Collectors füllen. Betraf keine veröffentlichte Version.
+- **Anmeldung (niedrig):** Nicht speicherbare Zeichen im Benutzernamen (einzelne Surrogate) ergeben „falsche Zugangsdaten“ statt eines Serverfehlers (500) und zählen als Fehlversuch.
+- **Modbus (niedrig):** Eine Gerätevorlage mit falschem Datentyp über die API stoppt das Lesen nicht mehr. Auswahlfelder einer Verbindung nehmen keine Listen und Objekte mehr an (400).
+- **OPC UA (niedrig):** Eine nicht übertragbare NodeId (z. B. Namensraum über 65535) betrifft nur noch ihre Variable und nicht mehr die Sammelabfrage der ganzen Verbindung.
+- **Offen (niedrig):** Pillow 13.0.0 hat eine bekannte Schwachstelle (CVE-2026-137940) in einer Funktion, die der Collector nicht verwendet. Eine korrigierte Version gibt es noch nicht.
 
 ### Intern
 - **Abhängigkeiten aktualisiert:** s7commplus 0.10.0, python-snap7 3.9.0, asyncua 3.0, smbprotocol 1.18, mcp 2.4, Docker-Image auf Python 3.15, GitHub-Action für Releases 3.1.0.

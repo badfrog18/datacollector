@@ -40,6 +40,8 @@ def _validate(c: ConnectionIn):
     for f in REGISTRY[c.type].connection_fields:
         if f.required and not str(c.params.get(f.key, "")).strip():
             raise HTTPException(400, f"Feld '{f.label}' fehlt")
+        if f.type == "select" and isinstance(c.params.get(f.key), (list, dict)):   # sonst scheitert erst das Lesen
+            raise HTTPException(400, f"Feld '{f.label}' ist ungültig")
 
 
 @router.get("/api/plugins")

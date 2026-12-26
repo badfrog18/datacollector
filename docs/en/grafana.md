@@ -5,9 +5,11 @@ Ready-made dashboards to import are in the repository under [`grafana/`](https:/
 | File | Grafana data source |
 |---|---|
 | `datacollector-influxdb.json` | InfluxDB 2.x, query language **Flux** |
-| `datacollector-postgres.json` | PostgreSQL |
+| `datacollector-postgres.json` | PostgreSQL, TimescaleDB |
 | `datacollector-mariadb.json` | MySQL (for MariaDB and MySQL) |
 | `datacollector-mssql.json` | Microsoft SQL Server |
+
+There is no ready-made dashboard for **InfluxDB 3.x** yet.
 
 **Import:** Grafana → Dashboards → New → Import → upload the JSON file, then pick the **data source** at the top. Tested with Grafana 10.4, 11.6 and 13.0.
 

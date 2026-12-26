@@ -64,6 +64,7 @@ Ein Beispiel für Compose liegt im Repository (`docker-compose.yml`). Das Image 
 
 * Daten und Log: `%LOCALAPPDATA%\Datencollector`, als Dienst `%ProgramData%\Datencollector`.
 * **Windows-Dienst / Server ohne Anmeldung:** Tray-Menü oder `Datencollector.exe --service-install` (als Administrator). Mit Domänenkonto: `--service-user FIRMA\svc-collector` (Passwort wird abgefragt) oder gMSA `--service-user FIRMA\gmsa-collector$`. Entfernen mit `--service-remove`.
+* Beendet sich der Dienst beim Start mit einem Fehler, startet Windows ihn nach 5 Sekunden neu; der Grund steht in `datacollector.log`. Bereits installierte Dienste bekommen das erst nach erneutem `--service-install`.
 * **Zugriff aus dem Netzwerk** (z. B. für Betrachter): Reiter *Benutzer → Web-Zugang im Netzwerk* einschalten, Port wählen, Programm/Dienst neu starten, Firewall-Regel laut Hinweis anlegen.
 * Weitere Parameter: `--minimized`, `--no-window`, `--data <Ordner>`, `--port <Nr>`, `--set-password <benutzer> <passwort>`.
 * MSSQL mit Windows-Anmeldung: siehe [Datenbanken](databases.md#microsoft-sql-server).

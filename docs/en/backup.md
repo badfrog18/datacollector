@@ -23,7 +23,7 @@ At the bottom of the **Backup** tab (admins only): every backup is additionally 
 
 | Type | Examples | Main fields |
 |---|---|---|
-| **SMB share** | Windows server, NAS | server, share, subfolder, user (`DOMAIN\user`), port 445, optionally *enforce SMB encryption (SMB 3)* |
+| **SMB share** | Windows server, NAS | server, share, subfolder, user (`DOMAIN\user`), port 445, optionally *enforce SMB encryption (SMB 3)*. If the session requires signing or encryption, the server must respond accordingly |
 | **S3 compatible** | AWS, MinIO, Backblaze B2, Wasabi | endpoint URL, region, bucket (must exist), folder in bucket, access/secret key |
 | **WebDAV** | Nextcloud, ownCloud, NAS | folder URL (Nextcloud: `https://cloud.example.com/remote.php/dav/files/USER/Backups`), user, app password |
 

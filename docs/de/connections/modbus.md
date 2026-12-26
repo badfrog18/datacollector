@@ -6,7 +6,7 @@
 * **Adressierung:** „0-basiert“ = Adresse wie im Protokoll. Zählt das Handbuch ab 1 („Register 1“ = erstes Register), „1-basiert“ wählen. Alte Schreibweise 30001/40001 (3 = Input-, 4 = Holding-Register): führende Ziffer weglassen und den *Registertyp* wählen, also 40001 → Holding Register, Adresse 1, 1-basiert.
   Ausnahme: SunSpec-Geräte (Fronius, SolarEdge) und SMA verwenden echte Registernummern wie 40071 oder 30775 – diese direkt mit „0-basiert“ eintragen (die Gerätevorlagen machen das automatisch).
 * Variable: Registertyp (Holding FC3, Input FC4, Coil FC1, diskreter Eingang FC2), Adresse, Datentyp (INT16 … FLOAT64, BOOL, STRING). BOOL aus Register: Bit 0–15 angeben. Reihenfolge und Unit-ID lassen sich pro Variable überschreiben.
-* Benachbarte Register werden in einer Anfrage gelesen (max. 120). Lehnt das Gerät einen Block ab, wird einzeln gelesen; der Collector merkt sich das.
+* Benachbarte Register werden in einer Anfrage gelesen (max. 120). Lehnt das Gerät einen Block wegen nicht belegter Register ab (z. B. Siemens PAC), liest der Collector die lückenlosen Teilblöcke. Erlaubt das Gerät nur einen Wert je Anfrage (z. B. KEBA), wird einzeln gelesen. Er merkt sich das.
 * **Skalierungsregister (SunSpec):** Wert = Rohwert × 10^SF. **Ungültiger Rohwert** (z. B. `0x8000`) wird nicht geschrieben.
 
 ## Modbus RTU (RS485)
@@ -44,6 +44,10 @@ In der Verbindung eine **Gerätevorlage** wählen; **Variablen suchen** listet d
 | iDM Navigator 2.0 | 1 | Modbus TCP im Navigator freischalten. |
 | Stiebel Eltron WPM über ISG | 1 | ISG web/plus nötig. Gesamtzähler = kWh-Anteil + 1000 × MWh-Anteil. Lüftungsgeräte (LWZ) nicht. |
 | Nibe S-Serie | 1 | S1155/S1255/S1156/S1256/S320/S325/S330/S332, SMO S40 mit eingebautem Modbus TCP. |
+| Siemens SENTRON PAC2200, PAC3200, PAC3120/3220, PAC4200, PAC4220 | laut Gerät | Messgeräte 7KM, Modbus TCP bzw. RS485 (je nach Ausführung). |
+| Siemens SENTRON PAC5100/PAC5200 | laut Gerät | Energie nur als Zählimpulse: kWh = `impulse_bezug` × `energie_je_impuls` / 1000 ([Formel-Variable](formula.md)). |
+| Siemens SENTRON PAC3100, PAC1020 | laut Gerät (PAC3100 ab Werk 126) | RS485, PAC3100 ab Werk 19200 Baud 8N2. |
+| Siemens SENTRON 7KT PAC1600 (3 Vorlagen) | 1 | RS485, ab Werk 9600 Baud 8N1. |
 
 Die Vorlagen ab Huawei sind nach Herstellerdoku erstellt und noch nicht an echter Hardware getestet (📄 in der [Geräteliste](https://github.com/badfrog18/datacollector/blob/main/GERAETE.md)). Rückmeldungen bitte als GitHub-Issue.
 

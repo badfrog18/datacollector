@@ -6,7 +6,7 @@
 
 Tab **History**: choose a database, tick up to 8 variables on the left, choose a time range (1 h … 5 years).
 
-* Values come directly from InfluxDB, MSSQL, MariaDB or PostgreSQL and are averaged to about 1 point per screen pixel – even a year loads quickly.
+* Values come directly from the selected database (InfluxDB, SQL Server, MariaDB, PostgreSQL, TimescaleDB or the internal database) and are averaged to about 1 point per screen pixel – even a year loads quickly.
 * **Zoom:** drag an area with the mouse, double-click = back. Hovering shows a box with time and values.
 * **Gaps:** times without a value (e.g. with *only on change*) are bridged. With *Show gap from 15 min / 1 h / 6 h* the line is broken on longer pauses – so you can see outages.
 * *Each variable its own chart* (default) or all in one.

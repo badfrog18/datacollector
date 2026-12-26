@@ -4,6 +4,10 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.31.0] – 2026-12-26
+
+Keine inkompatiblen Änderungen (kein BREAKING). Bestehende Installationen bleiben unverändert.
+
 ### Neu
 - **TimescaleDB als Datenbank:** neuer Typ „TimescaleDB (PostgreSQL)“ für PostgreSQL mit dieser Erweiterung. Tabellen werden nach Zeit in Abschnitte geteilt (Hypertable) und ältere Abschnitte automatisch komprimiert. Verlauf, Verbrauch, Dashboards, Berichte, Auslastung, Aufbewahrung, REST-API und MCP funktionieren wie bei PostgreSQL, die Grafana-Dashboards für PostgreSQL passen ebenfalls. Getestet mit TimescaleDB 2.32.3 auf PostgreSQL 18.7, nötig ist mindestens 2.14. Der Typ „PostgreSQL“ bleibt unverändert.
   - **Platz:** gemessen 10–15 statt 184 Byte je Wert (864.000 Werte, 40 Variablen, Zeilenformat), der Verlauf bleibt gleich schnell oder schneller.

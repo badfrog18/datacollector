@@ -25,7 +25,7 @@ Page **`/dashboard`** (tab **Dashboard** in settings and history): freely arrang
 * The new tile types (except value/gauge/alarms/status) read from a database with history, including the internal one. Database queries of a dashboard run one after another; all database values of a dashboard are shared by all viewers for 30 s (errors 10 s), bars, heatmap and timeline are cached for 1–30 min. Measured with 30 such tiles and 85 days of data: InfluxDB (14 M values) 3.8 s on first call, then 0.3 s; PostgreSQL (4.4 M) 5.7 s, then 0.9 s.
 * Images: SVG with scripts, links, external references or DOCTYPE is rejected and served with CSP `sandbox`; viewers only reach images of shared dashboards. Unused images are deleted after one day; images are part of backup and export. Upload via the web UI or `POST /api/dashboards/images` (write token), **not via MCP**.
 * The periods 12 h, 2, 3 and 30 days are also available for sparklines.
-* Several dashboards* Several dashboards (up to 50 with 60 tiles each). Tiles refer to connection and variable names; configuration export/import includes the dashboards.
+* Several dashboards (up to 50 with 60 tiles each). Tiles refer to connection and variable names; configuration export/import includes the dashboards.
 
 ## Permissions
 

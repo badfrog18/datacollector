@@ -36,6 +36,7 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 - **Windows-Dienst:** Beendet sich der Dienst beim Start mit einem Fehler, startet Windows ihn jetzt nach 5 Sekunden neu (bisher nur nach einem Absturz). Eine nicht schreibbare Meldung im Windows-Ereignisprotokoll verhindert den Start nicht mehr, und Startfehler stehen in `datacollector.log`. Bereits installierte Dienste bekommen den Neustart erst, wenn der Dienst neu installiert wird (`--service-install`).
 
 ### Intern
+- **Windows-Bau:** Der Selbsttest der EXE prüft die Datenbanktypen jetzt nach Namen statt nach Anzahl. Mit InfluxDB 3 schlug er sonst fehl.
 - **`app/main.py` aufgeteilt:** Die rund 3.100 Zeilen liegen jetzt nach Themen getrennt in `app/web/` (Anmeldung, Verbindungen, Variablen, Datenbanken, Verlauf, Dashboards usw.), `main.py` baut daraus nur noch die App zusammen. Die Routen für HTML-Seiten sind in einer Tabelle zusammengefasst (`app/web/pages.py`), Pfade dort laufen über `pathlib`. Module und Funktionen sind kommentiert. Keine Änderung an Adressen, REST-API, MCP, Konfiguration oder Verhalten.
 - **Code kommentiert:** Module und Funktionen in `app/` (Python und Oberfläche) und in der Android-App haben jetzt kurze deutsche Kommentare zu Zweck und Hintergrund. Nur Kommentare, kein geändertes Verhalten; REST-API und MCP sind unverändert.
 

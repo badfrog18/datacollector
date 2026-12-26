@@ -493,10 +493,13 @@ def main():
         print("Oberflaeche:", ok_ui, "GUI-Module:", ok_gui)
         server.should_exit = True
         thread.join(10)
+        need_db = {"sqlite", "influxdb", "influxdb3", "mssql", "mariadb", "postgres"}
+        if need_db - set(ttypes):
+            logging.getLogger("selftest").error("Datenbanktypen fehlen: %s", sorted(need_db - set(ttypes)))
         need = {"s7plus", "s7putget", "modbus_tcp", "mqtt", "opcua", "simulator", "mssql", "mariadb", "postgres",
                 "http_json", "shelly", "tasmota", "homeassistant", "ipsymcon",
                 "modbus_rtu", "snmp", "sml_d0", "tasmota_meter", "aiontheedge", "fronius_api", "evcc", "keba", "goe", "knx", "formula", "bacnet", "enip", "creality"}
-        return 0 if need <= set(plugins) and len(ttypes) == 5 and ok_ui and ok_gui and ok_drivers and ok_auth else 2
+        return 0 if need <= set(plugins) and need_db <= set(ttypes) and ok_ui and ok_gui and ok_drivers and ok_auth else 2
 
     if args.no_window:
         try:

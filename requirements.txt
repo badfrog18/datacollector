@@ -1,7 +1,7 @@
 fastapi==0.168.*
 uvicorn[standard]==0.58.*
 influxdb-client==1.50.0
-s7commplus==0.9.0
+s7commplus==0.10.0
 python-snap7==3.8.0
 pymodbus[serial]==3.16.*
 paho-mqtt==2.2.*

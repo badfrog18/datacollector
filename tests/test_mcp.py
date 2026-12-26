@@ -423,3 +423,20 @@ def test_summary_and_stored(env, monkeypatch):
     assert d is None and "not found" in err
     d, err = call(c, tok["er"], "list_stored_variables", connection="WP alt", measurement="waermepumpe")
     assert err is None and calls[-1] == ("stored", "WP alt", ("waermepumpe",))
+
+
+def test_siemens_pac_templates(env, monkeypatch):
+    """Eingebaute Gerätevorlagen sind über MCP wählbar und liefern fertige Parameter samt Einheit und Faktor."""
+    from app.plugins.modbus_tcp import ModbusTcpPlugin
+    c, main, tok, cid = env
+    monkeypatch.setattr(ModbusTcpPlugin, "connect", lambda self: None)   # kein Gerät nötig, die Liste ist eingebaut
+    name = "Siemens SENTRON PAC2200 / PAC2200CLP"
+    info, err = call(c, tok["ar"], "list_connection_types", type="modbus_tcp")
+    assert not err and name in json.dumps(info, ensure_ascii=False)
+    res, err = call(c, tok["aw"], "create_connection", name="PAC", type="modbus_tcp",
+                    params={"host": "127.0.0.1", "template": name})
+    assert not err, err
+    items, err = call(c, tok["aw"], "browse_connection", connection="PAC", search="bezug_t1")
+    assert not err, err
+    first = next(i for i in items["items"] if i["name"] == "bezug_t1")
+    assert first["params"]["address"] == 801 and first["scale"] == 0.001 and first["unit"] == "kWh"

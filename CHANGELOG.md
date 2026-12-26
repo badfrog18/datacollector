@@ -13,11 +13,15 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
   - Wechselt eine Variable den Typ (z. B. Zahl zu Text), lehnt InfluxDB 3 nur diesen Wert ab, die übrigen werden geschrieben. Eine Variable darf nicht `time` heißen.
   - Die fertigen Grafana-Dashboards gibt es für InfluxDB 3 noch nicht (die vorhandenen verwenden Flux). Die Umgebungsvariablen `INFLUX_*` legen weiterhin InfluxDB 2.x an.
   - Schnittstellen (nur ergänzt): Typ `influxdb3` in `GET /api/v1/targets` und MCP `list_databases`.
+- **Siemens SENTRON PAC (Messgeräte 7KM):** Gerätevorlagen für PAC2200/PAC2200CLP, PAC3200/PAC3200T, PAC3120/PAC3220, PAC4200, PAC4220, PAC5100/PAC5200, PAC3100, PAC1020 und 7KT PAC1600 (7KT1651/52, 7KT1661/62, 7KT1665/66), wählbar bei *Modbus TCP* und *Modbus RTU*. **Variablen suchen** listet Spannungen, Ströme, Leistungen, Leistungsfaktor, Frequenz und je nach Gerät THD, Unsymmetrie, Neutralleiterstrom, Tarif, Betriebsstunden und die Energiezähler (in kWh/kvarh/kVAh). Registerlisten nach Siemens-Handbuch, noch nicht an echter Hardware geprüft.
+  - PAC5100/PAC5200 liefern Energie nur als Zählimpulse: Energie in kWh = `impulse_bezug` × `energie_je_impuls` / 1000 (Formel-Variable).
+  - REST-API und MCP: keine Änderung nötig, die Vorlagen erscheinen dort automatisch (`list_connection_types`, `browse_connection`).
 
 ### Dokumentation
 - [Vorstellungsvideo auf YouTube](https://www.youtube.com/watch?v=XSsuayWTrSs) in README und Wiki (Deutsch und Englisch) verlinkt.
 
 ### Verbessert
+- **Modbus: weniger Anfragen bei Geräten mit Lücken in der Registerliste.** Lehnt ein Gerät einen Block wegen nicht belegter Register ab (z. B. Siemens PAC), liest der Collector jetzt die lückenlosen Teilblöcke, statt dauerhaft jeden Wert einzeln abzufragen. Geräte, die nur einen Wert je Anfrage erlauben (z. B. KEBA), werden wie bisher einzeln gelesen.
 - **Weboberfläche bei großen Anlagen und vielen Nutzern:** Mit 100 Steuerungen, 5.000 Variablen im 1-s-Takt und 50 gleichzeitigen Nutzern brauchte eine Live-Abfrage des Dashboards über 1 s, und einzelne Lesezyklen verspäteten sich um bis zu 2 s.
   - Dashboards bauen die Liste aller Variablen nicht mehr bei jeder Live-Abfrage neu auf, sondern nur nach einer Änderung der Konfiguration.
   - Der Live-Status (`/api/status`) wird höchstens einmal je Sekunde erzeugt und an alle offenen Browser verteilt, nach Start, Stopp oder Änderung sofort neu. Die Verbindungsliste (`/api/connections`) wird nur nach Änderungen neu erzeugt.

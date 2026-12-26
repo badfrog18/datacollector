@@ -406,6 +406,179 @@ NIBE_S = [(n, l, IR, a, t, f, None, None, 1) for n, l, a, t, f in [
     ("alarm", "Alarmnummer", 1975, "INT16", 1),
 ]]
 
+# --- Siemens SENTRON PAC (Messgeräte 7KM) ---
+# Register aus den Siemens-Gerätehandbüchern (Anhang „Modbus“), Quellen je Modell siehe GERAETE.md.
+# Der „Offset“ im Handbuch ist direkt die Protokoll-Adresse (Offset 65 = Register 65 auf dem Bus), ABCD, FC3 oder FC4.
+# Ausnahme PAC5100/5200: eigene Gerätefamilie mit anderer Liste, siehe dort.
+# Unit-ID bleibt leer (= wie Verbindung), weil sie am Bus frei vergeben wird (ab Werk 126 bei RS485).
+def _pac(rows):
+    """Zeilen (Name, Beschreibung, Offset, Typ[, Faktor]) in das Vorlagenformat bringen."""
+    return [(r[0], r[1], HR, r[2], r[3], r[4] if len(r) > 4 else 1, None, None, None) for r in rows]
+
+
+def _pac_phases(name, label, addr):
+    """Drei FLOAT32-Werte L1–L3 hintereinander ab addr; {} in label steht für die Phase."""
+    return [(f"{name}_l{i + 1}", label.format(f"L{i + 1}"), addr + 2 * i, "FLOAT32") for i in range(3)]
+
+
+# Offset 1–35: bei allen PAC mit dieser Registerliste gleich
+_PAC_BASE = (
+    _pac_phases("spannung", "Spannung {}-N [V]", 1)
+    + [("spannung_l12", "Spannung L1-L2 [V]", 7, "FLOAT32"), ("spannung_l23", "Spannung L2-L3 [V]", 9, "FLOAT32"),
+       ("spannung_l31", "Spannung L3-L1 [V]", 11, "FLOAT32")]
+    + _pac_phases("strom", "Strom {} [A]", 13)
+    + _pac_phases("scheinleistung", "Scheinleistung {} [VA]", 19)
+    + _pac_phases("leistung", "Wirkleistung {} [W]", 25)
+    + _pac_phases("blindleistung", "Blindleistung {} [var]", 31))
+# Offset 37–69: PAC2200, 3120, 3200, 3220, 4200 (nicht PAC3100)
+_PAC_SUM = _pac_phases("leistungsfaktor", "Leistungsfaktor {}", 37) + [
+    ("frequenz", "Frequenz [Hz]", 55, "FLOAT32"),
+    ("spannung_ln_mittel", "Spannung L-N Mittelwert [V]", 57, "FLOAT32"),
+    ("spannung_ll_mittel", "Spannung L-L Mittelwert [V]", 59, "FLOAT32"),
+    ("strom_mittel", "Strom Mittelwert [A]", 61, "FLOAT32"),
+    ("scheinleistung", "Scheinleistung gesamt [VA]", 63, "FLOAT32"),
+    ("leistung", "Wirkleistung gesamt [W]", 65, "FLOAT32"),
+    ("blindleistung", "Blindleistung gesamt [var]", 67, "FLOAT32"),
+    ("leistungsfaktor", "Leistungsfaktor gesamt", 69, "FLOAT32"),
+]
+_PAC_THD = (_pac_phases("thd_spannung", "THD Spannung {} [%]", 43)
+            + _pac_phases("thd_strom", "THD Strom {} [%]", 49))
+_PAC_UNSYM = [("unsymmetrie_spannung", "Unsymmetrie Spannung [%]", 71, "FLOAT32"),
+              ("unsymmetrie_strom", "Unsymmetrie Strom [%]", 73, "FLOAT32")]
+_PAC_TARIF = [("tarif", "Aktiver Tarif (0 = Tarif 1, 1 = Tarif 2)", 211, "UINT32")]
+_PAC_STUNDEN = [("betriebsstunden", "Betriebsstundenzähler [h]", 213, "UINT32", 1 / 3600)]
+_PAC_PERIODE = [("leistung_periode_bezug", "Mittlere Wirkleistung Messperiode, Bezug [W]", 501, "FLOAT32"),
+                ("leistung_periode_abgabe", "Mittlere Wirkleistung Messperiode, Abgabe [W]", 505, "FLOAT32")]
+# Zähler: FLOAT64 in Wh/varh/VAh, hier in kWh/kvarh/kVAh
+_PAC_ENERGIE = [(n, l, a, "FLOAT64", 0.001) for n, l, a in [
+    ("bezug_t1", "Wirkenergie Bezug Tarif 1 [kWh]", 801), ("bezug_t2", "Wirkenergie Bezug Tarif 2 [kWh]", 805),
+    ("abgabe_t1", "Wirkenergie Abgabe Tarif 1 [kWh]", 809), ("abgabe_t2", "Wirkenergie Abgabe Tarif 2 [kWh]", 813),
+    ("blind_bezug_t1", "Blindenergie Bezug Tarif 1 [kvarh]", 817),
+    ("blind_bezug_t2", "Blindenergie Bezug Tarif 2 [kvarh]", 821),
+    ("blind_abgabe_t1", "Blindenergie Abgabe Tarif 1 [kvarh]", 825),
+    ("blind_abgabe_t2", "Blindenergie Abgabe Tarif 2 [kvarh]", 829),
+    ("schein_t1", "Scheinenergie Tarif 1 [kVAh]", 833), ("schein_t2", "Scheinenergie Tarif 2 [kVAh]", 837),
+]]
+# Zähler je Phase (40 Register Abstand), nur PAC2200/3120/3220
+_PAC_ENERGIE_PH = [(f"{n}_l{i + 1}", f"Wirkenergie L{i + 1} {l} [kWh]", a + 40 * i, "FLOAT64", 0.001)
+                   for i in range(3) for n, l, a in [
+                       ("bezug_t1", "Bezug Tarif 1", 841), ("bezug_t2", "Bezug Tarif 2", 845),
+                       ("abgabe_t1", "Abgabe Tarif 1", 849), ("abgabe_t2", "Abgabe Tarif 2", 853)]]
+# PAC3100/PAC1020: je ein Zähler; ob Bezug, Abgabe oder Saldo, wird am Gerät eingestellt
+_PAC_ENERGIE_1 = [
+    ("energie", "Wirkenergie (Bezug, Abgabe oder Saldo, je nach Geräteeinstellung) [kWh]", 801, "FLOAT64", 0.001),
+    ("blindenergie", "Blindenergie (Bezug, Abgabe oder Saldo, je nach Geräteeinstellung) [kvarh]", 805, "FLOAT64", 0.001)]
+
+# PAC2200/PAC2200CLP: keine THD-Werte, auf Offset 71 liegt der Neutralleiterstrom statt der Unsymmetrie
+PAC2200 = _pac(_PAC_BASE + _PAC_SUM + [("strom_n", "Neutralleiterstrom [A]", 71, "FLOAT32")]
+               + _PAC_TARIF + _PAC_PERIODE + _PAC_ENERGIE + _PAC_ENERGIE_PH)
+PAC3200 = _pac(_PAC_BASE + _PAC_SUM + _PAC_THD + _PAC_UNSYM + _PAC_TARIF + _PAC_STUNDEN + _PAC_PERIODE + _PAC_ENERGIE)
+PAC3220 = _pac(_PAC_BASE + _PAC_SUM + _PAC_THD + _PAC_UNSYM + _PAC_TARIF + _PAC_STUNDEN
+               + [("strom_n", "Neutralleiterstrom [A]", 223, "FLOAT32")] + _PAC_PERIODE + _PAC_ENERGIE + _PAC_ENERGIE_PH)
+# PAC4200: Offset 49–53 reserviert, THD je Phase und Neutralleiterstrom stehen weiter hinten
+PAC4200 = _pac(_PAC_BASE + _PAC_SUM + _PAC_UNSYM + _PAC_TARIF + _PAC_STUNDEN
+               + _pac_phases("cos_phi", "cos φ {}", 243)
+               + _pac_phases("thd_spannung", "THD Spannung {} [%]", 261) + _pac_phases("thd_strom", "THD Strom {} [%]", 267)
+               + [("strom_n", "Neutralleiterstrom [A]", 295, "FLOAT32")] + _PAC_ENERGIE)
+# PAC4220: wie PAC4200, aber ohne Blindleistung Qn auf 31–35/67 (stattdessen Qtot) und mit Zählern je Phase
+PAC4220 = _pac([r for r in _PAC_BASE + _PAC_SUM if r[2] not in (31, 33, 35, 67)]
+               + _PAC_UNSYM + _PAC_TARIF + _PAC_STUNDEN + _pac_phases("cos_phi", "cos φ {}", 243)
+               + _pac_phases("thd_spannung", "THD Spannung {} [%]", 261) + _pac_phases("thd_strom", "THD Strom {} [%]", 267)
+               + _pac_phases("blindleistung", "Blindleistung Qtot {} [var]", 279)
+               + [("strom_n", "Neutralleiterstrom [A]", 295, "FLOAT32"),
+                  ("blindleistung", "Blindleistung Qtot gesamt [var]", 297, "FLOAT32")]
+               + _PAC_PERIODE + _PAC_ENERGIE + _PAC_ENERGIE_PH)
+PAC3100 = _pac(_PAC_BASE + [
+    ("strom_n", "Neutralleiterstrom [A]", 37, "FLOAT32"), ("frequenz", "Frequenz [Hz]", 39, "FLOAT32"),
+    ("scheinleistung", "Scheinleistung gesamt [VA]", 47, "FLOAT32"), ("leistung", "Wirkleistung gesamt [W]", 49, "FLOAT32"),
+    ("blindleistung", "Blindleistung gesamt [var]", 51, "FLOAT32"),
+    ("leistungsfaktor", "Leistungsfaktor gesamt", 53, "FLOAT32")] + _PAC_PERIODE + _PAC_ENERGIE_1)
+# PAC1020: ohne Scheinleistung, deshalb ab Offset 19 anders belegt
+PAC1020 = _pac([r for r in _PAC_BASE if r[2] < 19]
+               + _pac_phases("leistung", "Wirkleistung {} [W]", 19) + _pac_phases("blindleistung", "Blindleistung {} [var]", 25)
+               + _pac_phases("leistungsfaktor", "Leistungsfaktor {}", 31) + [
+    ("strom_n", "Neutralleiterstrom [A]", 37, "FLOAT32"), ("frequenz", "Frequenz [Hz]", 39, "FLOAT32"),
+    ("leistung", "Wirkleistung gesamt [W]", 41, "FLOAT32"), ("blindleistung", "Blindleistung gesamt [var]", 43, "FLOAT32"),
+    ("leistungsfaktor", "Leistungsfaktor gesamt", 45, "FLOAT32")] + _PAC_ENERGIE_1)
+
+# PAC5100/PAC5200 („SENTRON PAC5100/5200 Communication Manual“): Das Handbuch nennt Registernummern ab 1,
+# auf dem Bus gilt Nummer − 1. Energie liefert das Gerät nur als Impulse: kWh = Impulse × Energie je Impuls / 1000.
+PAC5100 = _pac([(n, l, reg - 1, t) for n, l, reg, t in
+    _pac_phases("spannung", "Spannung {}-N [V]", 201) + [("spannung_n", "Spannung Neutralleiter [V]", 207, "FLOAT32")]
+    + _pac_phases("strom", "Strom {} [A]", 209) + [
+        ("strom_n", "Neutralleiterstrom [A]", 215, "FLOAT32"),
+        ("spannung_l12", "Spannung L1-L2 [V]", 217, "FLOAT32"), ("spannung_l23", "Spannung L2-L3 [V]", 219, "FLOAT32"),
+        ("spannung_l31", "Spannung L3-L1 [V]", 221, "FLOAT32"),
+        ("spannung_ln_mittel", "Spannung L-N Mittelwert [V]", 223, "FLOAT32"),
+        ("strom_mittel", "Strom Mittelwert [A]", 225, "FLOAT32")]
+    + _pac_phases("leistung", "Wirkleistung {} [W]", 227) + [("leistung", "Wirkleistung gesamt [W]", 233, "FLOAT32")]
+    + _pac_phases("blindleistung", "Blindleistung {} [var]", 235)
+    + [("blindleistung", "Blindleistung gesamt [var]", 241, "FLOAT32")]
+    + _pac_phases("scheinleistung", "Scheinleistung {} [VA]", 243)
+    + [("scheinleistung", "Scheinleistung gesamt [VA]", 249, "FLOAT32")]
+    + _pac_phases("cos_phi", "cos φ {}", 251) + [("cos_phi", "cos φ gesamt", 257, "FLOAT32")]
+    + _pac_phases("leistungsfaktor", "Leistungsfaktor {}", 259)
+    + [("leistungsfaktor", "Leistungsfaktor gesamt", 265, "FLOAT32"), ("frequenz", "Frequenz [Hz]", 275, "FLOAT32"),
+       ("unsymmetrie_spannung", "Unsymmetrie Spannung [%]", 277, "FLOAT32"),
+       ("unsymmetrie_strom", "Unsymmetrie Strom [%]", 279, "FLOAT32"),
+       ("energie_je_impuls", "Energie je Zählimpuls [Wh]", 801, "FLOAT32"),
+       ("impulse_bezug", "Zählimpulse Wirkenergie Bezug", 813, "INT32"),
+       ("impulse_abgabe", "Zählimpulse Wirkenergie Abgabe", 821, "INT32")]])
+
+# 7KT PAC1600 (Zähler 7KT16xx, RS485): Ganzzahlen mit Faktor. Auf dem Bus gilt Handbuch-Adresse − 1 (das Handbuch
+# lässt es mit „kann um ±1 abweichen“ offen, am 7KT1666 im Projekt ioBroker.siemens-power am Gerät ermittelt).
+def _pac1600(rows):
+    """Zeilen (Name, Beschreibung, Handbuch-Adresse, Typ, Faktor) in das Vorlagenformat bringen."""
+    return _pac([(n, l, a - 1, t, f) for n, l, a, t, f in rows])
+
+
+def _pac1600_3ph(freq_factor):
+    """Momentanwerte der dreiphasigen Zähler; nur der Faktor der Frequenz unterscheidet sich."""
+    def ph(name, label, addr, dtype, f):
+        return [(*r[:3], dtype, f) for r in _pac_phases(name, label, addr)]
+    return (ph("spannung", "Spannung {}-N [V]", 0x02, "UINT32", 0.01) + ph("strom", "Strom {} [A]", 0x08, "UINT32", 0.0001)
+            + [("spannung_l12", "Spannung L1-L2 [V]", 0x0E, "UINT32", 0.01),
+               ("spannung_l23", "Spannung L2-L3 [V]", 0x10, "UINT32", 0.01),
+               ("spannung_l31", "Spannung L3-L1 [V]", 0x12, "UINT32", 0.01)]
+            + ph("leistung", "Wirkleistung {} [W]", 0x14, "INT32", 0.01)
+            + ph("blindleistung", "Blindleistung {} [var]", 0x1A, "INT32", 0.01)
+            + ph("scheinleistung", "Scheinleistung {} [VA]", 0x20, "UINT32", 0.01)
+            + ph("leistungsfaktor", "Leistungsfaktor {}", 0x26, "INT32", 0.0001)
+            + [("frequenz", "Frequenz [Hz]", 0x32, "UINT32", freq_factor),
+               ("spannung_ln_mittel", "Spannung L-N Mittelwert [V]", 0x34, "UINT32", 0.01),
+               ("spannung_ll_mittel", "Spannung L-L Mittelwert [V]", 0x36, "UINT32", 0.01),
+               # Handbuch: „Average active power“; ob Summe oder Mittel der Phasen, ist dort nicht erklärt
+               ("leistung", "Wirkleistung System (laut Handbuch „Average“, mit Display vergleichen) [W]", 0x3A, "INT32", 0.01),
+               ("blindleistung", "Blindleistung System (laut Handbuch „Average“) [var]", 0x3C, "INT32", 0.01),
+               ("scheinleistung", "Scheinleistung System (laut Handbuch „Average“) [VA]", 0x3E, "UINT32", 0.01),
+               ("leistungsfaktor", "Leistungsfaktor System (laut Handbuch „Average“)", 0x40, "INT32", 0.0001)])
+
+
+PAC1600_1PH = _pac1600([
+    ("spannung_l1", "Spannung [V]", 0x02, "UINT32", 0.01), ("strom_l1", "Strom [A]", 0x08, "UINT32", 0.001),
+    ("leistung", "Wirkleistung [W]", 0x14, "INT32", 10), ("blindleistung", "Blindleistung [var]", 0x1A, "INT32", 10),
+    ("leistungsfaktor", "Leistungsfaktor", 0x26, "INT32", 0.01), ("frequenz", "Frequenz [Hz]", 0x32, "INT32", 0.1),
+    ("energie", "Wirkenergie gesamt [kWh]", 0x1A20, "UINT32", 0.001),
+    ("blindenergie", "Blindenergie gesamt [kvarh]", 0x1A24, "UINT32", 0.001),
+    ("betriebsstunden", "Betriebsstundenzähler [h]", 0x1E00, "UINT32", 1 / 3600)])
+PAC1600_5A = _pac1600(_pac1600_3ph(0.001) + [
+    ("strom_mittel", "Strom Mittelwert [A]", 0x38, "UINT32", 0.0001),
+    ("unsymmetrie_spannung", "Unsymmetrie Spannung L-N [%]", 0x44, "UINT32", 0.01),
+    ("unsymmetrie_strom", "Unsymmetrie Strom [%]", 0x46, "UINT32", 0.01),
+    ("strom_n", "Neutralleiterstrom [A]", 0x48, "UINT32", 0.0001),
+    ("bezug", "Wirkenergie Bezug gesamt [kWh]", 0x1B20, "UINT64", 0.01),      # Rohwert in 10 Wh
+    ("abgabe", "Wirkenergie Abgabe gesamt [kWh]", 0x1B24, "UINT64", 0.01),
+    ("blind_bezug", "Blindenergie Bezug gesamt [kvarh]", 0x1B28, "UINT64", 0.01),
+    ("blind_abgabe", "Blindenergie Abgabe gesamt [kvarh]", 0x1B2C, "UINT64", 0.01),
+    ("schein", "Scheinenergie gesamt [kVAh]", 0x1B30, "UINT64", 0.01)])
+PAC1600_80A = _pac1600(_pac1600_3ph(0.01) + [
+    ("bezug", "Wirkenergie Bezug gesamt [kWh]", 0x1A20, "UINT32", 0.001),
+    ("abgabe", "Wirkenergie Abgabe gesamt [kWh]", 0x1A22, "UINT32", 0.001),
+    ("blind_bezug", "Blindenergie Bezug gesamt [kvarh]", 0x1A24, "UINT32", 0.001),
+    ("blind_abgabe", "Blindenergie Abgabe gesamt [kvarh]", 0x1A26, "UINT32", 0.001)]
+    + [(f"{n}_l{i + 1}", f"Wirkenergie L{i + 1} {l} [kWh]", a + 20 * i, "UINT32", 0.001)
+       for i in range(3) for n, l, a in [("bezug", "Bezug", 0x1A34), ("abgabe", "Abgabe", 0x1A36)]])
+
 TEMPLATES = {
     "SMA Wechselrichter (Unit-ID 3)": SMA,
     "Fronius (SunSpec Float)": FRONIUS,
@@ -429,7 +602,20 @@ TEMPLATES = {
     "iDM Wärmepumpe Navigator 2.0 (Unit-ID 1)": IDM,
     "Stiebel Eltron Wärmepumpe WPM über ISG (Unit-ID 1)": STIEBEL,
     "Nibe Wärmepumpe S-Serie (Unit-ID 1)": NIBE_S,
+    "Siemens SENTRON PAC2200 / PAC2200CLP": PAC2200,
+    "Siemens SENTRON PAC3200 / PAC3200T": PAC3200,
+    "Siemens SENTRON PAC3120 / PAC3220": PAC3220,
+    "Siemens SENTRON PAC4200": PAC4200,
+    "Siemens SENTRON PAC4220": PAC4220,
+    "Siemens SENTRON PAC5100 / PAC5200": PAC5100,
+    "Siemens SENTRON PAC3100 (RS485)": PAC3100,
+    "Siemens SENTRON PAC1020 (RS485)": PAC1020,
+    "Siemens SENTRON PAC1600 7KT1651/7KT1652 (RS485)": PAC1600_1PH,
+    "Siemens SENTRON PAC1600 7KT1661/7KT1662 (RS485)": PAC1600_5A,
+    "Siemens SENTRON PAC1600 7KT1665/7KT1666 (RS485)": PAC1600_80A,
 }
+#: Geräte, die weniger Register je Anfrage liefern als sonst üblich
+MAX_REGS = {n: 32 for n in TEMPLATES if "PAC1600" in n}
 NONE = "keine"
 
 

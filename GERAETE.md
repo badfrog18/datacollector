@@ -41,6 +41,14 @@ Wer ein Gerät erfolgreich (oder erfolglos) betreibt: bitte als Issue melden, da
 | SMA Wechselrichter | Modbus TCP, Vorlage „SMA (Unit-ID 3)“ | TCP 502 | 📄 |
 | SolarEdge und andere SunSpec-Geräte | Modbus TCP, Vorlage „SolarEdge / SunSpec Int+SF“ | TCP 502 | 📄 |
 | Eastron SDM630 / SDM120 / SDM72 | Modbus RTU oder TCP, Vorlage „Eastron“ | RS485 bzw. Gateway | 📄 |
+| Siemens SENTRON PAC2200, PAC2200CLP | Modbus TCP oder RTU, Vorlage „Siemens SENTRON PAC2200 / PAC2200CLP“ | TCP 502 bzw. RS485 (je nach Ausführung) | 📄 |
+| Siemens SENTRON PAC3200, PAC3200T | Modbus TCP oder RTU, Vorlage „Siemens SENTRON PAC3200 / PAC3200T“ | TCP 502, RS485 mit Erweiterungsmodul | 📄 |
+| Siemens SENTRON PAC3220 (Ethernet), PAC3120 (RS485) | Modbus TCP bzw. RTU, Vorlage „Siemens SENTRON PAC3120 / PAC3220“ | TCP 502 bzw. RS485 | 📄 |
+| Siemens SENTRON PAC4200 | Modbus TCP oder RTU, Vorlage „Siemens SENTRON PAC4200“ | TCP 502, RS485 mit Erweiterungsmodul | 📄 |
+| Siemens SENTRON PAC4220 | Modbus TCP oder RTU, Vorlage „Siemens SENTRON PAC4220“ | TCP 502, RS485 mit Erweiterungsmodul | 📄 |
+| Siemens SENTRON PAC5100, PAC5200 | Modbus TCP, Vorlage „Siemens SENTRON PAC5100 / PAC5200“; Energie als Zählimpulse × Energie je Impuls (Formel-Variable) | TCP 502 | 📄 |
+| Siemens SENTRON PAC3100, PAC1020 | Modbus RTU, Vorlage „Siemens SENTRON PAC3100“ bzw. „PAC1020“ | RS485, ab Werk 19200 Baud 8N2, Adresse 126 (PAC3100) | 📄 |
+| Siemens SENTRON 7KT PAC1600: 7KT1651/1652 (1-phasig), 7KT1661/1662 (5 A), 7KT1665/1666 (80 A) | Modbus RTU, je eine Vorlage „Siemens SENTRON PAC1600 …“ | RS485, ab Werk 9600 Baud 8N1, Adresse 1 | 📄 |
 | Huawei SUN2000 (mit Smart Meter, LUNA2000) | Modbus TCP, Vorlage „Huawei SUN2000“ | TCP 502 über SDongle, Unit-ID 1 | 📄 |
 | Kostal Plenticore / PLENTICORE plus / G3 | Modbus TCP, Vorlage „Kostal Plenticore“ | TCP 1502, Unit-ID 71 | 📄 |
 | Victron GX (Cerbo GX, Venus OS) | Modbus TCP, Vorlage „Victron GX System“ | TCP 502, Unit-ID 100 | 📄 |
@@ -118,7 +126,7 @@ Nicht als Vorlage: **Nibe F-Serie** (Registerliste je Modell über MODBUS 40, mi
 | MariaDB / MySQL | 🧪 |
 | PostgreSQL | 🧪 |
 
-## Quellen der Registerlisten (Wechselrichter und Wärmepumpen)
+## Quellen der Registerlisten (Wechselrichter, Messgeräte und Wärmepumpen)
 
 Register aus der Herstellerdoku, abgeglichen mit quelloffenen Umsetzungen, die mit echten Geräten im Einsatz sind:
 
@@ -135,6 +143,14 @@ Register aus der Herstellerdoku, abgeglichen mit quelloffenen Umsetzungen, die m
 | iDM Navigator 2.0 | iDM Modbus TCP Navigator 2.0 | hacs-idm-heatpump |
 | Stiebel Eltron WPM | Stiebel Eltron ISG Modbus TCP/IP | pystiebeleltron |
 | Nibe S-Serie | Nibe Modbus-Registerliste (Export aus dem Gerät bzw. ModbusManager) | nibe (Python) |
+| SENTRON PAC2200 / PAC2200CLP | Gerätehandbücher L1V30415167B-06 und L1V30820585B, Anhang Modbus | easymodbus.com, proxus.io |
+| SENTRON PAC3200 / PAC3200T | Gerätehandbuch A5E01168664B-04, Tabelle 3-6; PAC3200T: Gerätehandbuch, Anhang A.1 (Offsets 35–117 geprüft) | easymodbus.com (mit Siemens-Beispielen für S7 und LOGO!) |
+| SENTRON PAC3120 / PAC3220 | Gerätehandbuch L1V30425208F/002, Anhang A.1 | proxus.io |
+| SENTRON PAC4200 | Systemhandbuch PAC4200, Anhang A.2 | proxus.io |
+| SENTRON PAC4220 | Gerätehandbuch L1V30827278B_RS-AC/005, Anhang A.1 | – |
+| SENTRON 7KT PAC1600 | Gerätehandbuch 2514284147-07, Kap. 6.4 | ioBroker.siemens-power (Adresse − 1 und max. 32 Register, am 7KT1666 ermittelt) |
+| SENTRON PAC5100 / PAC5200 | Communication Manual E50417-C1040-C568-A1 | Registerzählung ab 1 laut baugleicher Liste des SICAM P850/P855 |
+| SENTRON PAC3100, PAC1020 | Gerätehandbücher, Tabellen A-7 bzw. A-4 | – |
 
 Vorzeichen (Bezug/Einspeisung, Laden/Entladen) und Wortreihenfolge stehen im Variablennamen bzw. sind in der Vorlage voreingestellt. Bei unplausiblen 32-Bit-Werten die Wortreihenfolge der Variable umstellen.
 

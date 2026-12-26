@@ -15,6 +15,9 @@ import os
 import socket
 
 log = logging.getLogger("datacollector.run")
+# Ruhende Browser-Verbindungen so lange offen halten. Die Vorgabe von uvicorn (5 s) ist genau der Takt der
+# Dashboards: Jede Abfrage traf dann auf eine gerade geschlossene Verbindung, mit HTTPS samt neuem Handshake.
+KEEP_ALIVE_S = 75
 
 
 def data_dir() -> str:
@@ -80,7 +83,7 @@ def main():
     if tls:
         kw = {"ssl_certfile": tls[0], "ssl_keyfile": tls[1]}
     log.info("Webserver auf Port %s (%s)", port, "HTTPS" if tls else "HTTP")
-    uvicorn.run("app.main:app", host=os.environ.get("HOST", "0.0.0.0"), port=port, access_log=False,
+    uvicorn.run("app.main:app", host=os.environ.get("HOST", "0.0.0.0"), port=port, access_log=False, timeout_keep_alive=KEEP_ALIVE_S,
                 proxy_headers=True, forwarded_allow_ips=os.environ.get("FORWARDED_ALLOW_IPS", "127.0.0.1"), **kw)
 
 

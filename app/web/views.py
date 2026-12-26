@@ -3,10 +3,11 @@ from __future__ import annotations
 
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field as PField
 
 from .. import auth, meter as meter_mod, store
-from . import dbquery, guard
+from . import dbquery, fastjson, guard
 
 router = APIRouter()
 
@@ -109,5 +110,5 @@ async def views_history(vid: int, r: ViewRange, request: Request):
         data, bucket = await dbquery.history(v["target"], c, m, [f for _, f in lst], r.start, r.end, r.points)
         for i, f in lst:
             out[str(i)] = data.get(f, [])
-    return {"series": out, "bucket_s": bucket,
-            "units": {str(i): dbquery.unit_of(dbquery.var_cfg(it["c"], it["f"])) for i, it in enumerate(v["items"])}}
+    units = {str(i): dbquery.unit_of(dbquery.var_cfg(it["c"], it["f"])) for i, it in enumerate(v["items"])}
+    return await run_in_threadpool(fastjson.respond, request, {"series": out, "bucket_s": bucket, "units": units})

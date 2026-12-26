@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import json
 import time
 from typing import Any
 
@@ -17,7 +18,7 @@ from pydantic import BaseModel, Field as PField
 from .. import collector as collector_mod, dash_data, dash_images, dashboard as dash_mod, meter as meter_mod, store
 from ..collector import manager
 from ..targets import TARGET_TYPES
-from . import dbquery, guard, watch
+from . import dbquery, fastjson, guard, watch
 
 router = APIRouter()
 
@@ -144,8 +145,39 @@ def dashboards_live(did: str, request: Request):
 async def dashboards_spark(did: str, request: Request):
     """Alles, was die Kacheln aus der Datenbank brauchen: Verlaufslinien/Kurven ("series") und Balken, Heatmap,
     Zeitleiste ("extra"). Die Abfragen laufen nacheinander (belegt also höchstens einen Platz der Grenze für
-    gleichzeitige Abfragen), Balken/Heatmap/Zeitleiste kommen aus dem Zwischenspeicher, solange er gilt."""
-    d = _dash_or_404(did, request)
+    gleichzeitige Abfragen), Balken/Heatmap/Zeitleiste kommen aus dem Zwischenspeicher, solange er gilt.
+
+    Die ganze Antwort gilt SPARK_TTL_S für alle Betrachter. Öffnen viele gleichzeitig dasselbe Dashboard, fragt
+    nur der erste Aufruf die Datenbank, die anderen warten auf ihn."""
+    d = _dash_or_404(did, request)   # Rechte je Aufruf prüfen, der Zwischenspeicher kennt keine Benutzer
+    gen = await run_in_threadpool(store.config_gen)
+    key = (gen, did, json.dumps([d.get("target"), d.get("tiles")], sort_keys=True))
+    lk = (id(asyncio.get_running_loop()), key)
+    lock = _spark_locks.setdefault(lk, asyncio.Lock())
+    try:
+        async with lock:
+            hit = _spark_cache.get(key)
+            if hit is None or time.monotonic() >= hit[0]:
+                data = await _spark(d)
+                body = await run_in_threadpool(fastjson.Body, data)
+                now = time.monotonic()
+                for k in [k for k, h in _spark_cache.items() if now >= h[0]]:
+                    del _spark_cache[k]
+                hit = _spark_cache[key] = (now + (SPARK_ERR_TTL_S if data.get("error") else SPARK_TTL_S), body)
+        return hit[1].response(request)
+    finally:
+        if not lock.locked():
+            _spark_locks.pop(lk, None)
+
+
+SPARK_TTL_S = 30       # die Oberfläche fragt alle 60 s
+SPARK_ERR_TTL_S = 10   # Fehler kurz merken, sonst wartet bei gestörter Datenbank jeder Betrachter einzeln auf die Frist
+_spark_cache: dict = {}   # (Konfiguration, Dashboard, Inhalt) -> (gültig bis, Body)
+_spark_locks: dict = {}
+
+
+async def _spark(d: dict) -> dict:
+    """Inhalt von /spark aus der Datenbank holen."""
     if not d.get("target") or not store.get_target(d["target"]):
         return {"series": {}, "info": "Keine Datenbank für Verlaufslinien gewählt"}
     out, errs, extra = {}, [], {}

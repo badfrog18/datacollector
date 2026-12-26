@@ -8,7 +8,7 @@ paho-mqtt==2.2.*
 pymssql==2.4.*
 PyMySQL==1.2.*
 psycopg[binary]==3.3.*
-asyncua==2.2.*
+asyncua==3.0.*
 apprise==2.4.*
 requests==2.*
 websockets==17.*

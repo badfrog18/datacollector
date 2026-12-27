@@ -394,8 +394,8 @@ def list_databases() -> Any:
 
 @_tool(title="Old value transfer")
 def get_migration() -> Any:
-    """State of copying old values from InfluxDB 2.x into an SQL database: status (none, running, stopped, done, error),
-    pct, position (copied up to this time), written, existing (skipped, already there), rejected, error. Read only: an
+    """State of copying old values from one database into another: status (none, running, stopped, done, error), pct,
+    position (copied up to this time), written, existing (skipped, already there), rejected, error. Read only: an
     admin starts and stops it in the web interface."""
     r = api_v1.migration_state().model_dump()
     tn = _target_names()

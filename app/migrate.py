@@ -1,8 +1,8 @@
-"""Alte Werte aus einer InfluxDB 2.x in eine SQL-Datenbank übernehmen, z. B. beim Umstieg auf TimescaleDB.
+"""Werte von einer Datenbank in eine andere übernehmen, z. B. beim Umstieg von InfluxDB auf TimescaleDB.
 
 Läuft im Hintergrund, während der Collector normal weiterschreibt. Die Quelle wird nur gelesen. Übernommen wird, was
-der Collector geschrieben hat (Werte mit Tag connection), auch von inzwischen gelöschten oder umbenannten Variablen.
-Fremde Daten im selben Bucket bleiben außen vor.
+der Collector geschrieben hat, auch von inzwischen gelöschten oder umbenannten Variablen. Fremde Daten in derselben
+Datenbank bleiben außen vor. Wie die einzelnen Datenbanktypen ihre Werte ablegen, steht in app/migrate_io.py.
 
 Keine doppelten Werte, auch nach Abbruch, Neustart oder zweitem Lauf:
 * Der Zeitraum wird abschnittsweise kopiert, älteste Werte zuerst. Vor dem Schreiben eines Abschnitts liest der
@@ -11,22 +11,21 @@ Keine doppelten Werte, auch nach Abbruch, Neustart oder zweitem Lauf:
   Datenbanken ihre Werte inzwischen verdichtet hat: Rohwerte kämen sonst zu den Mittelwerten dazu.
 * Die Verdichtung (app/retention.py) beider Datenbanken ruht während der Übernahme.
 
-Keine fehlenden Werte: InfluxDB zählt jeden Abschnitt zuerst. Kommen weniger Werte an als gezählt, gilt der Abschnitt
+Keine fehlenden Werte: Die Quelle zählt jeden Abschnitt zuerst. Kommen weniger Werte an als gezählt, gilt der Abschnitt
 als gescheitert und wird wiederholt.
 """
 from __future__ import annotations
 
-import codecs
-import csv
-import datetime as dt
 import hashlib
 import json
 import logging
+import math
 import threading
 import time
 
 from . import diag, store
-from .retention import LOCATION_KEYS, SELFTEST
+from .influx3 import _FileLimit
+from .retention import LOCATION_KEYS
 
 log = logging.getLogger(__name__)
 
@@ -35,15 +34,12 @@ MARKS = "migration_marks"    # Einstellung: {Quelle+Ziel: {"from", "until"}} = f
 DAY = 86400
 MIN_STEP = 60                # kleinster Abschnitt (s)
 MAX_ROWS = 150_000           # so viele Werte je Abschnitt (Arbeitsspeicher)
-BATCH = 20_000               # Werte je Schreibvorgang
 MARGIN_S = 60                # jüngste Werte auslassen: Sie stehen evtl. noch im Speicherpuffer des Ziels
 OVERLAP_S = 3600             # der nächste Lauf prüft die letzte Stunde noch einmal (verspätet geschriebene Werte)
 RETRIES = 8                  # Versuche je Abschnitt, dann bricht der Auftrag mit Fehler ab
 RETRY_WAIT_S = 5             # Wartezeit nach dem ersten Fehlversuch, verdoppelt sich
 RETRY_WAIT_MAX_S = 300
-TIMEOUT_S = 120              # je Anfrage an InfluxDB ohne Daten
-EPOCH = dt.datetime(1970, 1, 1, tzinfo=dt.timezone.utc)
-MS = dt.timedelta(milliseconds=1)
+SQLITE_ROW = 30              # Bytes je Wert in der internen Datenbank
 
 _lock = threading.Lock()
 _thread: threading.Thread | None = None
@@ -55,172 +51,6 @@ class MigrationError(Exception):
     """Übernahme nicht möglich; der Text wird angezeigt."""
 
 
-# =================================================================== Quelle
-class Source:
-    """Liest den Bucket über /api/v2/query als CSV. Der offizielle Client baut je Wert ein Objekt und ist dafür zu
-    langsam."""
-
-    def __init__(self, params: dict):
-        import requests
-        self.p = params
-        self.s = requests.Session()
-        self.s.trust_env = False   # wie der InfluxDB-Client: kein Proxy aus der Umgebung
-
-    def close(self):
-        self.s.close()
-
-    def _base(self, a: float, b: float) -> str:
-        from .targets import InfluxTarget
-        return (f"from(bucket: {InfluxTarget._fs(self.p['bucket'].strip())})\n"
-                f"  |> range(start: {int(a)}, stop: {int(b)})\n"
-                f'  |> filter(fn: (r) => exists r.connection and r._measurement != "{SELFTEST}")\n')
-
-    def query(self, flux: str):
-        """Zeilen als (Datentypen, Spaltenname -> Position, Zeile). InfluxDB meldet Fehler mitten in der Antwort als
-        eigene Tabelle mit der Spalte error; sie zu übersehen hieße, Werte zu verlieren."""
-        with self.s.post((self.p.get("url") or "").strip().rstrip("/") + "/api/v2/query",
-                         params={"org": (self.p.get("org") or "").strip()}, timeout=(10, TIMEOUT_S), stream=True,
-                         allow_redirects=False,
-                         headers={"Authorization": f"Token {(self.p.get('token') or '').strip()}", "Accept-Encoding": "gzip"},
-                         json={"query": flux, "type": "flux",
-                               "dialect": {"header": True, "delimiter": ",", "annotations": ["datatype"]}}) as r:
-            if r.status_code != 200:
-                try:
-                    msg = r.json().get("message")
-                except ValueError:
-                    msg = None
-                raise RuntimeError(f"InfluxDB ({r.status_code}): {msg or r.reason}"[:400])
-            types: list[str] = []
-            cols: dict[str, int] | None = None
-            for row in csv.reader(self._lines(r)):
-                if not row:   # Leerzeile: danach folgt eine Tabelle mit neuem Kopf
-                    cols = None
-                elif row[0] == "#datatype":
-                    types, cols = row, None
-                elif cols is None:
-                    cols = {n: i for i, n in enumerate(row) if n}
-                elif "error" in cols and "_value" not in cols:
-                    raise RuntimeError(f"InfluxDB: {row[cols['error']]}"[:400])
-                else:
-                    yield types, cols, row
-
-    @staticmethod
-    def _lines(r):
-        """Antwort in Zeilen zerlegen, Zeilenenden bleiben erhalten: In Textwerten dürfen welche vorkommen."""
-        dec = codecs.getincrementaldecoder("utf-8")("replace")
-        rest = ""
-        for block in r.iter_content(1 << 16):
-            *lines, rest = (rest + dec.decode(block)).split("\n")
-            for x in lines:
-                yield x + "\n"
-        rest += dec.decode(b"", True)
-        if rest:
-            yield rest
-
-    def series(self, a: float, b: float) -> list[dict]:
-        """Je Measurement und Verbindung: Anzahl Werte, erster und letzter Zeitpunkt."""
-        out: dict[tuple, dict] = {}
-        for what in ("count", "first", "last"):
-            keep = '"_measurement", "connection", ' + ('"_value"' if what == "count" else '"_time"')
-            q = self._base(a, b) + f"  |> {what}()\n  |> keep(columns: [{keep}])\n" \
-                '  |> group(columns: ["_measurement", "connection"])\n'
-            q += {"count": "  |> sum()", "first": '  |> min(column: "_time")', "last": '  |> max(column: "_time")'}[what]
-            for _, c, row in self.query(q):
-                d = out.setdefault((row[c["_measurement"]], row[c["connection"]]), {"values": 0, "first": None, "last": None})
-                if what == "count":
-                    d["values"] += int(row[c["_value"]])
-                else:
-                    t = _ms(row[c["_time"]]) / 1000
-                    d[what] = t if d[what] is None else (min if what == "first" else max)(d[what], t)
-        return [{"measurement": m, "connection": cn, **d} for (m, cn), d in sorted(out.items())]
-
-    def count(self, a: float, b: float) -> int:
-        """Anzahl Werte im Abschnitt; rechnet InfluxDB in der Speicher-Engine."""
-        q = self._base(a, b) + '  |> count()\n  |> keep(columns: ["_value"])\n  |> group()\n  |> sum()'
-        return sum(int(row[c["_value"]]) for _, c, row in self.query(q))
-
-    def values(self, a: float, b: float):
-        """Einzelwerte als (ts_ms, measurement, feld, wert, tags); tags als Tupel aus (Name, Wert)."""
-        last, conv, tag_cols = None, None, []
-        for types, c, row in self.query(self._base(a, b) + '  |> drop(columns: ["_start", "_stop"])'):
-            if c is not last:   # neue Tabelle: Datentyp und Tag-Spalten bestimmen
-                last = c
-                conv = _CONV.get(types[c["_value"]], _text)
-                tag_cols = [(n, i) for n, i in c.items() if not n.startswith("_") and n not in ("result", "table")]
-                it, im, jf, iv = c["_time"], c["_measurement"], c["_field"], c["_value"]
-            yield _ms(row[it]), row[im], row[jf], conv(row[iv]), tuple((n, row[i]) for n, i in tag_cols if row[i] != "")
-
-
-_CONV = {"double": float, "long": int, "unsignedLong": int, "boolean": lambda s: s == "true"}
-
-
-def _text(s: str) -> str:
-    """InfluxDB macht im CSV aus jedem Zeilenumbruch in einem Text CR+LF."""
-    return s.replace("\r\n", "\n")
-
-
-def _ms(s: str) -> int:
-    """RFC 3339 -> ms seit 1970, ganzzahlig gerechnet."""
-    return (dt.datetime.fromisoformat(s) - EPOCH) // MS
-
-
-# ===================================================================== Ziel
-def _tags_key(v) -> str:
-    """Tags unabhängig von Schreibweise und Reihenfolge vergleichbar machen (JSONB sortiert um)."""
-    if not v:
-        return ""
-    if isinstance(v, str):
-        try:
-            v = json.loads(v)
-        except ValueError:
-            return v
-    return json.dumps(v, sort_keys=True, ensure_ascii=False) if v else ""
-
-
-def _existing(tgt, t: str, a: float, b: float) -> set[tuple]:
-    """Schlüssel aller Werte, die in Tabelle t in diesem Abschnitt schon stehen."""
-    ph, out, cache = tgt.paramstyle, set(), {}
-    tgt._ensure_table(t)
-    c = tgt._conn()
-    cur = c.cursor()
-    try:
-        tgt._prepare_session(cur)
-        cur.execute(f"SELECT zeit, measurement, verbindung, feld, tags FROM {tgt.q(t)} "
-                    f"WHERE zeit >= {ph} AND zeit < {ph}", (tgt._ts(a * 1000), tgt._ts(b * 1000)))
-        while rows := cur.fetchmany(20_000):
-            for z, m, v, f, tags in rows:
-                raw = tags if isinstance(tags, str) or tags is None else json.dumps(tags, ensure_ascii=False)
-                k = cache.get(raw)
-                if k is None:
-                    k = cache[raw] = _tags_key(raw)
-                out.add((tgt._ms(z), m, v, f, k))
-    finally:
-        cur.close()
-        c.rollback()
-    return out
-
-
-class _Units:
-    """Einheit je Verbindung und Variable aus der heutigen Konfiguration. InfluxDB kennt sie nur, wenn der Tag unit
-    eingeschaltet war."""
-
-    def __init__(self):
-        self.units, self.own = {}, set()
-        for c in store.list_connections():
-            for v in store.list_variables(c["id"]):
-                u = v.get("unit") or ((v.get("meter") or {}).get("unit") if (v.get("meter") or {}).get("kind") else "")
-                if u:
-                    self.units[(c["name"], v["name"])] = u
-                if "unit" in {**(c.get("tags") or {}), **(v.get("tags") or {})}:
-                    self.own.add(c["name"])   # eigener Tag „unit“, gehört nicht dem Collector
-
-    def split(self, tags: dict, field: str) -> str:
-        """Einheit bestimmen und den Tag unit entfernen; im Ziel steht sie in der Spalte einheit."""
-        conn = tags.get("connection", "")
-        u = tags.pop("unit", "") if conn not in self.own else ""
-        return u or self.units.get((conn, field), "")
-
-
 # ================================================================== Auftrag
 def _sig(t: dict) -> str:
     """Kennung des Speicherorts. Zeigt eine Datenbank inzwischen woanders hin, gilt der alte Stand nicht mehr."""
@@ -230,17 +60,15 @@ def _sig(t: dict) -> str:
 
 def _pair(source: int, target: int) -> tuple[dict, dict]:
     """Beide Datenbanken laden und prüfen, ob die Übernahme zwischen ihnen geht."""
-    from .targets import TARGET_TYPES, InfluxTarget, SqlTarget
+    from .targets import TARGET_TYPES
     src, dst = store.get_target(source), store.get_target(target)
-    if not src or not dst:
+    if not src or not dst or src["type"] not in TARGET_TYPES or dst["type"] not in TARGET_TYPES:
         raise MigrationError("Datenbank nicht gefunden")
-    if not issubclass(TARGET_TYPES.get(src["type"], object), InfluxTarget):
-        raise MigrationError("Übernehmen geht nur aus einer InfluxDB 2.x")
-    cls = TARGET_TYPES.get(dst["type"], object)
-    if not issubclass(cls, SqlTarget):
-        raise MigrationError("Übernehmen geht nur nach PostgreSQL, TimescaleDB, MariaDB/MySQL oder SQL Server")
-    if cls(dst["params"]).wide:
-        raise MigrationError("Übernehmen geht nur in Datenbanken mit dem Zeilenformat")
+
+    def loc(t):
+        return [str(t["params"].get(k) or "").strip().lower() for k in LOCATION_KEYS]
+    if src["id"] == dst["id"] or loc(src) == loc(dst):
+        raise MigrationError("Quelle und Ziel sind dieselbe Datenbank")
     return src, dst
 
 
@@ -276,20 +104,37 @@ def _start_time(dst: dict, since: float | None) -> float:
     return a
 
 
+def _no_room(target, values: int) -> str | None:
+    """Text, wenn die Werte voraussichtlich nicht in die interne Datenbank passen. Sie löschte sonst beim Übernehmen
+    laufend die ältesten Werte, also genau die gerade kopierten."""
+    room = target.room()
+    if room is None or values * SQLITE_ROW <= room:
+        return None
+    return (f"Die Zieldatenbank ist zu klein: nötig etwa {math.ceil(values * SQLITE_ROW / 1048576)} MB, frei {room // 1048576} MB. "
+            f"Höchstgröße erhöhen oder mit „Werte ab“ einen kürzeren Zeitraum wählen.")
+
+
 def preview(source: int, target: int, since: float | None = None) -> dict:
     """Was übernommen würde. Liest nur."""
+    from . import migrate_io, retention
     src, dst = _pair(source, target)
-    a = _start_time(dst, since)
-    s = Source(src["params"])
+    names = migrate_io.Names()
+    s, t = migrate_io.make(src, names), migrate_io.make(dst, names)
     try:
-        items = s.series(a, time.time())
+        a = _start_time(dst, since)
+        keep = t.min_time()
+        items = s.series(max(a, keep), time.time())
+        values = sum(i["values"] for i in items)
+        mark = (store.get_setting(MARKS, None) or {}).get(f"{_sig(src)}>{_sig(dst)}")
+        done = mark["until"] if mark and mark["from"] <= a else None
+        warnings = [w for w in [None if done else _no_room(t, values)] if w]
     finally:
         s.close()
-    mark = (store.get_setting(MARKS, None) or {}).get(f"{_sig(src)}>{_sig(dst)}")
-    return {"series": items, "values": sum(i["values"] for i in items),
-            "first": min((i["first"] for i in items if i["first"]), default=None),
-            "last": max((i["last"] for i in items if i["last"]), default=None),
-            "done_until": mark["until"] if mark and mark["from"] <= a else None}
+        t.close()
+    if retention.confirmed(dst) and (c := retention.cfg(dst["params"]))["enabled"]:
+        warnings.append(f"Die Zieldatenbank fasst Werte nach {c['raw_days']} Tagen zu Mittelwerten zusammen, auch die übernommenen.")
+    return {"series": items, "values": values, "first": min((i["first"] for i in items), default=None),
+            "last": max((i["last"] for i in items), default=None), "done_until": done, "warnings": warnings}
 
 
 def start(source: int, target: int, since: float | None = None, full: bool = False) -> dict:
@@ -314,7 +159,7 @@ def start(source: int, target: int, since: float | None = None, full: bool = Fal
         if mark and mark["from"] <= a and not full:
             begin = max(a, mark["until"] - OVERLAP_S)
         end = float(int(time.time() - MARGIN_S))
-        store.set_setting(KEY, {"status": "running", "source": src["id"], "target": dst["id"], "sig": sig, "since": a,
+        store.set_setting(KEY, {"status": "running", "source": src["id"], "target": dst["id"], "sig": sig, "since": a, "full": bool(full),
                                 "start": min(begin, end), "end": end, "pos": min(begin, end), "located": False,
                                 "read": 0, "written": 0, "existing": 0, "rejected": 0, "error": None, "warning": None,
                                 "started": time.time(), "finished": None})
@@ -382,9 +227,9 @@ def _err(e: Exception, *cfgs) -> str:
 
 def _run():
     """Thread: Abschnitt für Abschnitt kopieren, Stand nach jedem Abschnitt speichern."""
-    from .targets import TARGET_TYPES
+    from . import migrate_io
     st = store.get_setting(KEY)
-    src = dst = tgt = source = None
+    src = dst = tgt = source = names = None
     tries, step = 0, DAY
     try:
         while True:
@@ -402,22 +247,36 @@ def _run():
                         if x is not None:
                             x.close()
                     src, dst = s2, d2
-                    source, tgt, units = Source(src["params"]), TARGET_TYPES[dst["type"]](dst["params"]), _Units()
+                    names = migrate_io.Names()
+                    source, tgt = migrate_io.make(src, names), migrate_io.make(dst, names)
                 if not st["located"]:
                     # Anfang suchen, damit nicht jeder leere Tag seit 1970 einzeln abgefragt wird
-                    firsts = [i["first"] for i in source.series(st["start"], st["end"]) if i["first"]]
-                    st["start"] = st["pos"] = float(int(min(firsts))) if firsts else st["end"]
+                    lo = max(st["start"], tgt.min_time())
+                    first = source.first(lo, st["end"]) if lo < st["end"] else None
+                    st["start"] = st["pos"] = float(int(first)) if first is not None else st["end"]
+                    # Im Ziel fehlt meist alles, außer beim erneuten Vergleichen
+                    if not st.get("full") and tgt.room() is not None:
+                        n = sum(i["values"] for i in source.series(st["start"], st["end"]))
+                        if why := _no_room(tgt, n):
+                            raise MigrationError(why)
                     st["located"] = True
                     store.set_setting(KEY, st)
                 if st["pos"] >= st["end"]:
                     st.update(status="done", finished=time.time(), error=None)
                     break
                 a, b = st["pos"], min(st["pos"] + step, st["end"])
-                n = source.count(a, b)
-                if n > MAX_ROWS and step > MIN_STEP:
-                    step = max(MIN_STEP, int(min(step, b - a) * MAX_ROWS / n * 0.8))
+                try:
+                    n = source.count(a, b)
+                    most = max(n, tgt.count(a, b)) if n else 0   # auch die vorhandenen Werte müssen in den Speicher passen
+                    if most > MAX_ROWS and step > MIN_STEP:
+                        step = max(MIN_STEP, int(min(step, b - a) * MAX_ROWS / most * 0.8))
+                        continue
+                    r = _copy(source, tgt, names, a, b, n) if n else {}
+                except _FileLimit:   # InfluxDB 3 Core: zu viele Dateien im Abschnitt
+                    if step <= MIN_STEP:
+                        raise
+                    step = max(MIN_STEP, step // 4)
                     continue
-                r = _copy(source, tgt, units, a, b, n) if n else {}
                 if r is None:   # angehalten; der angefangene Abschnitt wird beim nächsten Mal abgeglichen
                     continue
                 for k, x in r.items():
@@ -429,7 +288,7 @@ def _run():
                 tries = 0
                 store.set_setting(KEY, st)
                 _mark(st)
-                if n < MAX_ROWS // 3:
+                if most < MAX_ROWS // 3:
                     step = min(DAY, step * 2)
             except MigrationError:
                 raise
@@ -437,10 +296,12 @@ def _run():
                 tries += 1
                 msg = _err(e, src, dst)
                 log.warning("Übernahme alter Werte, Versuch %d von %d: %s", tries, RETRIES, msg)
-                if tgt is not None:
-                    tgt.close()
+                for x in (source, tgt):
+                    if x is not None:
+                        x.close()
+                src = dst = source = tgt = None   # neu verbinden
                 if tries >= RETRIES:
-                    raise
+                    raise MigrationError(msg) from e
                 st["error"] = msg
                 store.set_setting(KEY, st)
                 _stop.wait(min(RETRY_WAIT_MAX_S, RETRY_WAIT_S * 2 ** (tries - 1)))
@@ -473,45 +334,93 @@ def _after(st: dict):
         log.warning("Übernahme alter Werte, Abschluss: %s", _err(e))
 
 
-def _copy(source: Source, tgt, units: _Units, a: float, b: float, expected: int) -> dict | None:
+def _convert(v, kind: str | None, is_bool: bool):
+    """Wert in den Datentyp bringen, den das Ziel verlangt; None = geht nicht."""
+    if kind is None:
+        kind = "bool" if is_bool and v in (0, 1) else "text" if isinstance(v, str) else "bool" if isinstance(v, bool) else "num"
+    try:
+        if kind == "text":
+            return v if isinstance(v, str) else ("true" if v else "false") if isinstance(v, bool) else repr(v)
+        if kind == "bool":
+            return bool(v) if v in (0, 1) else {"true": True, "false": False}.get(v.lower()) if isinstance(v, str) else None
+        f = float(v.replace(",", ".") if isinstance(v, str) else v)   # Zahlen immer als Kommazahl wie im Collector
+        if not math.isfinite(f) or (kind == "int" and f != int(f)):
+            return None
+        return int(f) if kind == "int" else f
+    except (ValueError, OverflowError):
+        return None
+
+
+def _copy(source, tgt, names, a: float, b: float, expected: int) -> dict | None:
     """Einen Abschnitt übernehmen. None = angehalten."""
-    from .targets import _tags_json
-    new, read = [], 0
-    have: dict[str, set] = {}     # Tabelle -> schon vorhandene Werte
+    names._live()
+    have, types, keys = set(), {}, {}
+    for ts, meas, conn, field, val, tags, _ in tgt.values(a, b):
+        sk = (meas, conn, field, tags)
+        k = keys.get(sk)
+        if k is None:
+            k = keys[sk] = tgt.key(meas, conn, field, tags)
+        have.add((ts, k))
+        types.setdefault((meas, field), set()).add(type(val))
+    tgt.prepare(types)
+    new, read, unfit, why = [], 0, 0, None
     series: dict[tuple, tuple] = {}   # was für alle Werte einer Reihe gleich ist, nur einmal bestimmen
-    for ts, meas, field, val, raw_tags in source.values(a, b):
+    for ts, meas, conn, field, val, raw_tags, unit in source.values(a, b):
         read += 1
-        sk = (meas, field, raw_tags)
+        sk = (meas, conn, field, raw_tags, unit)
         hit = series.get(sk)
         if hit is None:
-            tags = dict(raw_tags)
-            unit = units.split(tags, field)
-            table = tgt.table_for(meas)
-            if table not in have:
-                have[table] = _existing(tgt, table, a, b)
-            rest = {k: v for k, v in tags.items() if k != "connection"}
-            hit = series[sk] = (tags, unit, have[table], (
-                tgt._cut(meas, 200), tgt._cut(tags.get("connection", ""), 200), tgt._cut(field, 200),
-                _tags_key(_tags_json(rest))))
-        tags, unit, seen, rest_key = hit
-        key = (ts, *rest_key)
-        if key in seen:
+            tags = {"connection": conn, **dict(raw_tags)}
+            tag_unit = tags.pop("unit", None) if conn not in names.own_unit else None
+            hit = series[sk] = (tags, unit or tag_unit or names.units.get((conn, field), ""), tgt.key(meas, conn, field, raw_tags),
+                                tgt.kind(meas, conn, field), (conn, field) in names.bools)
+        tags, u, key, kind, is_bool = hit
+        if (ts, key) in have:
             continue
-        seen.add(key)
-        new.append({"measurement": meas, "tags": tags, "fields": {field: val}, "ts_ms": ts, "unit": unit})
+        have.add((ts, key))
+        v = _convert(val, kind, is_bool)
+        if v is None:
+            unfit, why = unfit + 1, f"„{field}“ hat im Ziel einen anderen Datentyp"
+            continue
+        new.append((ts, meas, field, v, tags, u))
     if read < expected:
-        raise RuntimeError(f"InfluxDB hat nur {read} von {expected} Werten geliefert")
-    rejected, why = 0, None
-    for i in range(0, len(new), BATCH):
+        raise RuntimeError(f"Die Quelle hat nur {read} von {expected} Werten geliefert")
+    written, rejected = 0, unfit
+    for recs, n in _batches(tgt, new):
         if _stop.is_set():
             return None
         t0 = time.monotonic()
-        tgt.write(new[i:i + BATCH])
-        n, w = tgt.take_rejected()
-        rejected, why = rejected + n, w or why
+        bad, w = tgt.write(recs)
+        bad = min(bad, n)
+        written, rejected, why = written + n - bad, rejected + bad, w or why
         _stop.wait(min(1.0, (time.monotonic() - t0) * 0.2))   # Lesezyklen und laufendes Schreiben gehen vor
-    after = getattr(tgt, "after_import", None)
-    if after:
-        after(sorted(have), b)
-    return {"read": read, "existing": read - len(new), "written": len(new) - rejected, "rejected": rejected,
-            "why": why}
+    tgt.after(b)
+    return {"read": read, "existing": read - len(new) - unfit, "written": written, "rejected": rejected, "why": why}
+
+
+def _batches(tgt, new: list[tuple]):
+    """Datensätze in Stapeln: (Datensätze, Anzahl Werte). Datenbanken mit einer Spalte je Variable bekommen alle Werte
+    eines Zeitpunkts zusammen, sonst entstünde je Wert eine eigene Zeile."""
+    if tgt.merge:
+        groups: dict[tuple, dict] = {}
+        ids: dict[int, tuple] = {}
+        with_unit = bool(tgt.cfg["params"].get("unit_tag"))
+        for ts, meas, field, v, tags, u in new:
+            tk = ids.get(id(tags))
+            if tk is None:
+                tk = ids[id(tags)] = tuple(sorted(tags.items()))
+            g = groups.setdefault((ts, meas, tk, u if with_unit else ""),
+                                  {"measurement": meas, "tags": tags, "fields": {}, "ts_ms": ts, "unit": u})
+            g["fields"][field] = v
+        recs = [groups[k] for k in sorted(groups, key=lambda k: k[0])]
+    else:
+        recs = [{"measurement": m, "tags": tags, "fields": {f: v}, "ts_ms": ts, "unit": u} for ts, m, f, v, tags, u in new]
+    part, n = [], 0
+    for r in recs:
+        part.append(r)
+        n += len(r["fields"])
+        if n >= tgt.batch:
+            yield part, n
+            part, n = [], 0
+    if part:
+        yield part, n

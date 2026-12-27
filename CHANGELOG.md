@@ -5,11 +5,12 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 ## [Unreleased]
 
 ### Neu
-- **Alte Werte aus InfluxDB 2.x übernehmen:** Beim Umstieg auf TimescaleDB, PostgreSQL, MariaDB/MySQL oder SQL Server (Zeilenformat) kopiert der Collector die bisherigen Werte in die neue Datenbank. Unter *Datenbanken* die neue Datenbank wählen, dann *Alte Werte übernehmen → Vorschau → Übernahme starten*. Beide Datenbanken müssen dafür angelegt sein.
-  - Läuft im Hintergrund, der Collector schreibt weiter. Die InfluxDB wird nur gelesen. Übernommen wird alles, was der Collector geschrieben hat, auch von gelöschten oder umbenannten Variablen; fremde Daten im selben Bucket nicht.
-  - **Keine doppelten Werte:** Schon vorhandene Werte werden ausgelassen, auch wenn beide Datenbanken parallel beschrieben werden. Nach Anhalten, Verbindungsabbruch oder Neustart geht es an derselben Stelle weiter, ein zweiter Lauf holt nur neue Werte nach. InfluxDB zählt jeden Abschnitt vorab; fehlen beim Lesen Werte, wird er wiederholt.
-  - Die Einheit kommt aus dem Tag `unit`, sonst aus der heutigen Einstellung der Variable. Die Verdichtung beider Datenbanken ruht währenddessen. Bei TimescaleDB werden fertige Abschnitte gleich komprimiert.
-  - Gemessen: 4,4 Mio. Werte in rund 70 s nach TimescaleDB.
+- **Alte Werte übernehmen, von jeder Datenbank in jede:** Der Collector kopiert die bisherigen Werte in eine andere Datenbank, z. B. beim Umstieg von InfluxDB auf TimescaleDB oder von der internen Datenbank auf SQL Server. Quelle und Ziel können InfluxDB 2.x, InfluxDB 3.x, TimescaleDB, PostgreSQL, MariaDB/MySQL, SQL Server und die interne Datenbank sein, SQL im Zeilen- und im Spaltenformat. Unter *Datenbanken* das Ziel wählen, dann *Alte Werte übernehmen → Quelle → Vorschau → Übernahme starten*. Beide Datenbanken müssen dafür angelegt sein.
+  - Läuft im Hintergrund, der Collector schreibt weiter. Die Quelle wird nur gelesen. Übernommen wird alles, was der Collector geschrieben hat, auch von gelöschten oder umbenannten Variablen; fremde Daten in derselben Datenbank nicht.
+  - **Keine doppelten Werte:** Schon vorhandene Werte werden ausgelassen, auch wenn beide Datenbanken parallel beschrieben werden. Nach Anhalten, Verbindungsabbruch oder Neustart geht es an derselben Stelle weiter, ein zweiter Lauf holt nur neue Werte nach. Die Quelle zählt jeden Abschnitt vorab; fehlen beim Lesen Werte, wird er wiederholt.
+  - Die Einheit kommt aus der Quelle, sonst aus der heutigen Einstellung der Variable. Die Verdichtung beider Datenbanken ruht währenddessen. Bei TimescaleDB werden fertige Abschnitte gleich komprimiert.
+  - **Ja/Nein-Werte:** SQL-Datenbanken speichern sie als 1/0. Beim Übernehmen nach InfluxDB werden daraus wieder Ja/Nein-Werte, sofern die Variable im Ziel schon so steht oder gerade gelesen wird. Passt ein Wert nicht zum Datentyp im Ziel, wird er ausgelassen, gezählt und der Grund angezeigt.
+  - **Grenzen:** Eine gemeinsame Tabelle im Spaltenformat speichert kein Measurement und Namen nur gekürzt. Der Collector ergänzt beides aus der Konfiguration; bei gelöschten Verbindungen gelten der Verbindungs- und der Spaltenname. Reicht die Höchstgröße der internen Datenbank nicht, startet die Übernahme nicht (sie würde sonst die ältesten Werte wieder löschen).
   - Schnittstellen (nur ergänzt): `GET /api/v1/migration` und MCP `get_migration` zeigen den Stand. Starten und anhalten kann nur ein Admin (`/api/migration/start`, `/stop`).
 
 ### Verbessert

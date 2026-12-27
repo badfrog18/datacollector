@@ -123,7 +123,7 @@
       </div>
       <div class="card">
         <h2>Verbindungen</h2>
-        <div class="tablewrap"><table class="dtab"><thead><tr><th>Name</th><th>Status</th><th title="letzte / Durchschnitt / Maximum der letzten 60 Lesevorgänge">Lesedauer ms (letzte / Ø / max)</th><th>Intervall</th><th>Zyklen</th><th>Letzter Lesevorgang</th><th>Verbunden seit</th><th>Neuverbindungen</th><th>Variablen mit Fehler</th><th></th></tr></thead><tbody id="dConns"></tbody></table></div>
+        <div class="tablewrap"><table class="dtab"><thead><tr><th>Name</th><th>Status</th><th class="num" title="letzte / Durchschnitt / Maximum der letzten 60 Lesevorgänge">Lesedauer ms (letzte / Ø / max)</th><th class="num">Intervall</th><th class="num">Zyklen</th><th>Letzter Lesevorgang</th><th>Verbunden seit</th><th class="num">Neuverbindungen</th><th class="num">Variablen mit Fehler</th><th></th></tr></thead><tbody id="dConns"></tbody></table></div>
       </div>
       <div class="card hidden" id="dTestCard">
         <h2><span>Verbindungstest</span>: <span id="dTestTitle" translate="no"></span></h2>
@@ -131,7 +131,7 @@
       </div>
       <div class="card">
         <h2>Datenbanken</h2>
-        <div class="tablewrap"><table class="dtab"><thead><tr><th>Name</th><th>Status</th><th title="Wird alle 10 Minuten abgefragt">Belegter Speicher</th><th title="Anteil der Zeit, in der der Collector auf das Schreiben wartet">Schreiblast</th><th title="letzte / Durchschnitt / Maximum der letzten 60 Schreibvorgänge">Schreibdauer ms (letzte / Ø / max)</th><th>Geschrieben pro min</th><th title="Datensätze, die pro Minute von den Verbindungen kommen">Eingang pro min</th><th>Im Puffer</th><th>Puffer-Füllstand</th><th>Verworfen</th><th>Letztes Schreiben</th></tr></thead><tbody id="dTargets"></tbody></table></div>
+        <div class="tablewrap"><table class="dtab"><thead><tr><th>Name</th><th>Status</th><th title="Wird alle 10 Minuten abgefragt">Belegter Speicher</th><th class="num" title="Anteil der Zeit, in der der Collector auf das Schreiben wartet">Schreiblast</th><th class="num" title="letzte / Durchschnitt / Maximum der letzten 60 Schreibvorgänge">Schreibdauer ms (letzte / Ø / max)</th><th class="num">Geschrieben pro min</th><th class="num" title="Datensätze, die pro Minute von den Verbindungen kommen">Eingang pro min</th><th class="num">Im Puffer</th><th>Puffer-Füllstand</th><th class="num">Verworfen</th><th>Letztes Schreiben</th></tr></thead><tbody id="dTargets"></tbody></table></div>
         <p class="help">Raten als Mittel der letzten 5 Minuten. Ist der Eingang dauerhaft größer als das Geschriebene, wächst der Puffer. Nähert sich die Schreiblast 100 %, kommt die Datenbank nicht mehr nach. Wachstum und „voll in“ sind eine Schätzung aus den letzten 7 Tagen (ab 24 Stunden Aufzeichnung).</p>
       </div>
       <div class="card">

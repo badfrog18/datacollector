@@ -309,3 +309,28 @@ def test_manual_reload_min_interval(monkeypatch):
     p.request_reload()
     p.read([{"id": 1, "address": "D.x"}])
     assert fc.reloads == 2
+
+
+def test_reload_log_level(monkeypatch, caplog):
+    """Planmäßiges Neuladen ist INFO (nicht in „Letzte Warnungen“), nach einem Lesefehler WARNING."""
+    t = _clock(monkeypatch)
+    caplog.set_level("INFO", logger=s7plus.log.name)
+
+    def levels():
+        out = [r.levelname for r in caplog.records if "Symboltabelle neu geladen" in r.getMessage()]
+        caplog.clear()
+        return out
+
+    p = _plugin(StaleClient({"D.x": 1}, ["D.x"], stale={}), program_check_s=0, catalog_refresh_s=900)
+    p.read([{"id": 1, "address": "D.x"}])
+    levels()
+    t[0] += 901
+    p.read([{"id": 1, "address": "D.x"}])
+    assert levels() == ["INFO"]           # zyklisch
+    t[0] += s7plus.MANUAL_RELOAD_MIN_S
+    p.request_reload()
+    p.read([{"id": 1, "address": "D.x"}])
+    assert levels() == ["INFO"]           # manuell
+    t[0] += s7plus.RELOAD_MIN_S
+    p._reload_symbols("1 Variable(n) mit Lesefehler")
+    assert levels() == ["WARNING"]

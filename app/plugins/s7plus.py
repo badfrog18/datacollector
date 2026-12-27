@@ -154,8 +154,10 @@ class S7PlusPlugin(ConnectionPlugin):
                         self.params.get("host"), reason, e)
             return False
         self._raw_warned.clear()
-        log.warning("S7CommPlus %s: Symboltabelle neu geladen (%s, %.1f s)",
-                    self.params.get("host"), reason, time.monotonic() - now)
+        # Planmäßig (zyklisch, manuell) nur INFO: Die Diagnose zeigt die letzten Warnungen, echte gingen sonst unter.
+        # Nach einem Lesefehler bleibt es eine Warnung.
+        log.log(logging.INFO if force else logging.WARNING, "S7CommPlus %s: Symboltabelle neu geladen (%s, %.1f s)",
+                self.params.get("host"), reason, time.monotonic() - now)
         return True
 
     def _check_program(self):

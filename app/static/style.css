@@ -97,7 +97,7 @@ tr.rowerr td{background:#ec464714}
 .dvals{font-size:12px;margin-top:6px}
 #view-diag .detail{width:100%}
 .dsys{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px 16px}
-.dtab{font-size:13px}.dtab td.num{text-align:right;font-variant-numeric:tabular-nums}
+.dtab{font-size:13px}.dtab .num{text-align:right;font-variant-numeric:tabular-nums}
 .dtab tr.dsub td{border-top:none;padding-top:0;font-size:12px}
 .dwarn{color:var(--warn)}.derr{color:var(--err)}
 .pbar{width:120px;height:8px;border-radius:4px;background:var(--bg);border:1px solid var(--line);overflow:hidden}

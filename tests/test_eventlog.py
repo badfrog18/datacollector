@@ -111,7 +111,7 @@ def test_write_error_keeps_entries(elog, monkeypatch):
 
 
 def test_prune(elog, monkeypatch):
-    monkeypatch.setattr(eventlog, "MAX_PER_KIND", 10)
+    monkeypatch.setitem(eventlog.KEEP_DEFAULT, "max_entries", 10)
     now = time.time()
     for i in range(15):
         elog.event("programm", None, "m", f"Meldung {i}")
@@ -236,3 +236,63 @@ def test_export(elog):
     assert "Zeile 1 Zeile 2" in lines[3] and "PG" not in t
     # Filter ohne Treffer: gültige, leere Datei
     assert len(ET.fromstring(get(format="xml", q="gibtsnicht").content)) == 0
+
+
+def test_audit_export(elog):
+    from xml.etree import ElementTree as ET
+    from fastapi.testclient import TestClient
+    from app import main
+    h = {}
+    for name, role in (("er", "admin"), ("be", "bearbeiter"), ("vi", "betrachter")):
+        uid = auth.create_user({"username": name, "pw_hash": auth.hash_pw("geheim123"), "role": role})
+        h[name] = {"Authorization": "Bearer " + apitokens.create(uid, name, "read", 30)[0]}
+    auth.audit("Büro & <Co>", "Bericht gelöscht", "DELETE /api/reports/1")
+    for _ in range(350):                       # mehr als die Oberfläche anzeigt
+        auth.audit("er", "Anmeldung", "1.2.3.4")
+    c = TestClient(main.app)
+    url = "/api/audit/export?format="
+    assert c.get(url + "xml").status_code == 401
+    assert c.get(url + "xml", headers=h["be"]).status_code == 403 and c.get(url + "xml", headers=h["vi"]).status_code == 403
+    assert c.get(url + "csv", headers=h["er"]).status_code == 422
+    r = c.get(url + "xml", headers=h["er"])
+    root = ET.fromstring(r.content)
+    assert "datencollector-aenderungen-" in r.headers["content-disposition"] and root.tag == "audit" and len(root) == 351
+    assert root[-1].findtext("user") == "Büro & <Co>" and root[-1].findtext("detail") == "DELETE /api/reports/1"
+    t = c.get(url + "txt&lang=en", headers=h["er"]).content.decode("utf-8-sig").strip().split("\r\n")
+    assert len(t) == 354 and "Audit log" in t[0] and "Report deleted" in t[-1]
+
+
+def test_keep_settings(elog):
+    from fastapi.testclient import TestClient
+    from app import main
+    h = {}
+    for name, role in (("er", "admin"), ("be", "bearbeiter")):
+        uid = auth.create_user({"username": name, "pw_hash": auth.hash_pw("geheim123"), "role": role})
+        h[name] = {"Authorization": "Bearer " + apitokens.create(uid, name, "write", 30)[0]}
+    c = TestClient(main.app)
+    url = "/api/log/settings"
+    assert c.get(url, headers=h["er"]).json() == {"days": 90, "max_entries": 20000, "audit_days": 0, "audit_max": 5000}
+    assert c.put(url, headers=h["be"], json={"days": 1}).status_code == 403
+    for bad in ({"days": -1}, {"max_entries": 0}, {"audit_max": 10 ** 6}, {"audit_days": "x"}):
+        assert c.put(url, headers=h["er"], json=bad).status_code == 422
+    old = time.time() - 40 * 86400
+    elog.event("programm", None, "m", "alt")
+    elog.problem("verbindung", 1, "SPS", "besteht seit langem")
+    elog.flush()
+    elog.db.execute("UPDATE log SET last=? WHERE level != 'info'", (old,))
+    auth.audit("er", "alte Aktion")
+    store.db().execute("UPDATE audit SET ts=?", (old,))
+    # nur ein Feld ändern: die anderen bleiben, gelöscht wird sofort und nur dort
+    r = c.put(url, headers=h["er"], json={"days": 30})
+    assert r.json() == {"days": 30, "max_entries": 20000, "audit_days": 0, "audit_max": 5000}
+    assert [e["msg"] for e in entries()] == ["besteht seit langem"]
+    assert "alte Aktion" in [a["action"] for a in auth.list_audit()]
+    c.put(url, headers=h["er"], json={"audit_days": 30})
+    assert [a["action"] for a in auth.list_audit()] == ["Aufbewahrung der Logs geändert"] * 2
+    # 0 = ohne zeitliche Grenze; Unsinn in der Datenbank löscht nichts
+    c.put(url, headers=h["er"], json={"audit_days": 0})
+    store.db().execute("UPDATE audit SET ts=1")
+    auth.prune_audit()
+    assert len(auth.list_audit()) == 3
+    store.set_setting("log_keep", {"days": "1", "max_entries": -5})
+    assert eventlog.keep() == eventlog.KEEP_DEFAULT

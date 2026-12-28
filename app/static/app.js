@@ -19,6 +19,19 @@ async function api(path, opts = {}) {
   return data;
 }
 
+// Link zum Herunterladen als XML/TXT (auch fürs Änderungsprotokoll). Die Adresse entsteht erst beim Klick, damit sie
+// zum aktuellen Filter und zur Sprache passt.
+function exportLink(a, url, format, filter) {
+  a.href = `${url}?format=${format}`;
+  a.onclick = () => {
+    const p = filter ? filter() : new URLSearchParams();
+    p.set("format", format);
+    p.set("lang", window.DCI18N ? DCI18N.lang() : "de");
+    try { p.set("tz", Intl.DateTimeFormat().resolvedOptions().timeZone || ""); } catch (e) { /* dann Ortszeit des Servers */ }
+    a.href = `${url}?${p}`;
+  };
+}
+
 // Gemeinsamer Zustand der Seite: geladene Stammdaten (PLUGINS, CONNS, TTYPES, TARGETS, DTPL), laufender Status
 // (STATUS, TSTATUS) und die Auswahl in den Listen (SEL, TSEL).
 let PLUGINS = {}, CONNS = [], STATUS = {}, SEL = null, TTYPES = {}, TARGETS = [], TSTATUS = {}, TSEL = null, DTPL = {items: [], builtin: []};

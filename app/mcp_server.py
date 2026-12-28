@@ -452,7 +452,7 @@ def get_log(kind: Annotated[str, Field(description="connection | database | prog
             end: Annotated[str, Field(description="Began at or before this time")] = "",
             active_only: Annotated[bool, Field(description="Only problems that still exist")] = False,
             limit: Annotated[int, Field(ge=1, le=500)] = 50) -> Any:
-    """Persistent log of errors and warnings (90 days, survives restarts), most recent first. Repeated errors are one entry
+    """Persistent log of errors and warnings (kept 90 days by default, survives restarts), most recent first. Repeated errors are one entry
     with start, last occurrence, end (null = still active) and count. Shows which variable of a connection failed and when."""
     r = api_v1.log_query(kind, connection or None, variable, level, search, start, end, active_only, limit)
     return {"total": r.total, "entries": [

@@ -15,22 +15,35 @@ import re
 import sqlite3
 import threading
 import time
-from datetime import datetime, timezone
-from xml.etree import ElementTree as ET
 
-from . import i18n, store
+from . import i18n, logexport, store
 
 log = logging.getLogger(__name__)
 
 KINDS = ("verbindung", "datenbank", "programm")
 LEVELS = ("error", "warn", "info")
-KEEP_DAYS = 90
-EXPORT_FORMATS = ("xml", "txt")
-MAX_PER_KIND = 20000     # je Art, damit viele Programmmeldungen keine Verbindungsfehler verdrängen
+MAX_PENDING = 20000      # so viele ungeschriebene Einträge bleiben im Speicher, wenn die Platte voll ist
 MERGE_S = 600            # kommt dieselbe Meldung so bald wieder, wird der alte Eintrag fortgesetzt (Wackelkontakt)
 FLUSH_S = 3              # neue und beendete Einträge
 TOUCH_S = 60             # Anzahl und letzter Zeitpunkt laufender Einträge (schont die SSD)
 MAX_MSG = 1000
+
+# Aufbewahrung, einstellbar unter Diagnose. Tage 0 = ohne zeitliche Grenze. max_entries gilt je Art, damit viele
+# Programmmeldungen keine Verbindungsfehler verdrängen. Obergrenzen: der Export baut die Datei im Speicher.
+KEEP_DEFAULT = {"days": 90, "max_entries": 20000, "audit_days": 0, "audit_max": 5000}
+KEEP_RANGE = {"days": (0, 3650), "max_entries": (1000, 100000), "audit_days": (0, 3650), "audit_max": (1000, 100000)}
+
+
+def keep() -> dict:
+    """Eingestellte Aufbewahrung beider Logs. Ungültiges in der Datenbank ergibt die Vorgabe statt zu löschen."""
+    s = store.get_setting("log_keep", {})
+    s = s if isinstance(s, dict) else {}
+    out = {}
+    for k, default in KEEP_DEFAULT.items():
+        v, (lo, hi) = s.get(k), KEEP_RANGE[k]
+        out[k] = v if isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi else default
+    return out
+
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS log (
@@ -153,7 +166,12 @@ class EventLog:
         while not stop.wait(FLUSH_S):
             self.flush(everything=n % (TOUCH_S // FLUSH_S) == 0)
             if n % (3600 // FLUSH_S) == 0:
-                self.prune()
+                try:
+                    from . import auth
+                    self.prune()
+                    auth.prune_audit()
+                except Exception as e:  # noqa: BLE001 - z. B. collector.db gerade gesperrt; der Thread muss weiterlaufen
+                    log.debug("Logs aufräumen: %s", e)
             n += 1
 
     # ---------- Melden (aus beliebigen Threads, nur Speicher) ----------
@@ -256,7 +274,7 @@ class EventLog:
                 except sqlite3.Error:
                     pass
                 with self.lock:
-                    self.dirty = dict(list({**todo, **self.dirty}.items())[-MAX_PER_KIND:])
+                    self.dirty = dict(list({**todo, **self.dirty}.items())[-MAX_PENDING:])
                 if not self._failed:
                     self._failed = True
                     log.warning("Log: Schreiben nicht möglich: %s", ex)
@@ -266,15 +284,17 @@ class EventLog:
                     e["id"] = rid
 
     def prune(self):
-        """Zu alte und überzählige Einträge löschen."""
+        """Zu alte und überzählige Einträge löschen. Bestehende Fehler bleiben."""
+        k_ = keep()   # vor der Sperre: liest aus der collector.db
         with self.db_lock:
             if self.db is None:
                 return
             try:
-                self.db.execute("DELETE FROM log WHERE last < ? AND ended IS NOT NULL", (time.time() - KEEP_DAYS * 86400,))
+                if k_["days"]:
+                    self.db.execute("DELETE FROM log WHERE last < ? AND ended IS NOT NULL", (time.time() - k_["days"] * 86400,))
                 for k in KINDS:
                     self.db.execute("DELETE FROM log WHERE kind=? AND ended IS NOT NULL AND id <= (SELECT id FROM log "
-                                    "WHERE kind=? ORDER BY id DESC LIMIT 1 OFFSET ?)", (k, k, MAX_PER_KIND))
+                                    "WHERE kind=? ORDER BY id DESC LIMIT 1 OFFSET ?)", (k, k, k_["max_entries"]))
                 self.db.commit()
             except sqlite3.Error as e:
                 log.debug("Log aufräumen: %s", e)
@@ -318,61 +338,30 @@ class EventLog:
 API_KIND = {"verbindung": "connection", "datenbank": "database", "programm": "program"}
 API_LEVEL = {"error": "error", "warn": "warning", "info": "info"}
 _LABEL = {"error": "Fehler", "warn": "Warnung", "info": "Info"}
-_RX_CTRL = re.compile(r"[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")   # in XML 1.0 verboten
-
-
-def _zone(tz: str):
-    """Zeitzone des Browsers; der Container läuft oft in UTC. None = Ortszeit des Servers."""
-    try:
-        from zoneinfo import ZoneInfo
-        return ZoneInfo(tz) if tz else None
-    except Exception:  # noqa: BLE001 - unbekannter Name oder keine Zeitzonendaten (Windows)
-        return None
-
-
-def _local(ts: float, zone) -> datetime:
-    return datetime.fromtimestamp(ts, timezone.utc).astimezone(zone)
 
 
 def to_xml(res: dict, version: str, tz: str = "") -> bytes:
-    """Ergebnis von query() als XML. Zeiten nach ISO 8601 mit Zeitzone, fehlendes <end> = Fehler besteht noch."""
-    zone = _zone(tz)
-
-    def iso(ts):
-        return _local(ts, zone).isoformat(timespec="seconds")
-    root = ET.Element("log", program="Datencollector", version=version, created=iso(time.time()), count=str(len(res["entries"])))
-    for e in res["entries"]:
-        x = ET.SubElement(root, "entry", id=str(e["id"]))
-        for tag, val in (("start", iso(e["ts"])), ("last", iso(e["last"])), ("end", iso(e["ended"]) if e["ended"] else None),
-                         ("count", e["count"]), ("level", API_LEVEL[e["level"]]), ("kind", API_KIND[e["kind"]]),
-                         ("source", e["source"]), ("variable", e["variable"] or None), ("message", e["msg"])):
-            if val is not None:
-                ET.SubElement(x, tag).text = _RX_CTRL.sub("?", str(val))
-    ET.indent(root)
-    return ET.tostring(root, encoding="utf-8", xml_declaration=True) + b"\n"
+    """Ergebnis von query() als XML. Fehlt <end>, besteht der Fehler noch."""
+    c = logexport.Clock(tz)
+    return logexport.xml("log", version, c, len(res["entries"]), ((e["id"], [
+        ("start", c.iso(e["ts"])), ("last", c.iso(e["last"])), ("end", c.iso(e["ended"]) if e["ended"] else None),
+        ("count", e["count"]), ("level", API_LEVEL[e["level"]]), ("kind", API_KIND[e["kind"]]),
+        ("source", e["source"]), ("variable", e["variable"] or None), ("message", e["msg"])]) for e in res["entries"]))
 
 
 def to_txt(res: dict, version: str, tz: str = "", lang: str = "de") -> bytes:
-    """Ergebnis von query() als Text mit Spalten, eine Zeile je Eintrag. BOM und CRLF für den Windows-Editor."""
-    zone = _zone(tz)
+    """Ergebnis von query() als Text."""
+    c = logexport.Clock(tz)
 
     def t(s):
         return i18n.tr(s, lang)
-
-    def when(ts):
-        return _local(ts, zone).strftime("%Y-%m-%d %H:%M:%S")
-    rows = [[t(h) for h in ("Beginn", "Ende", "Stufe", "Quelle", "Variable", "Anzahl", "Meldung")]]
+    rows = []
     for e in res["entries"]:
         prog = e["kind"] == "programm"
-        row = [when(e["ts"]), when(e["ended"]) if e["ended"] else t("besteht"), t(_LABEL[e["level"]]),
-               t("Programm") if prog else e["source"], e["variable"], str(e["count"]), e["msg"] if prog else t(e["msg"])]
-        rows.append([_RX_CTRL.sub("?", " ".join(c.split())) for c in row])
-    width = [max(len(r[i]) for r in rows) for i in range(6)]
-    lines = [f"Datencollector {version} – {t('Fehler und Warnungen')} – {when(time.time())}", ""]
-    for r in rows:
-        cells = [r[i].rjust(width[i]) if i == 5 else r[i].ljust(width[i]) for i in range(6)]
-        lines.append("  ".join([*cells, r[6]]).rstrip())
-    return ("\ufeff" + "\r\n".join(lines) + "\r\n").encode("utf-8", "replace")
+        rows.append([c.text(e["ts"]), c.text(e["ended"]) if e["ended"] else t("besteht"), t(_LABEL[e["level"]]),
+                     t("Programm") if prog else e["source"], e["variable"], e["count"], e["msg"] if prog else t(e["msg"])])
+    return logexport.txt("Fehler und Warnungen", version, c, lang,
+                         ("Beginn", "Ende", "Stufe", "Quelle", "Variable", "Anzahl", "Meldung"), rows, right=(5,))
 
 
 LOG = EventLog()

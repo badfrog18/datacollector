@@ -31,7 +31,7 @@ VIEWER_OK = [("GET", r"/ansicht"), ("GET", r"/api/me"), ("PUT", r"/api/me/lang")
              ("GET", r"/dashboard"), ("GET", r"/api/dashboards"), ("GET", r"/api/dashboards/[0-9a-f]{8}/live"),
              ("POST", r"/api/dashboards/[0-9a-f]{8}/spark"), ("GET", r"/api/dashboards/images/[0-9a-f]{16}")]
 # nur Admin
-ADMIN_ONLY = [("*", r"/api/users.*"), ("*", r"/api/auth/.*"), ("GET", r"/api/audit"),
+ADMIN_ONLY = [("*", r"/api/users.*"), ("*", r"/api/auth/.*"), ("GET", r"/api/audit.*"), ("*", r"/api/log/settings"),
               ("POST", r"/api/targets.*"), ("PUT", r"/api/targets/.*"), ("DELETE", r"/api/targets/.*"),
               ("POST", r"/api/migration/.*"),
               ("*", r"/api/notify.*"), ("PUT", r"/api/buffer"), ("GET", r"/api/export"), ("POST", r"/api/import"),
@@ -182,7 +182,7 @@ AUDIT_TEXT = [
     (r"/api/targets/\d+/retention/confirm", "Aufbewahrung/Verdichtung bestätigt (verdichtet und löscht alte Werte)"),
     (r"/api/targets/\d+/retention/run", "Verdichtung gestartet"),
     (r"/api/migration/start", "Übernahme alter Werte gestartet"), (r"/api/migration/stop", "Übernahme alter Werte angehalten"),
-    (r"/api/buffer", "Puffer geändert"), (r"/api/import", "Konfiguration eingespielt"),
+    (r"/api/buffer", "Puffer geändert"), (r"/api/log/settings", "Aufbewahrung der Logs geändert"), (r"/api/import", "Konfiguration eingespielt"),
     (r"/api/users.*", "Benutzer geändert"), (r"/api/auth/.*", "Domänen-Anmeldung geändert"),
     (r"/api/auth/ldap/recheck", "Neuprüfung der Domänenbenutzer gestartet"),
     (r"/api/views.*", "Ansicht geändert"), (r"/api/me/password", "eigenes Passwort geändert"), (r"/api/me/lang", "Sprache geändert"),

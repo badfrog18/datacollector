@@ -141,6 +141,8 @@
           <select name="level" aria-label="Stufe" title="Stufe"><option value="">Alle Stufen</option><option value="error">Fehler</option><option value="warn">Warnung</option><option value="info">Info</option></select>
           <input name="q" type="search" maxlength="200" placeholder="Variable oder Meldung suchen" aria-label="Suchen">
           <label class="inline"><input type="checkbox" name="active"> Nur bestehende</label>
+          <a class="button" id="dLogXml" download title="Alle Einträge zum gewählten Filter">XML exportieren</a>
+          <a class="button" id="dLogTxt" download title="Alle Einträge zum gewählten Filter">TXT exportieren</a>
         </form>
         <div class="tablewrap"><table class="dtab"><thead><tr><th>Beginn</th><th>Ende</th><th>Stufe</th><th>Quelle</th><th>Variable</th><th class="num">Anzahl</th><th>Meldung</th></tr></thead><tbody id="dLog"></tbody></table></div>
         <div class="row"><button type="button" id="dLogMore" class="hidden">Mehr anzeigen</button><span class="help notr" id="dLogCount"></span></div>

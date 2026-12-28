@@ -204,3 +204,35 @@ def test_api_and_rights(elog):
     r = c.get("/api/log", headers=h["be"], params={"kind": "verbindung", "source_id": cid, "q": "falsch"}).json()
     assert r["total"] == 1 and r["entries"][0]["msg"] == "Adresse falsch"
     assert c.get("/api/log", headers=h["be"], params={"kind": "'"}).status_code == 422
+
+
+def test_export(elog):
+    from xml.etree import ElementTree as ET
+    from fastapi.testclient import TestClient
+    from app import main
+    h = {}
+    for name, role in (("be", "bearbeiter"), ("vi", "betrachter")):
+        uid = auth.create_user({"username": name, "pw_hash": auth.hash_pw("geheim123"), "role": role})
+        h[name] = {"Authorization": "Bearer " + apitokens.create(uid, name, "read", 30)[0]}
+    elog.problem("verbindung", 1, "Halle <1> & Büro", "Zeile 1\nZeile 2 \x00\x1b \ufffe </message>", level="warn", vid=3, variable="Druck")
+    elog.event("datenbank", 1, "PG", "voll", level="error")
+    c = TestClient(main.app)
+
+    def get(user="be", **p):
+        return c.get("/api/log/export", headers=h[user], params=p)
+    assert get("vi", format="xml").status_code == 403 and c.get("/api/log/export?format=xml").status_code == 401
+    assert get(format="csv").status_code == 422 and get().status_code == 422
+    r = get(format="xml", tz="Europe/Vienna")
+    assert 'filename="datencollector-log-' in r.headers["content-disposition"] and r.headers["content-type"] == "application/xml"
+    es = {e.findtext("kind"): e for e in ET.fromstring(r.content)}
+    e = es["connection"]
+    assert e.findtext("source") == "Halle <1> & Büro" and "</message>" in e.findtext("message")
+    assert e.find("end") is None and es["database"].find("end") is not None and es["database"].find("variable") is None
+    assert e.findtext("start")[-6:] in ("+01:00", "+02:00")
+    # Text: eine Zeile je Eintrag, Filter wirkt, Sprache wählbar
+    t = get(format="txt", kind="verbindung", tz="kein/../Name", lang="en").content.decode("utf-8-sig")
+    lines = t.strip().split("\r\n")
+    assert len(lines) == 4 and lines[2].startswith("Start") and "active" in lines[3] and "Warning" in lines[3]
+    assert "Zeile 1 Zeile 2" in lines[3] and "PG" not in t
+    # Filter ohne Treffer: gültige, leere Datei
+    assert len(ET.fromstring(get(format="xml", q="gibtsnicht").content)) == 0

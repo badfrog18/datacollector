@@ -15,14 +15,17 @@ import re
 import sqlite3
 import threading
 import time
+from datetime import datetime, timezone
+from xml.etree import ElementTree as ET
 
-from . import store
+from . import i18n, store
 
 log = logging.getLogger(__name__)
 
 KINDS = ("verbindung", "datenbank", "programm")
 LEVELS = ("error", "warn", "info")
 KEEP_DAYS = 90
+EXPORT_FORMATS = ("xml", "txt")
 MAX_PER_KIND = 20000     # je Art, damit viele Programmmeldungen keine Verbindungsfehler verdrängen
 MERGE_S = 600            # kommt dieselbe Meldung so bald wieder, wird der alte Eintrag fortgesetzt (Wackelkontakt)
 FLUSH_S = 3              # neue und beendete Einträge
@@ -307,6 +310,69 @@ class EventLog:
             total = self.db.execute(f"SELECT COUNT(*) FROM log WHERE {w}", args).fetchone()[0]
             rows = self.db.execute(f"SELECT * FROM log WHERE {w} ORDER BY last DESC, id DESC LIMIT ?", (*args, limit)).fetchall()
         return {"entries": [dict(r) for r in rows], "total": total}
+
+
+
+# ---------- Export ----------
+# Werte in der XML-Datei wie in /api/v1/log, damit Programme beides gleich auswerten können
+API_KIND = {"verbindung": "connection", "datenbank": "database", "programm": "program"}
+API_LEVEL = {"error": "error", "warn": "warning", "info": "info"}
+_LABEL = {"error": "Fehler", "warn": "Warnung", "info": "Info"}
+_RX_CTRL = re.compile(r"[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")   # in XML 1.0 verboten
+
+
+def _zone(tz: str):
+    """Zeitzone des Browsers; der Container läuft oft in UTC. None = Ortszeit des Servers."""
+    try:
+        from zoneinfo import ZoneInfo
+        return ZoneInfo(tz) if tz else None
+    except Exception:  # noqa: BLE001 - unbekannter Name oder keine Zeitzonendaten (Windows)
+        return None
+
+
+def _local(ts: float, zone) -> datetime:
+    return datetime.fromtimestamp(ts, timezone.utc).astimezone(zone)
+
+
+def to_xml(res: dict, version: str, tz: str = "") -> bytes:
+    """Ergebnis von query() als XML. Zeiten nach ISO 8601 mit Zeitzone, fehlendes <end> = Fehler besteht noch."""
+    zone = _zone(tz)
+
+    def iso(ts):
+        return _local(ts, zone).isoformat(timespec="seconds")
+    root = ET.Element("log", program="Datencollector", version=version, created=iso(time.time()), count=str(len(res["entries"])))
+    for e in res["entries"]:
+        x = ET.SubElement(root, "entry", id=str(e["id"]))
+        for tag, val in (("start", iso(e["ts"])), ("last", iso(e["last"])), ("end", iso(e["ended"]) if e["ended"] else None),
+                         ("count", e["count"]), ("level", API_LEVEL[e["level"]]), ("kind", API_KIND[e["kind"]]),
+                         ("source", e["source"]), ("variable", e["variable"] or None), ("message", e["msg"])):
+            if val is not None:
+                ET.SubElement(x, tag).text = _RX_CTRL.sub("?", str(val))
+    ET.indent(root)
+    return ET.tostring(root, encoding="utf-8", xml_declaration=True) + b"\n"
+
+
+def to_txt(res: dict, version: str, tz: str = "", lang: str = "de") -> bytes:
+    """Ergebnis von query() als Text mit Spalten, eine Zeile je Eintrag. BOM und CRLF für den Windows-Editor."""
+    zone = _zone(tz)
+
+    def t(s):
+        return i18n.tr(s, lang)
+
+    def when(ts):
+        return _local(ts, zone).strftime("%Y-%m-%d %H:%M:%S")
+    rows = [[t(h) for h in ("Beginn", "Ende", "Stufe", "Quelle", "Variable", "Anzahl", "Meldung")]]
+    for e in res["entries"]:
+        prog = e["kind"] == "programm"
+        row = [when(e["ts"]), when(e["ended"]) if e["ended"] else t("besteht"), t(_LABEL[e["level"]]),
+               t("Programm") if prog else e["source"], e["variable"], str(e["count"]), e["msg"] if prog else t(e["msg"])]
+        rows.append([_RX_CTRL.sub("?", " ".join(c.split())) for c in row])
+    width = [max(len(r[i]) for r in rows) for i in range(6)]
+    lines = [f"Datencollector {version} – {t('Fehler und Warnungen')} – {when(time.time())}", ""]
+    for r in rows:
+        cells = [r[i].rjust(width[i]) if i == 5 else r[i].ljust(width[i]) for i in range(6)]
+        lines.append("  ".join([*cells, r[6]]).rstrip())
+    return ("\ufeff" + "\r\n".join(lines) + "\r\n").encode("utf-8", "replace")
 
 
 LOG = EventLog()

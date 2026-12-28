@@ -15,6 +15,7 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 - **Log für Fehler und Warnungen**, das Neustarts und Updates übersteht (*Diagnose → Fehler und Warnungen*). Es hält fest, welche Verbindung, Variable oder Datenbank wann welchen Fehler hatte, dazu Warnungen und Starts des Programms. Filter nach Quelle, Stufe, Text und nur noch bestehenden Fehlern.
   - Wiederholt sich ein Fehler, bleibt es ein Eintrag mit Beginn, Ende und Anzahl. Kommt er innerhalb von 10 Minuten wieder, wird der Eintrag fortgesetzt. Fällt eine ganze Verbindung aus, steht nur die Verbindung im Log, nicht jede Variable.
   - Gespeichert in `log.db` neben der `collector.db`, 90 Tage und höchstens 20.000 Einträge je Art (Verbindungen, Datenbanken, Programm). Nicht Teil der Sicherung. Passwörter und Tokens in Adressen werden entfernt.
+  - **Export als XML oder TXT**, jeweils alle Einträge zum gewählten Filter, Zeiten in der Zeitzone des Browsers. Für Skripte auch mit API-Token: `GET /api/log/export?format=xml` (oder `txt`).
   - Ersetzt auf der Diagnose-Seite die Tabellen *Letzte Fehler* und *Letzte Warnungen im Protokoll*, die beim Neustart leer waren.
   - Schnittstellen (nur ergänzt): `GET /api/v1/log` und MCP `get_log`. `/api/diagnostics` und `get_diagnostics` sind unverändert.
 

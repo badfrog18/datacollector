@@ -16,7 +16,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from . import store
+from . import eventlog, store
 
 DESCRIPTION = """Read-only REST API of the Datencollector for scripts, n8n, Node-RED, Home Assistant etc.
 
@@ -479,8 +479,8 @@ def targets_list():
                    usage=db_usage(st.get(t["id"]))) for t in store.list_targets()]
 
 
-_LOG_KIND = {"connection": "verbindung", "database": "datenbank", "program": "programm"}
-_LOG_LEVEL = {"error": "error", "warning": "warn", "info": "info"}
+_LOG_KIND = {v: k for k, v in eventlog.API_KIND.items()}
+_LOG_LEVEL = {v: k for k, v in eventlog.API_LEVEL.items()}
 
 
 class LogEntry(BaseModel):
@@ -504,7 +504,6 @@ class Log(BaseModel):
 
 def log_query(kind="", connection=None, variable="", level="", search="", start=None, end=None, active=False, limit=100) -> Log:
     """Dauerhaftes Log mit den englischen Bezeichnungen der Schnittstellen (auch für MCP)."""
-    from . import eventlog
     for val, known, name in ((kind, _LOG_KIND, "kind"), (level, _LOG_LEVEL, "level")):
         if val and val not in known:
             raise HTTPException(422, f"Invalid {name}: {val} (use {', '.join(known)})")
@@ -514,10 +513,9 @@ def log_query(kind="", connection=None, variable="", level="", search="", start=
                            source_id=_conn(connection)["id"] if connection else None, variable=variable or "",
                            level=_LOG_LEVEL.get(level, ""), q=search or "",
                            start=parse_time(start, None), end=parse_time(end, None), active=active, limit=limit)
-    kinds, levels = ({v: k for k, v in m.items()} for m in (_LOG_KIND, _LOG_LEVEL))
     return Log(total=r["total"], entries=[
         LogEntry(id=e["id"], start=e["ts"], last=e["last"], end=e["ended"], time=_iso(e["last"]), count=e["count"],
-                 level=levels[e["level"]], kind=kinds[e["kind"]], source=e["source"], variable=e["variable"] or None,
+                 level=eventlog.API_LEVEL[e["level"]], kind=eventlog.API_KIND[e["kind"]], source=e["source"], variable=e["variable"] or None,
                  message=e["msg"]) for e in r["entries"]])
 
 

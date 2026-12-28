@@ -157,11 +157,17 @@
     if (sel.selectedIndex < 0) sel.value = "";
   }
 
-  async function loadLog() {
-    const f = $("#dLogForm").elements, seq = ++logSeq;
-    const [kind, id] = f.src.value.split(":");
-    const p = new URLSearchParams({kind, level: f.level.value, q: f.q.value.trim(), active: f.active.checked, limit: logLimit});
+  // Gewählter Filter als Abfrage, für die Tabelle und den Export gleich.
+  function logFilter() {
+    const f = $("#dLogForm").elements, [kind, id] = f.src.value.split(":");
+    const p = new URLSearchParams({kind, level: f.level.value, q: f.q.value.trim(), active: f.active.checked});
     if (id) p.set("source_id", id);
+    return p;
+  }
+
+  async function loadLog() {
+    const seq = ++logSeq, p = logFilter();
+    p.set("limit", logLimit);
     const r = await api("/api/log?" + p);
     if (seq !== logSeq) return;   // inzwischen wurde der Filter geändert
     $("#dLog").innerHTML = logRows(r.entries);
@@ -176,6 +182,18 @@
     logForm.onsubmit = e => { e.preventDefault(); changed(0); };
     logForm.onchange = () => changed(0);
     logForm.elements.q.oninput = () => changed(300);
+    // Adresse erst beim Klick setzen, damit der Export immer zum aktuellen Filter passt
+    for (const [id, format] of [["#dLogXml", "xml"], ["#dLogTxt", "txt"]]) {
+      const a = $(id);
+      a.href = `/api/log/export?format=${format}`;
+      a.onclick = () => {
+        const p = logFilter();
+        p.set("format", format);
+        p.set("lang", window.DCI18N ? DCI18N.lang() : "de");
+        try { p.set("tz", Intl.DateTimeFormat().resolvedOptions().timeZone || ""); } catch (e) { /* dann Ortszeit des Servers */ }
+        a.href = "/api/log/export?" + p;
+      };
+    }
     $("#dLogMore").onclick = () => { logLimit = Math.min(LOG_MAX, logLimit + LOG_STEP); loadLog().catch(() => {}); };
   }
 

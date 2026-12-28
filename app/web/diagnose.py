@@ -1,13 +1,14 @@
 """Verbindungstest in Stufen und Daten der Diagnose-Seite."""
 from __future__ import annotations
 
+import time
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
-from .. import diag, secretutil, store
+from .. import diag, eventlog, i18n, secretutil, store
 from ..collector import manager
 from ..plugins import REGISTRY
 from ..targets import targets
@@ -49,3 +50,33 @@ def diagnostics(request: Request):
     """Daten der Diagnose-Seite: Verbindungen, Datenbanken (Schreibrate, Puffer), letzte Meldungen, System."""
     return {"system": diag.system_info(request.app.version), "connections": manager.diagnostics(),
             "targets": targets.diagnostics(), "log": diag.LOG.items()[-100:]}
+
+
+_KIND = Query("", pattern="^(|verbindung|datenbank|programm)$")
+_SOURCE = Query(None, ge=0, le=2**63 - 1)
+_LEVEL = Query("", pattern="^(|error|warn|info)$")
+_SEARCH = Query("", max_length=200)
+
+
+@router.get("/api/log")
+def log_entries(kind: str = _KIND, source_id: int | None = _SOURCE, level: str = _LEVEL, q: str = _SEARCH,
+                active: bool = False, limit: int = Query(100, ge=1, le=1000)):
+    """Dauerhaftes Log der Fehler und Warnungen für die Diagnose-Seite, neueste zuerst."""
+    return {**eventlog.LOG.query(kind=kind, source_id=source_id, level=level, q=q, active=active, limit=limit),
+            "keep_days": eventlog.KEEP_DAYS}
+
+
+@router.get("/api/log/export")
+def log_export(request: Request, format: str = Query(pattern="^(xml|txt)$"), kind: str = _KIND, source_id: int | None = _SOURCE,
+               level: str = _LEVEL, q: str = _SEARCH, active: bool = False, tz: str = Query("", max_length=64),
+               lang: str = Query("de", max_length=10)):
+    """Log als Datei (XML oder TXT), gleiche Filter wie /api/log, aber alle Treffer. tz: Zeitzone des Browsers."""
+    r = eventlog.LOG.query(kind=kind, source_id=source_id, level=level, q=q, active=active,
+                           limit=len(eventlog.KINDS) * eventlog.MAX_PER_KIND)
+    version = request.app.version
+    if format == "xml":
+        content, media = eventlog.to_xml(r, version, tz), "application/xml"
+    else:
+        content, media = eventlog.to_txt(r, version, tz, lang if lang in i18n.languages() else "de"), "text/plain; charset=utf-8"
+    name = f"datencollector-log-{time.strftime('%Y%m%d-%H%M%S')}.{format}"
+    return Response(content, media_type=media, headers={"Content-Disposition": f'attachment; filename="{name}"'})

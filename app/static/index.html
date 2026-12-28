@@ -135,8 +135,18 @@
         <p class="help">Raten als Mittel der letzten 5 Minuten. Ist der Eingang dauerhaft größer als das Geschriebene, wächst der Puffer. Nähert sich die Schreiblast 100 %, kommt die Datenbank nicht mehr nach. Wachstum und „voll in“ sind eine Schätzung aus den letzten 7 Tagen (ab 24 Stunden Aufzeichnung).</p>
       </div>
       <div class="card">
-        <h2>Letzte Fehler</h2>
-        <div class="tablewrap"><table class="dtab"><thead><tr><th>Zeit</th><th>Quelle</th><th></th><th>Meldung</th></tr></thead><tbody id="dErrors"></tbody></table></div>
+        <h2>Fehler und Warnungen</h2>
+        <form id="dLogForm" class="row">
+          <select name="src" aria-label="Quelle" title="Quelle"></select>
+          <select name="level" aria-label="Stufe" title="Stufe"><option value="">Alle Stufen</option><option value="error">Fehler</option><option value="warn">Warnung</option><option value="info">Info</option></select>
+          <input name="q" type="search" maxlength="200" placeholder="Variable oder Meldung suchen" aria-label="Suchen">
+          <label class="inline"><input type="checkbox" name="active"> Nur bestehende</label>
+          <a class="button" id="dLogXml" download title="Alle Einträge zum gewählten Filter">XML exportieren</a>
+          <a class="button" id="dLogTxt" download title="Alle Einträge zum gewählten Filter">TXT exportieren</a>
+        </form>
+        <div class="tablewrap"><table class="dtab"><thead><tr><th>Beginn</th><th>Ende</th><th>Stufe</th><th>Quelle</th><th>Variable</th><th class="num">Anzahl</th><th>Meldung</th></tr></thead><tbody id="dLog"></tbody></table></div>
+        <div class="row"><button type="button" id="dLogMore" class="hidden">Mehr anzeigen</button><span class="help notr" id="dLogCount"></span></div>
+        <p class="help">Bleibt über Neustarts und Updates erhalten, Einträge werden nach 90 Tagen gelöscht. Wiederholt sich ein Fehler, steht er einmal da, mit Anzahl, Beginn und Ende.</p>
       </div>
       <div class="card hidden" id="monCard">
         <h2>Überwachung (Health-Check und Prometheus)</h2>
@@ -154,10 +164,6 @@
           <input id="monToken" readonly translate="no" class="notr" style="width:100%;font-family:monospace">
         </div>
         <pre class="help notr" id="monUrls" translate="no"></pre>
-      </div>
-      <div class="card">
-        <h2>Letzte Warnungen im Protokoll</h2>
-        <div class="tablewrap"><table class="dtab"><thead><tr><th>Zeit</th><th>Stufe</th><th>Modul</th><th>Meldung</th></tr></thead><tbody id="dLog"></tbody></table></div>
       </div>
     </div>
   </section>

@@ -21,7 +21,7 @@ import re
 import threading
 import time
 
-from . import store
+from . import diag, eventlog, store
 from .diskqueue import DiskQueue, disk_space
 from .plugins.base import Field, safe_path
 
@@ -1646,7 +1646,9 @@ class TargetWorker:
         self.status["dropped"] += n
         self._drop_log[0] += n
         if time.monotonic() - self._drop_log[1] >= 60 or not self._drop_log[1]:   # sonst je Runde eine Zeile
-            log.warning("[%s] %s: %s älteste Datensätze verworfen", self.cfg["name"], why, self._drop_log[0])
+            msg = f"{why}: {self._drop_log[0]} älteste Datensätze verworfen"
+            log.warning("[%s] %s", self.cfg["name"], msg, extra=diag.IN_LOG)
+            eventlog.LOG.event("datenbank", self.id, self.cfg["name"], msg)
             self._drop_log = [0, time.monotonic()]
 
     def _to_disk(self, records):
@@ -1657,8 +1659,9 @@ class TargetWorker:
         except Exception as e:   # z. B. Datenträger voll: im Speicher behalten und später erneut versuchen
             if self._disk_err != str(e):
                 self._disk_err = str(e)
-                log.error("[%s] Festplatten-Puffer: %s – Werte bleiben vorerst im Speicher.", self.cfg["name"], e)
-                self._note(f"Festplatten-Puffer: {e}"[:400])
+                log.error("[%s] Festplatten-Puffer: %s – Werte bleiben vorerst im Speicher.", self.cfg["name"], e,
+                          extra=diag.IN_LOG)
+                self._note(f"Festplatten-Puffer: {e}"[:400], once=True)
             self._disk_pause = time.monotonic() + DISK_RETRY_S
             dropped = getattr(e, "dropped", 0)
             with self.lock:   # wieder an ihren Platz: vor alles, was inzwischen dazukam, hinter den Stapel in Arbeit
@@ -1779,7 +1782,7 @@ class TargetWorker:
             c = e.cause
             msg = f"{type(c).__name__}: {str(c).splitlines()[0] if str(c) else ''}"[:400]
             if self.status.get("last_error") != msg:
-                log.warning("[%s] Schreibfehler: %s", self.cfg["name"], msg)
+                log.warning("[%s] Schreibfehler: %s", self.cfg["name"], msg, extra=diag.IN_LOG)
             self.status.update(ok=False, last_error=msg)
             self._note(msg)
             self.fail_since = self.fail_since or time.time()
@@ -1787,14 +1790,14 @@ class TargetWorker:
         except DataRejected as e:
             ok = False
             msg = f"{len(batch)} Datensätze verworfen: {e}"[:400]
-            log.error("[%s] %s", self.cfg["name"], msg)
+            log.error("[%s] %s", self.cfg["name"], msg, extra=diag.IN_LOG)
             self.status["dropped"] += len(batch)
             self.status.update(ok=False, last_error=msg)
-            self._note(msg)
+            self._note(msg, once=True)
         except Exception as e:
             msg = f"{type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}"[:400]
             if self.status.get("last_error") != msg:
-                log.warning("[%s] Schreibfehler: %s", self.cfg["name"], msg)
+                log.warning("[%s] Schreibfehler: %s", self.cfg["name"], msg, extra=diag.IN_LOG)
             self.status.update(ok=False, last_error=msg)
             self._note(msg)
             self.fail_since = self.fail_since or time.time()
@@ -1813,6 +1816,7 @@ class TargetWorker:
             self.fail_since = None
             self.status["written"] += len(batch) - n_rej
             self.status.update(ok=True, last_error=None, last_write=time.time())
+            eventlog.LOG.resolved("datenbank", self.id)
             _rate_add(self._rate_out, len(batch))
         return True
 
@@ -1821,14 +1825,19 @@ class TargetWorker:
         n_rej, why = self.target.take_rejected()
         if n_rej:
             msg = f"{n_rej} Datensätze von der Datenbank abgelehnt und verworfen: {why}"[:400]
-            log.error("[%s] %s", self.cfg["name"], msg)
+            log.error("[%s] %s", self.cfg["name"], msg, extra=diag.IN_LOG)
             self.status["dropped"] += n_rej
-            self._note(msg)
+            self._note(msg, once=True)
         return n_rej
 
-    def _note(self, msg):
-        """Fehler für die Diagnose merken; derselbe Fehler hintereinander wird nur gezählt."""
+    def _note(self, msg, once=False):
+        """Fehler für die Diagnose und das dauerhafte Log merken; derselbe Fehler hintereinander wird nur gezählt.
+        once: einmaliges Ereignis (Datensätze verworfen), sonst dauert der Fehler bis zum nächsten Schreiben an."""
         now = time.time()
+        if once:
+            eventlog.LOG.event("datenbank", self.id, self.cfg["name"], diag.redact(msg), level="error")
+        elif not self._stop.is_set():
+            eventlog.LOG.problem("datenbank", self.id, self.cfg["name"], diag.redact(msg))
         if self.errors and self.errors[-1]["msg"] == msg:
             self.errors[-1].update(last=now, count=self.errors[-1]["count"] + 1)
         else:
@@ -1906,6 +1915,7 @@ class TargetManager:
                 if tid not in cfgs or cfgs[tid] != w.cfg or w.max_mb != mb:
                     w.discard = tid not in all_ids
                     w.stop()
+                    eventlog.LOG.end_source("datenbank", tid)
                     del self.workers[tid]
             for tid, cfg in cfgs.items():
                 if tid not in self.workers:

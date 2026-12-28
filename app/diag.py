@@ -21,6 +21,8 @@ import subprocess
 import threading
 import time
 
+from . import eventlog
+
 OK, WARN, FAIL, SKIP = "ok", "warn", "fail", "skip"
 DNS_TIMEOUT_S = 5.0
 TCP_TIMEOUT_S = 5.0
@@ -427,6 +429,10 @@ def run_test(conn: dict, variables: list[dict], running: bool = False) -> dict:
 
 
 # ---------------------------------------------------------------- Letzte Log-Meldungen
+# Für log.warning(..., extra=IN_LOG): Verbindung oder Datenbank tragen den Fehler selbst ins dauerhafte Log ein.
+IN_LOG = {"in_log": True}
+
+
 class RingHandler(logging.Handler):
     """Merkt sich die letzten Warnungen/Fehler für die Diagnose-Seite (Geheimnisse entfernt)."""
 
@@ -442,8 +448,13 @@ class RingHandler(logging.Handler):
                 return  # Einrichtungscode-Hinweis nicht in der Oberfläche zeigen
             if record.exc_info and record.exc_info[1] is not None:
                 msg += f" ({type(record.exc_info[1]).__name__}: {record.exc_info[1]})"
-            self.buf.append({"ts": record.created, "level": record.levelname, "name": record.name,
-                             "msg": redact(msg)[:1000]})
+            msg = redact(msg)[:1000]
+            self.buf.append({"ts": record.created, "level": record.levelname, "name": record.name, "msg": msg})
+            # Nur eigene Meldungen: Bibliotheken (z. B. pymodbus) wiederholen bloß, was die Verbindung schon meldet
+            own = record.name.split(".")[0] in ("app", "datacollector", "root")
+            if own and not getattr(record, "in_log", False):   # in_log: steht schon im Log, siehe IN_LOG
+                eventlog.LOG.event("programm", None, record.name, msg,
+                                   level="error" if record.levelno >= logging.ERROR else "warn")
         except Exception:  # noqa: BLE001
             pass
 

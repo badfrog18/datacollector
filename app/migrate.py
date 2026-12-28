@@ -42,6 +42,7 @@ RETRY_WAIT_MAX_S = 300
 SQLITE_ROW = 30              # Bytes je Wert in der internen Datenbank
 
 _lock = threading.Lock()
+_preview_lock = threading.Lock()   # die Vorschau zählt beide Datenbanken ganz durch: nur eine gleichzeitig
 _thread: threading.Thread | None = None
 _stop = threading.Event()        # Abbruch durch den Benutzer oder Programmende
 _shutdown = False                # Programmende: Auftrag bleibt „running“ und läuft nach dem Start weiter
@@ -49,6 +50,10 @@ _shutdown = False                # Programmende: Auftrag bleibt „running“ un
 
 class MigrationError(Exception):
     """Übernahme nicht möglich; der Text wird angezeigt."""
+
+
+class MigrationBusy(MigrationError):
+    """Es läuft schon eine Vorschau."""
 
 
 # ================================================================== Auftrag
@@ -116,6 +121,15 @@ def _no_room(target, values: int) -> str | None:
 
 def preview(source: int, target: int, since: float | None = None) -> dict:
     """Was übernommen würde. Liest nur."""
+    if not _preview_lock.acquire(blocking=False):
+        raise MigrationBusy("Es läuft schon eine Vorschau")
+    try:
+        return _preview(source, target, since)
+    finally:
+        _preview_lock.release()
+
+
+def _preview(source: int, target: int, since: float | None) -> dict:
     from . import migrate_io, retention
     src, dst = _pair(source, target)
     names = migrate_io.Names()
@@ -271,7 +285,7 @@ def _run():
                     if most > MAX_ROWS and step > MIN_STEP:
                         step = max(MIN_STEP, int(min(step, b - a) * MAX_ROWS / most * 0.8))
                         continue
-                    r = _copy(source, tgt, names, a, b, n) if n else {}
+                    r = _copy(source, tgt, names, a, b, n, most) if n else {}
                 except _FileLimit:   # InfluxDB 3 Core: zu viele Dateien im Abschnitt
                     if step <= MIN_STEP:
                         raise
@@ -351,8 +365,11 @@ def _convert(v, kind: str | None, is_bool: bool):
         return None
 
 
-def _copy(source, tgt, names, a: float, b: float, expected: int) -> dict | None:
-    """Einen Abschnitt übernehmen. None = angehalten."""
+def _copy(source, tgt, names, a: float, b: float, expected: int, most: int) -> dict | None:
+    """Einen Abschnitt übernehmen. None = angehalten. expected = Werte in der Quelle, most = in Quelle oder Ziel."""
+    def limit(n):   # der Abschnitt liegt im Speicher; die Zahl der Werte bestimmt die Gegenstelle
+        if n > 2 * most + MAX_ROWS:
+            raise RuntimeError("Die Datenbank liefert viel mehr Werte, als sie gezählt hat")
     names._live()
     have, types, keys = set(), {}, {}
     for ts, meas, conn, field, val, tags, _ in tgt.values(a, b):
@@ -361,12 +378,14 @@ def _copy(source, tgt, names, a: float, b: float, expected: int) -> dict | None:
         if k is None:
             k = keys[sk] = tgt.key(meas, conn, field, tags)
         have.add((ts, k))
+        limit(len(have))
         types.setdefault((meas, field), set()).add(type(val))
     tgt.prepare(types)
     new, read, unfit, why = [], 0, 0, None
     series: dict[tuple, tuple] = {}   # was für alle Werte einer Reihe gleich ist, nur einmal bestimmen
     for ts, meas, conn, field, val, raw_tags, unit in source.values(a, b):
         read += 1
+        limit(read)
         sk = (meas, conn, field, raw_tags, unit)
         hit = series.get(sk)
         if hit is None:

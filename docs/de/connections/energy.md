@@ -79,7 +79,7 @@ IP eintragen und in der go-e-App unter *Internet → Erweiterte Einstellungen* d
 
 ## evcc
 
-evcc-URL eintragen (z. B. `http://192.168.178.60:7070`). **Variablen suchen** listet PV-, Netz-, Haus- und Akkuleistung sowie alle Ladepunkte (`loadpoints[0].chargePower`, `loadpoints[0].chargedEnergy` …). Praktisch für alle Wallboxen und Fahrzeuge, die evcc kennt (auch ABL, Easee).
+evcc-URL eintragen (z. B. `http://192.168.178.60:7070`). **Variablen suchen** listet PV-, Netz-, Haus- und Akkuleistung sowie alle Ladepunkte (`loadpoints[0].chargePower`, `loadpoints[0].chargedEnergy` …). Praktisch für alle Wallboxen und Fahrzeuge, die evcc kennt (auch ABL, Easee). Fehlt die Ladespannung (`loadpoints[n].chargeVoltages`) nach einem evcc-Neustart, bis ein Auto angesteckt ist, gilt das als „kein Wert“ und nicht als Fehler.
 
 <!-- AUTO:conn:evcc -->
 **evcc** – Liest den Zustand von evcc (PV, Netz, Hausverbrauch, Akku, Ladepunkte, Fahrzeuge) über /api/state. Bequemer Weg, alle Wallboxen und Fahrzeuge zu erfassen, die evcc schon kennt.

@@ -182,8 +182,8 @@ def retention_run(tid: int):
 
 # ---------- Alte Werte übernehmen ----------
 class MigrationIn(BaseModel):
-    source: int
-    target: int
+    source: int = PField(ge=0, le=2**63 - 1)   # größere Zahlen kann SQLite nicht suchen
+    target: int = PField(ge=0, le=2**63 - 1)
     since: float | None = PField(None, ge=0, le=4102444800)   # Unix-Sekunden, leer = alles
     full: bool = False
 
@@ -199,6 +199,8 @@ async def migration_preview(m: MigrationIn):
     """Zählt, was übernommen würde. Es wird nichts geschrieben."""
     try:
         return await run_in_threadpool(migrate.preview, m.source, m.target, m.since)
+    except migrate.MigrationBusy as e:
+        raise HTTPException(409, str(e))
     except (migrate.MigrationError, retention.RetentionError) as e:
         raise HTTPException(400, str(e))
     except Exception as e:

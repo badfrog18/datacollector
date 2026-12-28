@@ -592,6 +592,7 @@
  "Es gilt, was zuerst erreicht ist. Die ältesten Einträge werden dann gelöscht.": "Whichever limit is reached first applies. The oldest entries are then deleted.",
  "Es ist noch kein Benutzer angelegt. Den Einrichtungscode findest du im Protokoll des Collectors oder in der Datei EINRICHTUNGSCODE.txt im Datenordner.": "No user has been created yet. You find the setup code in the collector's log or in the file EINRICHTUNGSCODE.txt in the data folder.",
  "Es läuft schon eine Übernahme": "A copy is already running",
+ "Es läuft schon eine Vorschau": "A preview is already running",
  "EtherNet/IP für Allen-Bradley ControlLogix/CompactLogix/Micro800 (symbolische Tags, Tag-Liste durchsuchen), Omron NJ/NX (veröffentlichte Netzwerkvariablen) und CIP-Objekt-Attribute beliebiger EtherNet/IP-Geräte.": "EtherNet/IP for Allen-Bradley ControlLogix/CompactLogix/Micro800 (symbolic tags, browse tag list), Omron NJ/NX (published network variables) and CIP object attributes of any EtherNet/IP device.",
  "Export als JSON herunterladen": "Download export as JSON",
  "Exportieren": "Export",

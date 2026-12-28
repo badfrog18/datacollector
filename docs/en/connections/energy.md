@@ -79,7 +79,7 @@ Enter the IP and enable the **local HTTP API v2** in the go-e app under *Interne
 
 ## evcc
 
-Enter the evcc URL (e.g. `http://192.168.178.60:7070`). **Search variables** lists PV, grid, home and battery power plus all loadpoints (`loadpoints[0].chargePower`, `loadpoints[0].chargedEnergy` …). Handy for every wallbox and vehicle evcc supports (including ABL, Easee).
+Enter the evcc URL (e.g. `http://192.168.178.60:7070`). **Search variables** lists PV, grid, home and battery power plus all loadpoints (`loadpoints[0].chargePower`, `loadpoints[0].chargedEnergy` …). Handy for every wallbox and vehicle evcc supports (including ABL, Easee). If the charge voltage (`loadpoints[n].chargeVoltages`) is missing after an evcc restart until a car is plugged in, that counts as "no value", not as an error.
 
 <!-- AUTO:conn:evcc -->
 **evcc** – Reads the state of evcc (PV, grid, house consumption, battery, charge points, vehicles) via /api/state. Convenient way to capture all wallboxes and vehicles evcc already knows.

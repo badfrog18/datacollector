@@ -12,7 +12,7 @@ Reiter **Benutzer → API-Tokens** (nur Admin):
 * Anfrage mit `Authorization: Bearer dct_…`. Gilt auch für die interne API (`/api/…`), für [`/mcp`](mcp.md) und für [`/health?details=1` und `/metrics`](monitoring.md).
 * Tokens von Domänenbenutzern (AD) gelten nicht mehr, sobald das Konto in der Domäne gesperrt oder entfernt wird ([Benutzer](users.md)).
 * Mit Token **gesperrt**: Tokens und Benutzer verwalten, Domänen-Anmeldung, eigenes Passwort, Sicherungen herunterladen/hochladen/wiederherstellen/löschen und Sicherungs-Einstellungen.
-* **Lese-Tokens** dürfen per POST nur Verlauf, Verbrauch, Ansichten, Dashboard-Verlaufslinien, Bericht erzeugen, Verdichtungs-Vorschau und `/mcp`. Tests, Durchsuchen und ETS-Import brauchen ein Schreib-Token.
+* **Lese-Tokens** dürfen per POST nur Verlauf, Verbrauch, Ansichten, Dashboard-Verlaufslinien, Bericht erzeugen, Verdichtungs-Vorschau, Vorschau der Übernahme alter Werte (nur Admin) und `/mcp`. Tests, Durchsuchen und ETS-Import brauchen ein Schreib-Token.
 * Änderungen per Token stehen mit Token-Namen im Änderungsprotokoll. 20 falsche Tokens sperren die IP für 5 min. Beim Wiederherstellen einer Sicherung bleiben inzwischen widerrufene Tokens ungültig.
 
 HTTP-Basic (`-u benutzer:passwort`) für Skripte funktioniert weiter.
@@ -28,6 +28,8 @@ HTTP-Basic (`-u benutzer:passwort`) für Skripte funktioniert weiter.
 | `GET /api/v1/values/{id}` | aktueller Wert einer Variable |
 | `GET /api/v1/alarms` | offene Grenzwert-Alarme, Anomalien und Störungen (Verbindung, Datenbank, Puffer, Datenbank fast voll, Sicherung) mit stabilem Schlüssel und Beginn; Fehlertexte maskiert |
 | `GET /api/v1/targets` | Datenbanken (ohne Zugangsdaten), mit `usage`: Größe, Grenze, Wachstum, `buffer_mb`, `buffer_limit_mb`, `buffer_disk_limited` |
+| `GET /api/v1/log` | [Log der Fehler und Warnungen](diagnostics.md#fehler-und-warnungen), neueste zuerst. Filter: `kind` (`connection`/`database`/`program`), `connection`, `variable`, `level` (`error`/`warning`/`info`), `search`, `start`, `end`, `active=true`, `limit` (Standard 100, max. 1000) |
+| `GET /api/v1/migration` | Stand der [Übernahme alter Werte](databases.md#alte-werte-ubernehmen): `status`, `pct`, `source`, `target`, `position`, `written`, `existing`, `rejected`, `error` |
 | `GET /api/v1/history?connection=…&variable=…&start=…&end=…&points=800` | Verlauf aus InfluxDB/SQL, Mittel je Raster (max. 20 Variablen) |
 | `GET /api/v1/history?…&agg=minmax` | zusätzlich je Raster echtes Min/Max und Anzahl sowie `stats` über den ganzen Zeitraum; `measurement=` für Werte unter altem Measurement-Namen |
 | `GET /api/v1/summary?connection=…&start=…&end=…` | alle Variablen einer Verbindung: Min/Max mit Zeitpunkt, Mittel, Anzahl, `increase` (Zähler), `on_change` (Standard 7 Tage, max. 200 Variablen) |
@@ -37,6 +39,8 @@ HTTP-Basic (`-u benutzer:passwort`) für Skripte funktioniert weiter.
 Datenbank-Abfragen (`history`, `summary`, `stored`, `consumption`): höchstens 120 je Token und Minute (danach 429), höchstens 3 gleichzeitig je Token und 8 gleichzeitig insgesamt (darüber Warten bis 20 s, dann 429 mit `Retry-After`); eine Abfrage darf höchstens 60 s dauern (danach 504). Alle Endpunkte lesen nur.
 
 Oberfläche (Dashboards, nicht unter `/api/v1`): `GET /api/changelog` liefert die Änderungen der laufenden Version (Bearbeiter und Admin), `POST /api/dashboards/images` lädt ein Anlagenbild hoch (Schreib-Token).
+
+Ebenfalls außerhalb von `/api/v1`, für Skripte: `GET /api/log/export?format=xml|txt` (Admin und Bearbeiter), `GET /api/audit/export?format=xml|txt` und `GET`/`PUT /api/log/settings` (nur Admin; `PUT` mit Schreib-Token).
 
 Verbindung als Name oder ID. Zeiten als Unix-Sekunden/-Millisekunden, ISO 8601 (ohne Zone = Ortszeit), `now` oder relativ (`-24h`, `-7d`). Ohne `target` nimmt `history`/`consumption` die erste Datenbank mit Verlauf dieser Verbindung.
 

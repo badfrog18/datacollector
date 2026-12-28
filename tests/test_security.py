@@ -393,3 +393,12 @@ def test_remote_backup_liest_hoechstens_max_size():
     with pytest.raises(remote_backup.RemoteError):
         remote_backup.decrypt(z, "pw", 4999)
     assert remote_backup.decrypt(z, "pw", 5000) == b"A" * 5000
+
+
+def test_basic_auth_sperre_ohne_benutzername_im_log(caplog):
+    """Im Namensfeld landet manchmal ein Passwort: Die Warnung bleibt im dauerhaften Log, der Name nicht."""
+    from app.web import guard
+    guard._BASIC_LOGGED.clear()
+    with caplog.at_level("WARNING"):
+        guard._basic_lock_log("192.0.2.7", "geheimes-Passwort")
+    assert "192.0.2.7" in caplog.text and "geheimes" not in caplog.text

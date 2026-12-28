@@ -4,6 +4,10 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.32.0] – 2026-12-28
+
+Keine inkompatiblen Änderungen (kein BREAKING). Bestehende Installationen bleiben unverändert.
+
 ### Neu
 - **Alte Werte übernehmen, von jeder Datenbank in jede:** Der Collector kopiert die bisherigen Werte in eine andere Datenbank, z. B. beim Umstieg von InfluxDB auf TimescaleDB oder von der internen Datenbank auf SQL Server. Quelle und Ziel können InfluxDB 2.x, InfluxDB 3.x, TimescaleDB, PostgreSQL, MariaDB/MySQL, SQL Server und die interne Datenbank sein, SQL im Zeilen- und im Spaltenformat. Unter *Datenbanken* das Ziel wählen, dann *Alte Werte übernehmen → Quelle → Vorschau → Übernahme starten*. Beide Datenbanken müssen dafür angelegt sein.
   - Läuft im Hintergrund, der Collector schreibt weiter. Die Quelle wird nur gelesen. Übernommen wird alles, was der Collector geschrieben hat, auch von gelöschten oder umbenannten Variablen; fremde Daten in derselben Datenbank nicht.
@@ -25,10 +29,25 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 - **MCP: alle Felder einer Variable einstellbar.** `update_variables` und `add_variables` kennen jetzt auch Zählerart (`meter`, beim Ändern neu) und Zähler-Optionen (`meter_options`: Überlauf, max. Verbrauch je Stunde, 0-Werte, Stichtag), Schreibregel samt Bedingung (`write`), Measurement und Tags, `add_variables` zusätzlich das Abfrageintervall. Einheiten dürfen wie in der Oberfläche 16 statt 12 Zeichen haben. `list_variables` zeigt diese Einstellungen, wenn sie vom Standard abweichen. Nur ergänzt, bisherige Aufrufe bleiben gültig. In der REST-API waren alle Felder schon vorhanden.
 - **TimescaleDB:** Lädt der Datenbankserver die Erweiterung nicht („must be preloaded“, z. B. wenn der Datenordner mit einem Image ohne TimescaleDB angelegt wurde), nennt der Verbindungstest jetzt Ursache und nötigen Befehl. REST-API und MCP sind unverändert.
 - **Diagnose:** In den Tabellen *Verbindungen* und *Datenbanken* stehen die Überschriften der Zahlenspalten jetzt rechtsbündig über ihren Werten. Auf breiten Bildschirmen lag z. B. die Lesedauer weit rechts neben ihrer Überschrift.
-- **S7CommPlus:** Das planmäßige Neuladen der Symboltabelle (zyklisch oder per *Symbole neu laden*) steht nicht mehr unter *Letzte Warnungen im Protokoll*, sondern als Info im Log. Dort verdrängte es bisher alle 15 Minuten echte Warnungen. Neuladen nach Lesefehler oder Programmänderung und fehlgeschlagenes Neuladen bleiben Warnungen. REST-API und MCP sind unverändert, `get_diagnostics` zeigt die Meldung entsprechend auch nicht mehr.
+- **S7CommPlus:** Das planmäßige Neuladen der Symboltabelle (zyklisch oder per *Symbole neu laden*) gilt nicht mehr als Warnung, sondern als Info im Programmprotokoll. Bisher verdrängte es auf der Diagnose-Seite alle 15 Minuten echte Warnungen. Neuladen nach Lesefehler oder Programmänderung und fehlgeschlagenes Neuladen bleiben Warnungen. REST-API und MCP sind unverändert, `get_diagnostics` zeigt die Meldung entsprechend auch nicht mehr.
 
 ### Behoben
 - **evcc: keine Warnung mehr bei fehlender Ladespannung.** Nach einem Neustart liefert evcc `loadpoints[n].chargeVoltages` je nach Wallbox erst wieder, wenn ein Auto angesteckt ist. Bis dahin zeigte die Verbindung „Variable(n) mit Fehler“ (`KeyError: 'chargeVoltages'`). Das gilt jetzt als „kein Wert“, geschrieben wird nichts. Falsche Pfade und nicht vorhandene Ladepunkte melden weiter einen Fehler. REST-API und MCP brauchen keine Anpassung: Bis zum ersten Wert fehlen diese Variablen dort in der Liste der aktuellen Werte, wie jede noch nie gelesene Variable.
+
+### Sicherheit
+Befunde der Prüfung vor v0.32.0 (kein kritischer oder hoher, 3 × mittel, 6 × niedrig), bis auf Pillow behoben. Alles außer der Basic-Auth-Meldung und Pillow betraf nur neue Funktionen dieser Version:
+- **Übernahme alter Werte, SQL-Injection (mittel):** Tabellen- und Spaltennamen, die der Collector aus der Datenbank liest, werden in Abfragen maskiert. Beachtet werden nur noch Namen, wie der Collector sie selbst anlegt. Bisher hätte ein anderer Benutzer derselben Datenbank über einen präparierten Tabellennamen Abfragen mit den Rechten des Collectors ausführen können.
+- **Übernahme aus InfluxDB (mittel):** Antworten haben jetzt Grenzen für Zeit und Menge. Bisher konnte eine Gegenstelle, die endlos sendet, den Speicher füllen.
+- **Log (mittel):** Ein Gerät mit ständig wechselnden Fehlertexten füllt das Log nicht mehr: höchstens 5 neue Einträge je Variable, Stufe und 10 Minuten, danach zählt der letzte weiter. Nach vielen neuen Einträgen wird sofort aufgeräumt statt erst nach einer Stunde.
+- **Export der Logs (niedrig):** Die Dateien werden seitenweise gelesen und laufend gesendet, statt ganz im Speicher zu entstehen. Sortiert ist der Export jetzt nach Beginn, neueste zuerst.
+- **Vorschau der Übernahme (niedrig):** Es läuft nur eine gleichzeitig (sonst 409), Abfragen an PostgreSQL haben eine Zeitgrenze. Unmögliche Datenbank-Nummern ergeben 422 statt eines Serverfehlers (500).
+- **Aufbewahrung der Logs (niedrig):** `PUT /api/log/settings` nimmt nur noch ganze Zahlen an (kein Text, kein `true`), und das Änderungsprotokoll nennt alte und neue Werte.
+- **Basic-Auth (niedrig):** Die Warnung nach zu vielen Fehlversuchen nennt den Benutzernamen nicht mehr, er steht nur im Änderungsprotokoll (Admin).
+- **Offen (niedrig):** Pillow 13.0.0 hat eine bekannte Schwachstelle (CVE-2026-137940) in einer Funktion, die der Collector nicht verwendet. Eine korrigierte Version gibt es noch nicht.
+- REST-API v1 und MCP sind unverändert.
+
+### Dokumentation
+- README und Wiki (Deutsch und Englisch) um Übernahme alter Werte, Log für Fehler und Warnungen, Export und Aufbewahrung der Logs ergänzt.
 
 ## [0.31.0] – 2026-12-26
 

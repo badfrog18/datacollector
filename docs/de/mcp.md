@@ -25,6 +25,8 @@ Läuft im selben Prozess (Docker und Windows-EXE), kein eigener Container nötig
 | `get_history` | Verlauf mit echtem Min/Max (mit Zeitpunkt), Mittel, erstem/letztem Wert und Anzahl (max. 10 Variablen, 1000 Punkte); `min_max=true` liefert `[Zeit, Mittel, Min, Max]`; `measurement` für Werte unter altem Namen |
 | `get_consumption` | Verbrauch je Stunde/Tag/Woche/Monat/Jahr mit Summe |
 | `list_databases`, `get_alarms`, `get_diagnostics` | Datenbanken (mit `usage`: Größe, Grenze, Wachstum, Puffer), Alarme, Diagnose |
+| `get_log` | [Log der Fehler und Warnungen](diagnostics.md#fehler-und-warnungen): welche Verbindung oder Variable wann ausgefallen ist, mit Beginn, Ende und Anzahl |
+| `get_migration` | Stand der [Übernahme alter Werte](databases.md#alte-werte-ubernehmen) (starten und anhalten kann nur ein Admin in der Oberfläche) |
 | `create_connection` ✎ | neue Verbindung (standardmäßig gestoppt) |
 | `update_connection` ✎ | nur angegebene Felder; Adresswechsel verlangt das Passwort neu |
 | `test_connection`, `browse_connection` ✎ | Verbindungstest, Variablen suchen |

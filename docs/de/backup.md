@@ -1,6 +1,6 @@
 # Konfig-Sicherung
 
-Reiter **Sicherung** (nur Admin). Gesichert wird die komplette Konfiguration (`collector.db`): Verbindungen, Variablen, Datenbanken, Benutzer, API-Tokens, Ansichten, Dashboards, Berichte, Gerätevorlagen, Benachrichtigung und Alarme. Die Messwerte selbst liegen in den Datenbanken und sind nicht enthalten.
+Reiter **Sicherung** (nur Admin). Gesichert wird die komplette Konfiguration (`collector.db`): Verbindungen, Variablen, Datenbanken, Benutzer, API-Tokens, Ansichten, Dashboards, Berichte, Gerätevorlagen, Benachrichtigung und Alarme. Die Messwerte selbst liegen in den Datenbanken und sind nicht enthalten, ebenso wenig das [Log der Fehler und Warnungen](diagnostics.md#fehler-und-warnungen) (`log.db`). Das Änderungsprotokoll ist enthalten; eine längere [Aufbewahrung](diagnostics.md#aufbewahrung-der-logs) vergrößert die Sicherung.
 
 ## Automatisch
 

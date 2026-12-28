@@ -7,6 +7,7 @@
 * **API tokens** ([REST API](api.md), [MCP](mcp.md)): stored only as SHA-256, never more rights than their user, scope *read only* or *read and change*, with expiry and revocable. Blocked with a token: managing users/tokens, domain login, own password, and downloading, uploading, restoring backups and backup settings. Read tokens cannot trigger tests, browsing or ETS import. 20 wrong tokens lock the IP for 5 min.
 * **Domain users:** sessions have an absolute limit (default 12 h) and are re-checked against the directory every 15 min via the service account; blocked, expired or removed-from-group accounts lose their session and API tokens. If the domain is unreachable a grace period (24 h) applies, then they are blocked ([Users](users.md)).
 * **MCP** (`/mcp`): no deleting, no writing to devices, 120 calls per token and minute, responses without credentials.
+* **Logs:** passwords and tokens in addresses are removed before saving; the audit log, its export and log retention are for admins only ([Diagnostics](diagnostics.md#errors-and-warnings)).
 * **Request size limited:** login and initial setup at most 64 KB and only with `Content-Length`, all other calls at most 70 MB.
 * **`/health`** returns only the overall state without login; details and `/metrics` only with a token and without addresses, error texts or credentials ([health check](monitoring.md)).
 * **Additional backup destination:** backups AES-256 encrypted by default, passphrase never in the log or the interface ([configuration backup](backup.md)).

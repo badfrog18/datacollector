@@ -5,7 +5,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
-from pydantic import BaseModel, Field as PField
+from pydantic import BaseModel, Field as PField, StrictInt
 
 from .. import auth, diag, eventlog, i18n, logexport, secretutil, store
 from ..collector import manager
@@ -72,10 +72,10 @@ def _keep_field(key: str):
 
 
 class LogKeep(BaseModel):
-    days: int = _keep_field("days")
-    max_entries: int = _keep_field("max_entries")
-    audit_days: int = _keep_field("audit_days")
-    audit_max: int = _keep_field("audit_max")
+    days: StrictInt = _keep_field("days")
+    max_entries: StrictInt = _keep_field("max_entries")
+    audit_days: StrictInt = _keep_field("audit_days")
+    audit_max: StrictInt = _keep_field("audit_max")
 
 
 @router.get("/api/log/settings")
@@ -85,9 +85,13 @@ def get_log_settings():
 
 
 @router.put("/api/log/settings")
-def put_log_settings(k: LogKeep):
+def put_log_settings(k: LogKeep, request: Request):
     """Aufbewahrung ändern (Admin). Was darüber hinausgeht, wird sofort gelöscht. Nicht genannte Felder bleiben."""
-    store.set_setting("log_keep", {**eventlog.keep(), **k.model_dump(exclude_unset=True)})
+    old = eventlog.keep()
+    new = {**old, **k.model_dump(exclude_unset=True)}
+    store.set_setting("log_keep", new)
+    # Alte und neue Werte ins Änderungsprotokoll: Dessen Kürzen soll erkennbar bleiben
+    request.state.audit_detail = ", ".join(f"{n} {old[n]} → {new[n]}" for n in new if new[n] != old[n]) or "unverändert"
     eventlog.LOG.prune()
     auth.prune_audit()
     return eventlog.keep()
@@ -98,8 +102,6 @@ def log_export(request: Request, format: str = Query(pattern=logexport.FORMAT_RX
                level: str = _LEVEL, q: str = _SEARCH, active: bool = False, tz: str = Query("", max_length=64),
                lang: str = Query("de", max_length=10)):
     """Log als Datei (XML oder TXT), gleiche Filter wie /api/log, aber alle Treffer. tz: Zeitzone des Browsers."""
-    r = eventlog.LOG.query(kind=kind, source_id=source_id, level=level, q=q, active=active,
-                           limit=len(eventlog.KINDS) * eventlog.KEEP_RANGE["max_entries"][1])
-    version = request.app.version
-    content = eventlog.to_xml(r, version, tz) if format == "xml" else eventlog.to_txt(r, version, tz, i18n.known(lang))
+    content = eventlog.export(format, request.app.version, tz, i18n.known(lang),
+                              kind=kind, source_id=source_id, level=level, q=q, active=active)
     return logexport.response(content, "datencollector-log", format)

@@ -30,6 +30,12 @@ Die Spalte `zeit` ist UTC. In Abfragen in Ortszeit umrechnen.
 **Verbrauchsbalken zeigen falsche Tagesgrenzen.**
 Zeitzone `TZ` des Containers prüfen.
 
+**Ich wechsle die Datenbank. Kann ich die alten Werte mitnehmen?**
+Ja, siehe [Alte Werte übernehmen](databases.md#alte-werte-ubernehmen).
+
+**Wann hatte eine Variable einen Fehler?**
+Unter **Diagnose → Fehler und Warnungen** steht es auch nach einem Neustart, siehe [Log](diagnostics.md#fehler-und-warnungen).
+
 **Wie viele Variablen schafft der Collector?**
 Tausende; begrenzend sind meist das Gerät und das Abfrageintervall. Benachbarte Modbus-Register und OPC-UA-Knoten werden gebündelt gelesen.
 

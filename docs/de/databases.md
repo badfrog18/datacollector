@@ -52,7 +52,7 @@ from(bucket: "Datacollector")
 
 ## InfluxDB 3.x (Core und Enterprise)
 
-Eigener Typ neben „InfluxDB 2.x“: URL mit Port **8181**, **Datenbank** und **API-Token** (Organisation und Bucket gibt es nicht). Verlauf, Verbrauch, Dashboard, Berichte, Auslastung, [REST-API](api.md) und [MCP](mcp.md) funktionieren wie bei den anderen Datenbanken. Getestet mit InfluxDB 3 Core 3.12.4, Enterprise ist ungetestet. Daten aus InfluxDB 2.x werden nicht übernommen.
+Eigener Typ neben „InfluxDB 2.x“: URL mit Port **8181**, **Datenbank** und **API-Token** (Organisation und Bucket gibt es nicht). Verlauf, Verbrauch, Dashboard, Berichte, Auslastung, [REST-API](api.md) und [MCP](mcp.md) funktionieren wie bei den anderen Datenbanken. Getestet mit InfluxDB 3 Core 3.12.4, Enterprise ist ungetestet. Beim Umstieg lassen sich die bisherigen Werte [übernehmen](#alte-werte-ubernehmen).
 
 * **Datenmodell:** Tabelle = Measurement, Tag `connection` plus eigene Tags, je Variable eine Spalte. Eine Variable darf nicht `time` heißen. Wechselt eine Variable den Typ (z. B. Zahl zu Text), lehnt InfluxDB 3 nur diesen Wert ab, die übrigen werden geschrieben.
 * **Grenzen von Core:** 5 Datenbanken, 2000 Tabellen, 500 Spalten je Tabelle. Eine Verbindung mit mehr Variablen auf mehrere Measurements aufteilen; was nicht passt, wird als verworfen gezählt und gemeldet.
@@ -205,6 +205,7 @@ Eigener Typ „TimescaleDB (PostgreSQL)“ für PostgreSQL mit der Erweiterung T
 * Tabellen werden nach Zeit in Abschnitte geteilt (Hypertable, ohne Spalte `id`) und ältere Abschnitte im Hintergrund von der Datenbank komprimiert, sobald ein ganzer Abschnitt alt genug ist.
 * **Platz:** gemessen 10–15 statt 184 Byte je Wert (864.000 Werte, 40 Variablen, Zeilenformat), der Verlauf bleibt gleich schnell oder schneller.
 * **Docker-Image:** `timescale/timescaledb:latest-pg18`. Die Ausgabe mit `-oss` im Namen kann nicht komprimieren, der Verbindungstest weist darauf hin. Die Erweiterung schaltet der Collector in der Datenbank selbst ein, sofern der Benutzer das darf.
+* **„must be preloaded“:** Lädt der Server die Erweiterung nicht (z. B. Datenordner mit einem Image ohne TimescaleDB angelegt), nennt der Verbindungstest die Ursache und den nötigen Befehl (`ALTER SYSTEM SET shared_preload_libraries = 'timescaledb';`, danach den Datenbank-Container neu starten).
 * **Vorhandene Tabellen** vom Typ „PostgreSQL“ mit Werten werden nicht automatisch umgebaut. Entweder einen anderen Tabellennamen wählen oder bei angehaltenem Schreiben einmalig ausführen (vorher sichern, sperrt die Tabelle):
 
 ```sql
@@ -239,6 +240,26 @@ SELECT create_hypertable('messwerte', 'zeit', chunk_time_interval => INTERVAL '7
 | Stundenmittel ab (Tage, 0 = aus) | `365` |  |
 | Löschen nach (Tage, 0 = nie) | `0` | Löscht alle Werte dieses Ziels, die älter sind |
 <!-- /AUTO -->
+
+## Alte Werte übernehmen
+
+Beim Wechsel der Datenbank (z. B. von InfluxDB auf TimescaleDB oder von der internen Datenbank auf SQL Server) kopiert der Collector die bisherigen Werte. Quelle und Ziel können jeder Datenbanktyp dieser Seite sein, SQL im Zeilen- und Spaltenformat. Starten und anhalten kann nur ein Admin.
+
+1. Neue Datenbank anlegen. Die Quelle muss ebenfalls noch angelegt sein.
+2. Reiter **Datenbanken** → **Ziel** wählen → Karte **Alte Werte übernehmen**.
+3. **Quelle** wählen, optional **Werte ab** (leer = alle), dann **Vorschau**: Anzahl der Werte je Verbindung und Measurement, Zeitraum und Warnungen. Die Vorschau schreibt nichts.
+4. **Übernahme starten**. Fortschritt und Anzahl stehen in derselben Karte.
+
+* **Läuft im Hintergrund**, der Collector schreibt normal weiter. Die Quelle wird nur gelesen.
+* **Was übernommen wird:** alles, was der Collector geschrieben hat, auch von gelöschten oder umbenannten Variablen. Fremde Daten in derselben Datenbank nicht. Die jüngste Minute bleibt außen vor; ein späterer zweiter Lauf holt neue Werte nach.
+* **Keine doppelten Werte:** Schon vorhandene Werte werden ausgelassen, auch wenn beide Datenbanken parallel beschrieben werden. Nach **Anhalten**, Verbindungsabbruch oder Neustart geht es an derselben Stelle weiter. *Alles erneut vergleichen* prüft auch schon übernommene Zeiträume noch einmal. Bei Fehlern wird ein Abschnitt bis zu 8-mal versucht, dann bricht die Übernahme mit Meldung ab.
+* **Einheit:** aus der Quelle, sonst aus der heutigen Einstellung der Variable.
+* **Aufbewahrung:** Die [Verdichtung](retention.md) beider Datenbanken ruht währenddessen. Hat das Ziel eine bestätigte Verdichtung, gilt sie danach auch für die übernommenen Werte; was älter als *Löschen nach* ist, wird nicht kopiert. TimescaleDB komprimiert fertige Abschnitte gleich.
+* **Ja/Nein-Werte** stehen in SQL-Datenbanken als 1/0. Nach InfluxDB werden daraus wieder Ja/Nein-Werte, wenn die Variable im Ziel schon so vorliegt oder gerade gelesen wird. Werte, deren Datentyp nicht zum Ziel passt, werden ausgelassen, gezählt und begründet.
+* **Spaltenformat mit einer gemeinsamen Tabelle** speichert kein Measurement und Namen nur gekürzt. Der Collector ergänzt beides aus der Konfiguration; bei gelöschten Verbindungen gelten Verbindungs- und Spaltenname.
+* **Interne Datenbank als Ziel:** Reicht die Höchstgröße nicht, startet die Übernahme nicht, weil sonst die ältesten Werte wieder gelöscht würden.
+* Gemessen wurden 18.000 bis 56.000 Werte/s, je nach Datenbankpaar.
+* Den Stand zeigen auch `GET /api/v1/migration` ([REST-API](api.md)) und `get_migration` ([MCP](mcp.md)).
 
 ## Auslastung der Datenbanken
 

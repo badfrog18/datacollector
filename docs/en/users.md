@@ -10,7 +10,7 @@ Applies to all versions. The interface is **never reachable without login**; the
 
 * Tab **Users**: create, lock, reset password, change role. Everyone can change their own password (min. 8 characters). Passwords are stored only as a hash (PBKDF2-HMAC-SHA256, 600,000 rounds; older hashes are upgraded automatically at the next login).
 * After 5 failed attempts the user name is locked for 5 minutes (20 failed attempts per IP), shared between the login page and HTTP Basic. `DOMAIN\user` and `user@domain` count as `user`; a successful login does not lift the IP lock. Sessions expire after 12 h without use (`SESSION_HOURS`).
-* **Audit log:** logins, failed attempts and every change with user and time (last 5000 entries).
+* **Audit log:** logins, failed attempts and every change with user and time (default: last 5000 entries, [configurable](diagnostics.md#log-retention)). The last 300 are shown; **Export XML** and **Export TXT** return all stored entries (admins only, for scripts with an admin token `GET /api/audit/export?format=xml` or `txt`). REST API v1 and MCP do not expose the audit log.
 * The last active admin cannot be deleted, locked or demoted.
 * **API tokens** for scripts, n8n and AI assistants are created by an admin under **Users → API tokens**, see [REST API and tokens](api.md).
 * Scripts can call the API with HTTP Basic (`-u user:password`); in the browser only the login page counts.

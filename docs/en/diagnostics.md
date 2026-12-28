@@ -27,7 +27,30 @@ Tab **Diagnostics** (admin and editor), refreshes every 5 s:
 * **Connections:** status, read duration (last / avg / max of the last 60), poll interval, cycles, connected since, reconnects, variables with errors, test button. A read duration close to the interval is marked yellow.
 * **Databases:** write and input rate (records/min, 5 min average), buffer fill level, dropped records, last write. If the buffer grows, the input rate is higher than the write rate.
 * **Utilization:** per database used storage, growth per day, "full in …" estimate, write load and write duration, see [Databases](databases.md#database-utilization).
-* **Recent errors** per connection and database and **recent warnings** from the log.
+* **Errors and warnings:** the persistent log, see [below](#errors-and-warnings).
 * **System:** version, uptime, runtime, free space in the data folder.
+
+## Errors and warnings
+
+The log survives restarts and updates. It records which connection, variable or database had which error and when, plus warnings of the program and its starts. Columns: start, end (or *active*), level, source, variable, count, message.
+
+* **Filter:** source, level (error, warning, info), search text in variable or message, *Active only*. *Show more* loads more entries (up to 1000 in the table).
+* **Repetitions** make one entry with start, end and count; if the error returns within 10 minutes, the entry is continued. If a whole connection fails, only the connection is logged, not every variable.
+* **Export:** *Export XML* and *Export TXT* return all entries matching the filter, times in the browser's time zone. For scripts with an [API token](api.md): `GET /api/log/export?format=xml` (or `txt`).
+* **Storage:** `log.db` next to `collector.db`, not part of the [backup](backup.md). Passwords and tokens in addresses are removed.
+* Interfaces: `GET /api/v1/log` ([REST API](api.md)) and `get_log` ([MCP](mcp.md)).
+
+### Log retention
+
+Card **Log retention** (admins only). Whatever limit is reached first applies; the oldest entries are then deleted, errors that are still active stay.
+
+| Setting | Default | Range |
+|---|---|---|
+| Keep errors and warnings (days) | 90 | 0–3650, 0 = no time limit |
+| Maximum entries per kind (connections, databases, program) | 20000 | 1000–100000 |
+| Keep audit log (days) | 0 (no time limit) | 0–3650 |
+| Maximum entries in the audit log | 5000 | 1000–100000 |
+
+A shorter retention deletes immediately and for good (after a confirmation). For scripts: `GET`/`PUT /api/log/settings`.
 
 For external monitoring (Uptime Kuma, Prometheus, Docker HEALTHCHECK) there are [`/health` and `/metrics`](monitoring.md).

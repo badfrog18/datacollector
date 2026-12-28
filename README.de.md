@@ -6,9 +6,9 @@ Liest Werte aus Geräten und schreibt sie in eine oder mehrere Datenbanken. Läu
 
 * **Quellen (Verbindungen):** Siemens S7 (S7CommPlus), Siemens S7 (PUT/GET), Modbus TCP mit Gerätevorlagen (Wechselrichter SMA, Fronius, SolarEdge/SunSpec, Huawei, Kostal, Victron, Sungrow, SolaX, GoodWe, Growatt; Zähler Eastron und Siemens SENTRON PAC; Wallboxen KEBA, Alfen, Phoenix/Wallbe, Webasto, Mennekes; Wärmepumpen Lambda, iDM, Stiebel Eltron, Nibe), Modbus RTU (RS485), MQTT, OPC UA, BACnet/IP, EtherNet/IP (Allen-Bradley, Omron), SNMP, Fronius (Solar API), KEBA-Wallbox (UDP), go-e Charger, evcc, HTTP/REST (JSON), Shelly, Tasmota, Home Assistant, IP-Symcon, Creality-3D-Drucker (K1/K2), KNX (KNXnet/IP), Stromzähler-Lesekopf (SML/D0, USB/TCP/WLAN), Wasserzähler (AI-on-the-Edge), SQL-Abfragen (MSSQL/MariaDB/PostgreSQL), berechnete Variablen (Formeln, auch mit `integral`/`delta`/`mean`), Simulator
 * **Geräteliste:** alle unterstützten Geräte mit Schnittstelle und Teststand stehen in [GERAETE.md](GERAETE.md).
-* **Ziele (Datenbanken):** **interne Datenbank (SQLite, ohne Server, bei Neuinstallation schon angelegt)**, InfluxDB 2.x, InfluxDB 3.x (Core/Enterprise), Microsoft SQL Server, MariaDB/MySQL, PostgreSQL, TimescaleDB – pro Verbindung auswählbar
+* **Ziele (Datenbanken):** **interne Datenbank (SQLite, ohne Server, bei Neuinstallation schon angelegt)**, InfluxDB 2.x, InfluxDB 3.x (Core/Enterprise), Microsoft SQL Server, MariaDB/MySQL, PostgreSQL, TimescaleDB – pro Verbindung auswählbar; beim Wechsel lassen sich die [alten Werte übernehmen](https://badfrog18.github.io/datacollector/databases/#alte-werte-ubernehmen)
 * **Verlauf und Benutzer:** Diagramme direkt aus der Datenbank, voreingestellte Ansichten für Betrachter im Browser, Benutzerverwaltung mit Rollen (Admin/Bearbeiter/Betrachter) und Anmeldung mit Active-Directory-Konto
-* **Überwachung:** Verbindungstest in Stufen (DNS → Ping → Port → Protokoll → Testwert) mit Fehlererklärung, Diagnose-Seite (Lesedauern, Schreibraten, Puffer, Auslastung der Datenbanken, letzte Fehler), Meldung „Datenbank fast voll“, Benachrichtigung bei Störungen, Grenzwert-Alarme und Anomalie-Erkennung (gelerntes Tagesprofil) je Variable
+* **Überwachung:** Verbindungstest in Stufen (DNS → Ping → Port → Protokoll → Testwert) mit Fehlererklärung, Diagnose-Seite (Lesedauern, Schreibraten, Puffer, Auslastung der Datenbanken), dauerhaftes **Log der Fehler und Warnungen** mit XML/TXT-Export, Meldung „Datenbank fast voll“, Benachrichtigung bei Störungen, Grenzwert-Alarme und Anomalie-Erkennung (gelerntes Tagesprofil) je Variable
 * **Dashboard und App:** Kacheln mit Live-Werten, Gauges, Verlaufslinien, Energiefluss, Verbrauchsbalken, Zustands-Zeitleiste, Heatmap und Anlagenbild unter `/dashboard`, als App aufs Handy installierbar (PWA)
 * **Android-App** (ohne Google-Dienste, APK am GitHub-Release): Dashboard, Ansichten, Kopplung per QR-Code, Homescreen-Widget und Alarm-Benachrichtigungen (ntfy für Sofort-Push). [Wiki](https://badfrog18.github.io/datacollector/android/)
 * **Berichte:** Verbrauchsberichte als PDF/CSV je Tag, Woche, Monat oder Jahr, zeitgesteuert per Mail, Telegram & Co.
@@ -34,11 +34,13 @@ Alles wird über die Weboberfläche eingerichtet: Verbindung anlegen, Variablen 
 | `app/collector.py` | Ein Lese-Thread pro Verbindung, automatische Wiederverbindung |
 | `app/targets.py` | Schreibziele (InfluxDB 2, MSSQL, MariaDB, PostgreSQL, SQLite), je Ziel eigener Schreib-Thread und Puffer |
 | `app/influx3.py`, `app/timescale.py` | Schreibziele InfluxDB 3 und TimescaleDB |
+| `app/migrate.py`, `app/migrate_io.py` | Alte Werte von einer Datenbank in eine andere übernehmen |
 | `app/diskqueue.py` | Festplatten-Puffer bei Datenbank-Ausfall (`/data/puffer/`) |
 | `app/notify.py` | Benachrichtigungen bei Störungen |
 | `app/alarms.py` | Grenzwert-Alarme je Variable (Auswertung) |
 | `app/formula.py` | Formel-Parser für berechnete Variablen (ohne `eval`) |
 | `app/diag.py` | Verbindungstest in Stufen, Diagnose-Daten, Maskierung von Geheimnissen |
+| `app/eventlog.py`, `app/logexport.py` | Dauerhaftes Log der Fehler und Warnungen, Export als XML/TXT |
 | `app/backup.py` | Automatische Konfig-Sicherung und Wiederherstellen |
 | `app/remote_backup.py` | Zusätzliches Sicherungsziel (SMB, S3, WebDAV), AES-Verschlüsselung |
 | `app/api_v1.py`, `app/apitokens.py` | REST-API `/api/v1` und API-Tokens |
@@ -149,6 +151,10 @@ Beispiel Spaltenformat, Tabelle `pv`: `SELECT zeit, leistung, energie_heute FROM
 
 Der Datenbank-Benutzer braucht Rechte für `CREATE TABLE` und (Spaltenformat) `ALTER TABLE` sowie `INSERT` und `SELECT` (für den Verlauf). Wer keine Schemarechte vergeben will, legt die Tabellen vorher selbst an.
 
+### Alte Werte in eine andere Datenbank übernehmen
+
+Beim Wechsel der Datenbank kopiert der Collector die bisherigen Werte: **Datenbanken** → Ziel wählen → **Alte Werte übernehmen** → Quelle → **Vorschau** → **Übernahme starten**. Es geht von jedem Datenbanktyp in jeden. Die Quelle wird nur gelesen, schon vorhandene Werte werden ausgelassen, nach Abbruch oder Neustart geht es weiter (nur Admin). Grenzen im [Wiki](https://badfrog18.github.io/datacollector/databases/#alte-werte-ubernehmen).
+
 ### Status einer Verbindung
 
 * **verbunden**: alle Variablen liefern Werte.
@@ -224,7 +230,7 @@ Gilt für alle Versionen (Docker/Unraid, Raspberry Pi, Windows). Die Oberfläche
 
 * Benutzer anlegen, sperren, Passwort zurücksetzen, Rolle ändern; jeder kann sein eigenes Passwort ändern (mind. 8 Zeichen). Passwörter werden nur als Hash gespeichert (PBKDF2-HMAC-SHA256, 600.000 Runden; ältere Hashes werden bei der nächsten Anmeldung umgestellt).
 * Nach 5 Fehlversuchen ist der Benutzername 5 Minuten gesperrt (20 Fehlversuche je IP-Adresse). Sitzungen laufen nach 12 h ohne Nutzung ab (`SESSION_HOURS`).
-* **Änderungsprotokoll:** Anmeldungen, Fehlversuche und jede Änderung mit Benutzer und Zeit (die letzten 5000 Einträge).
+* **Änderungsprotokoll:** Anmeldungen, Fehlversuche und jede Änderung mit Benutzer und Zeit (Standard: die letzten 5000 Einträge, unter *Diagnose* einstellbar), Export als XML/TXT für Admins.
 * Der letzte aktive Admin kann nicht gelöscht, gesperrt oder herabgestuft werden.
 * Skripte/Programme können die API weiter mit HTTP-Basic-Anmeldung (`-u benutzer:passwort`) aufrufen. Im Browser zählt nur die Anmeldeseite: vom Browser gespeicherte Basic-Zugangsdaten (aus älteren Versionen) werden ignoriert, damit *Abmelden* wirkt und fremde Webseiten sie nicht ausnutzen können.
 * **Notfall-Zugang:** `WEBUI_USER`/`WEBUI_PASSWORD` (Unraid-Vorlage, `docker-compose.yml`, `/etc/default/datacollector`) funktionieren immer als Admin, auch wenn die Domäne nicht erreichbar ist. Leer lassen, wenn nicht gebraucht. Passwort vergessen ohne Notfall-Zugang:
@@ -264,6 +270,7 @@ Die Sprache der Meldungen wird im selben Reiter unter *Sprache der Meldungen* ei
 * **REST-API und API-Tokens:** lesende API `/api/v1` (Werte, Verlauf, Verbrauch …), Tokens je Benutzer mit Umfang *nur lesen* / *lesen und ändern* und Ablauf, Swagger-Doku unter `/api-docs`. [Wiki](https://badfrog18.github.io/datacollector/api/)
 * **MCP-Server** (`/mcp`): Claude Desktop, Claude Code & Co. fragen den Collector direkt („Wie viel hat die PV letzte Woche erzeugt?“); mit Schreib-Token auch Verbindungen und Variablen anlegen (Adressen werden vorher an der SPS geprüft), Variablen ändern oder deaktivieren, die SPS-Symboltabelle neu laden sowie Dashboards lesen und speichern. Lesend auch Überblick über alle Variablen einer Verbindung (`get_summary`: exaktes Min/Max mit Zeitpunkt, Mittel) und was in der Datenbank liegt (`list_stored_variables`). Kein Löschen, kein Schreiben auf Geräte. Einrichtung mit Beispiel im [Wiki](https://badfrog18.github.io/datacollector/mcp/).
 * **Health und Prometheus:** `/health` (ok/degraded/fail, 503 bei fail), `/health?details=1` und `/metrics` mit Token (`MONITORING_TOKEN` oder Reiter *Diagnose*). `HEALTHCHECK_STRICT=1` macht den Docker-HEALTHCHECK streng. [Wiki](https://badfrog18.github.io/datacollector/monitoring/)
+* **Fehler und Warnungen** (*Diagnose*): Log, das Neustarts und Updates übersteht, mit Filter, XML/TXT-Export und einstellbarer Aufbewahrung; auch über `GET /api/v1/log` und MCP `get_log`. [Wiki](https://badfrog18.github.io/datacollector/diagnostics/#fehler-und-warnungen)
 * **Zusätzliches Sicherungsziel:** Sicherungen zusätzlich auf SMB, S3 oder WebDAV, standardmäßig AES-256-verschlüsselt (Passphrase in der Oberfläche oder `BACKUP_PASSPHRASE`). [Wiki](https://badfrog18.github.io/datacollector/backup/)
 * **Eigene Gerätevorlagen:** *Als Vorlage speichern …* bei jeder Verbindung, Export/Import als JSON unter *Gerätevorlagen*. [Wiki](https://badfrog18.github.io/datacollector/connections/#eigene-geratevorlagen)
 

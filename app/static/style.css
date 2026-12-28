@@ -100,6 +100,7 @@ tr.rowerr td{background:#ec464714}
 .dtab{font-size:13px}.dtab .num{text-align:right;font-variant-numeric:tabular-nums}
 .dtab tr.dsub td{border-top:none;padding-top:0;font-size:12px}
 .dwarn{color:var(--warn)}.derr{color:var(--err)}
+#dLog td:last-child{min-width:240px;overflow-wrap:anywhere}
 .pbar{width:120px;height:8px;border-radius:4px;background:var(--bg);border:1px solid var(--line);overflow:hidden}
 .pbar i{display:block;height:100%;background:var(--ok)}.pbar.full i{background:var(--warn)}
 header{flex-wrap:wrap}

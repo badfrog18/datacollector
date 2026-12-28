@@ -1,0 +1,206 @@
+"""Dauerhaftes Log (app/eventlog.py): Zusammenfassen, Ende, Neustart, Collector-Anbindung, REST-API und Rechte."""
+import logging
+import os
+import sys
+import time
+
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from app import apitokens, auth, collector, diag, eventlog, store  # noqa: E402
+
+LOG = eventlog.LOG
+
+
+@pytest.fixture()
+def elog(tmp_path, monkeypatch):
+    monkeypatch.setattr(store, "DB_PATH", str(tmp_path / "collector.db"))
+    monkeypatch.setattr(store, "_db", None)
+    auth._FAILS.clear()
+    LOG.start("1.2.3")
+    yield LOG
+    LOG.stop()
+    if store._db is not None:
+        store._db.close()
+    store._db = None
+
+
+def entries(**kw):
+    return [e for e in LOG.query(**kw)["entries"] if e["level"] != "info"]
+
+
+def test_repeat_is_one_entry_and_ends(elog):
+    for _ in range(5):
+        elog.problem("verbindung", 1, "KNX", "falscher DPT", level="warn", vid=7, variable="Licht")
+    e, = entries()
+    assert (e["count"], e["ended"], e["variable"], e["source"]) == (5, None, "Licht", "KNX")
+    elog.resolved("verbindung", 1, 8)        # andere Variable
+    assert entries(active=True)
+    elog.resolved("verbindung", 1, 7)
+    assert entries()[0]["ended"] and not entries(active=True)
+    # Wackelkontakt: kurz danach wieder da -> selber Eintrag, wieder offen
+    elog.problem("verbindung", 1, "KNX", "falscher DPT", level="warn", vid=7, variable="Licht")
+    e, = entries()
+    assert e["count"] == 6 and e["ended"] is None
+
+
+def test_new_message_closes_old_and_numbers_do_not_count(elog):
+    elog.problem("datenbank", 1, "PG", "Timeout nach 5 s")
+    elog.problem("datenbank", 1, "PG", "Timeout nach 7 s")
+    assert [(e["msg"], e["count"]) for e in entries()] == [("Timeout nach 7 s", 2)]
+    elog.problem("datenbank", 1, "PG", "Anmeldung abgelehnt")
+    assert len(entries()) == 2 and [e["msg"] for e in entries(active=True)] == ["Anmeldung abgelehnt"]
+
+
+def test_slow_interval_continues_but_old_problem_starts_anew(elog, monkeypatch):
+    t = [time.time()]
+    monkeypatch.setattr(eventlog.time, "time", lambda: t[0])
+    elog.problem("verbindung", 1, "A", "x", vid=1)
+    t[0] += 3600                              # Abfrage nur stündlich: besteht weiter
+    elog.problem("verbindung", 1, "A", "x", vid=1)
+    assert entries()[0]["count"] == 2
+    elog.resolved("verbindung", 1, 1)
+    t[0] += eventlog.MERGE_S + 1
+    elog.problem("verbindung", 1, "A", "x", vid=1)
+    assert [e["count"] for e in entries()] == [1, 2]
+
+
+def test_survives_restart_and_crash(elog):
+    elog.problem("verbindung", 1, "SPS", "weg")
+    elog.stop()
+    elog.start("1.2.3")
+    e, = entries()
+    assert e["ended"] == e["last"]
+    elog.problem("verbindung", 1, "SPS", "hart abgebrochen")
+    elog.flush()
+    elog.db.close()                           # ohne stop(): Eintrag steht noch offen in der Datei
+    elog._stop.set()
+    elog.db = None
+    elog.start("1.2.3")
+    assert len(entries()) == 2 and not entries(active=True)
+    if os.name == "posix":
+        assert os.stat(elog.path()).st_mode & 0o077 == 0
+
+
+def test_damaged_file_starts_new(elog):
+    p = elog.path()
+    elog.stop()
+    with open(p, "wb") as f:
+        f.write(b"kaputt" * 1000)
+    elog.start("1")
+    elog.problem("verbindung", 1, "SPS", "x")
+    assert len(entries()) == 1 and os.path.exists(p + ".defekt")
+
+
+def test_write_error_keeps_entries(elog, monkeypatch):
+    real = elog.db
+    elog.problem("verbindung", 1, "SPS", "x")
+
+    class Full:
+        def execute(self, *a):
+            raise eventlog.sqlite3.OperationalError("database or disk is full")
+
+        def rollback(self):
+            pass
+    with elog.db_lock:
+        elog.db = Full()
+        elog.flush()
+        elog.db = real
+    assert len(entries(kind="verbindung")) == 1
+
+
+def test_prune(elog, monkeypatch):
+    monkeypatch.setattr(eventlog, "MAX_PER_KIND", 10)
+    now = time.time()
+    for i in range(15):
+        elog.event("programm", None, "m", f"Meldung {i}")
+    elog.event("datenbank", 1, "PG", "alt")
+    elog.flush()
+    elog.db.execute("UPDATE log SET last=? WHERE msg='alt'", (now - 91 * 86400,))
+    elog.prune()
+    assert not entries(kind="datenbank") and [e["msg"] for e in entries()][-1] == "Meldung 5"
+
+
+def test_search_escapes_wildcards(elog):
+    elog.event("programm", None, "m", "100% voll")
+    elog.event("programm", None, "m", "100 voll")
+    assert [e["msg"] for e in entries(q="0%")] == ["100% voll"]
+
+
+def test_python_warnings_without_secrets_and_duplicates(elog):
+    diag.install_log_handler()
+    lg = logging.getLogger("app.test")
+    lg.warning("http://x/?password=geheim")
+    lg.warning("ERSTEINRICHTUNG: Einrichtungscode ABC")
+    lg.warning("[SPS] Verbindungsfehler", extra=diag.IN_LOG)
+    logging.getLogger("pymodbus.logging").error("Repeating....")
+    e, = entries()
+    assert "geheim" not in e["msg"] and e["source"] == "app.test"
+
+
+class FakePlugin:
+    """Liefert vorgegebene Ergebnisse je Variable."""
+    res: dict = {}
+
+    def read(self, vs):
+        return {v["id"]: self.res[v["name"]] for v in vs}
+
+
+def test_collector_cycle(elog, monkeypatch):
+    cid = store.create_connection({"name": "KNX", "type": "simulator", "enabled": False, "interval_s": 0.1,
+                                   "measurement": "", "tags": {}, "params": {}})
+    for n in ("a", "b"):
+        store.create_variable(cid, {"name": n, "params": {}})
+    monkeypatch.setattr(collector.targets, "dispatch", lambda *a: None)
+    w = collector.Worker(store.get_connection(cid))
+    w.plugin = FakePlugin()
+
+    def cycle(**res):
+        w.plugin.res = res
+        w.due.clear()
+        w._cycle()
+    cycle(a=1, b=ValueError("DPT 5.001"))
+    assert [(e["variable"], e["msg"], e["level"]) for e in entries(active=True)] == [("b", "DPT 5.001", "warn")]
+    cycle(a=1, b=2)
+    assert not entries(active=True)
+    # Alle weg: ein Fehler der Verbindung (kommt aus _run), keine Zeile je Variable
+    with pytest.raises(RuntimeError):
+        cycle(a=ConnectionError("weg"), b=ConnectionError("weg"))
+    assert len(entries()) == 1
+    # Nach dem Stoppen meldet der auslaufende Thread nichts mehr
+    w.stop()
+    cycle(a=1, b=ValueError("anders"))
+    assert len(entries()) == 1
+
+
+def test_api_and_rights(elog):
+    from fastapi.testclient import TestClient
+    from app import main
+    h = {}
+    for name, role in (("er", "admin"), ("be", "bearbeiter"), ("vi", "betrachter")):
+        uid = auth.create_user({"username": name, "pw_hash": auth.hash_pw("geheim123"), "role": role})
+        h[name] = {"Authorization": "Bearer " + apitokens.create(uid, name, "read", 30)[0]}
+    cid = store.create_connection({"name": "SPS", "type": "simulator", "enabled": False, "interval_s": 1,
+                                   "measurement": "", "tags": {}, "params": {}})
+    elog.problem("verbindung", cid, "SPS", "Adresse falsch", level="warn", vid=3, variable="Druck")
+    elog.event("datenbank", 1, "PG", "5 Datensätze verworfen", level="error")
+    c = TestClient(main.app)     # ohne lifespan: Log läuft schon
+    for url in ("/api/log", "/api/v1/log"):
+        assert c.get(url).status_code == 401
+        assert c.get(url, headers=h["vi"]).status_code == 403
+        assert c.get(url, headers=h["be"]).status_code == 200
+
+    def v1(**p):
+        return c.get("/api/v1/log", headers=h["be"], params=p)
+    r = v1(connection="SPS", active=True).json()
+    e = r["entries"][0]
+    assert r["total"] == 1 and (e["kind"], e["level"], e["variable"], e["end"]) == ("connection", "warning", "Druck", None)
+    assert v1(kind="database").json()["entries"][0]["variable"] is None
+    assert v1(level="error").json()["total"] == 1 and v1(search="druck").json()["total"] == 1
+    assert v1(end="-1h").json()["total"] == 0 and v1(start="-1h", limit=1).json()["total"] == 3
+    assert v1(kind="x").status_code == 422 and v1(connection="gibtsnicht").status_code == 404
+    assert v1(start="quatsch").status_code == 400
+    r = c.get("/api/log", headers=h["be"], params={"kind": "verbindung", "source_id": cid, "q": "falsch"}).json()
+    assert r["total"] == 1 and r["entries"][0]["msg"] == "Adresse falsch"
+    assert c.get("/api/log", headers=h["be"], params={"kind": "'"}).status_code == 422

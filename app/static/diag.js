@@ -126,21 +126,57 @@
     }).join("") || `<tr><td colspan="11" class="muted">Noch keine Datenbank</td></tr>`;
   }
 
-  // Fehler aller Verbindungen und Datenbanken zusammen, neueste zuerst.
-  function errorRows(d) {
-    const all = [];
-    d.connections.forEach(c => c.errors.forEach(e => all.push({...e, src: c.name, kind: "Verbindung"})));
-    d.targets.forEach(t => (t.errors || []).forEach(e => all.push({...e, src: t.name, kind: "Datenbank"})));
-    all.sort((a, b) => b.last - a.last);
-    return all.slice(0, 50).map(e => `<tr><td class="notr">${dateTime(e.last)}</td><td><span>${esc(e.kind)}</span> <span translate="no">${esc(e.src)}</span></td>` +
-      `<td class="num notr">${e.count > 1 ? e.count + "×" : ""}</td><td class="${e.level === "warn" ? "dwarn" : "verr"}">${esc(e.msg)}</td></tr>`).join("")
-      || `<tr><td colspan="4" class="muted">Keine Fehler seit dem Start</td></tr>`;
-  }
+  // ---------- Log der Fehler und Warnungen ----------
+  const LEVEL = {error: ["Fehler", "derr"], warn: ["Warnung", "dwarn"], info: ["Info", ""]};
+  const LOG_STEP = 100, LOG_MAX = 1000;
+  let logLimit = LOG_STEP, logSeq = 0, srcKey = "";
 
   function logRows(items) {
-    return items.slice().reverse().map(l => `<tr><td class="notr">${dateTime(l.ts)}</td><td class="notr ${l.level === "WARNING" ? "dwarn" : "verr"}">${esc(l.level)}</td>` +
-      `<td class="notr">${esc(l.name)}</td><td class="notr">${esc(l.msg)}</td></tr>`).join("")
-      || `<tr><td colspan="4" class="muted">Keine Warnungen seit dem Start</td></tr>`;
+    return items.map(e => {
+      const [lvl, cls] = LEVEL[e.level] || [e.level, ""];
+      const prog = e.kind === "programm";
+      const end = e.ended == null ? `<span class="badge ${e.level === "error" ? "err" : "warn"}">besteht</span>` : `<span class="notr">${dateTime(e.ended)}</span>`;
+      return `<tr><td class="notr">${dateTime(e.ts)}</td><td>${end}</td><td class="${cls}">${esc(lvl)}</td>` +
+        `<td>${prog ? `<span title="${esc(e.source)}">Programm</span>` : `<span translate="no">${esc(e.source)}</span>`}</td>` +
+        `<td translate="no">${esc(e.variable)}</td><td class="num notr">${num(e.count)}</td>` +
+        `<td class="${prog ? "notr" : ""}">${esc(e.msg)}</td></tr>`;
+    }).join("") || `<tr><td colspan="7" class="muted">Keine Einträge</td></tr>`;
+  }
+
+  // Auswahl der Quelle füllen, nur wenn sich die Namen geändert haben (sonst klappt die offene Liste zu).
+  function logSources(d) {
+    const key = JSON.stringify([d.connections, d.targets].map(l => l.map(x => [x.id, x.name])));
+    if (key === srcKey) return;
+    srcKey = key;
+    const sel = $("#dLogForm").elements.src, old = sel.value;
+    const group = (label, kind, list) => list.length ? `<optgroup label="${label}">` +
+      list.map(x => `<option value="${kind}:${x.id}" translate="no">${esc(x.name)}</option>`).join("") + `</optgroup>` : "";
+    sel.innerHTML = `<option value="">Alle Quellen</option><option value="programm">Programm</option>` +
+      group("Verbindungen", "verbindung", d.connections) + group("Datenbanken", "datenbank", d.targets);
+    sel.value = old;
+    if (sel.selectedIndex < 0) sel.value = "";
+  }
+
+  async function loadLog() {
+    const f = $("#dLogForm").elements, seq = ++logSeq;
+    const [kind, id] = f.src.value.split(":");
+    const p = new URLSearchParams({kind, level: f.level.value, q: f.q.value.trim(), active: f.active.checked, limit: logLimit});
+    if (id) p.set("source_id", id);
+    const r = await api("/api/log?" + p);
+    if (seq !== logSeq) return;   // inzwischen wurde der Filter geändert
+    $("#dLog").innerHTML = logRows(r.entries);
+    $("#dLogCount").textContent = `${num(r.entries.length)} / ${num(r.total)}`;
+    $("#dLogMore").classList.toggle("hidden", r.entries.length >= r.total || logLimit >= LOG_MAX);
+  }
+
+  const logForm = $("#dLogForm");
+  if (logForm) {
+    let wait = null;
+    const changed = delay => { clearTimeout(wait); wait = setTimeout(() => { logLimit = LOG_STEP; loadLog().catch(() => {}); }, delay); };
+    logForm.onsubmit = e => { e.preventDefault(); changed(0); };
+    logForm.onchange = () => changed(0);
+    logForm.elements.q.oninput = () => changed(300);
+    $("#dLogMore").onclick = () => { logLimit = Math.min(LOG_MAX, logLimit + LOG_STEP); loadLog().catch(() => {}); };
   }
 
   async function refresh() {
@@ -155,8 +191,8 @@
         .map(([k, v]) => `<div><span class="lbl">${esc(k)}</span><b class="notr">${esc(v)}</b></div>`).join("");
       $("#dConns").innerHTML = connRows(d.connections);
       $("#dTargets").innerHTML = targetRows(d.targets);
-      $("#dErrors").innerHTML = errorRows(d);
-      $("#dLog").innerHTML = logRows(d.log);
+      logSources(d);
+      await loadLog();
       $("#dUpdated").textContent = time(Date.now() / 1000);
       $$("#dConns .dTest").forEach(b => b.onclick = async () => {
         const cid = +b.dataset.cid, c = (typeof CONNS !== "undefined" ? CONNS : []).find(x => x.id === cid) || d.connections.find(x => x.id === cid);

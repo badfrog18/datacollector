@@ -3,11 +3,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
-from .. import diag, secretutil, store
+from .. import diag, eventlog, secretutil, store
 from ..collector import manager
 from ..plugins import REGISTRY
 from ..targets import targets
@@ -49,3 +49,12 @@ def diagnostics(request: Request):
     """Daten der Diagnose-Seite: Verbindungen, Datenbanken (Schreibrate, Puffer), letzte Meldungen, System."""
     return {"system": diag.system_info(request.app.version), "connections": manager.diagnostics(),
             "targets": targets.diagnostics(), "log": diag.LOG.items()[-100:]}
+
+
+@router.get("/api/log")
+def log_entries(kind: str = Query("", pattern="^(|verbindung|datenbank|programm)$"), source_id: int | None = Query(None, ge=0, le=2**63 - 1),
+                level: str = Query("", pattern="^(|error|warn|info)$"), q: str = Query("", max_length=200),
+                active: bool = False, limit: int = Query(100, ge=1, le=1000)):
+    """Dauerhaftes Log der Fehler und Warnungen für die Diagnose-Seite, neueste zuerst."""
+    return {**eventlog.LOG.query(kind=kind, source_id=source_id, level=level, q=q, active=active, limit=limit),
+            "keep_days": eventlog.KEEP_DAYS}

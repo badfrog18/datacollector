@@ -49,7 +49,7 @@ variables) and writes them to databases (InfluxDB/SQL). Use list_connections / l
 get_current_values, get_summary (all variables of a connection over a time range, exact min/max/mean), get_history
 (time series of up to 10 variables, min_max=true shows short peaks) or get_consumption (energy/water per day/month from
 meter readings). list_stored_variables shows data of deleted or renamed variables that is still in the database.
-All data tools only read; there is no tool that changes or deletes data in the databases. get_alarms and get_diagnostics explain problems. Names are case-sensitive; connection and variable
+All data tools only read; there is no tool that changes or deletes data in the databases. get_alarms, get_log and get_diagnostics explain problems. Names are case-sensitive; connection and variable
 names are often German (e.g. Leistung = power, Zähler = meter, Wärmepumpe = heat pump).
 Times: ISO 8601 (without zone = local time of the collector), 'now' or relative like -24h, -7d.
 Configuration tools (create_connection, update_connection, test_connection, browse_connection, add_variables,
@@ -440,6 +440,25 @@ def get_diagnostics(log_lines: Annotated[int, Field(ge=0, le=100, description="N
     logs = [{"time": api_v1._iso(e["ts"]), "level": e["level"], "msg": e["msg"]}
             for e in (diag.LOG.items()[-log_lines:] if log_lines else [])]
     return {"system": diag.system_info(_ctx.get("version", "")), "connections": conns, "databases": dbs, "log": logs}
+
+
+@_tool(title="Error and warning log")
+def get_log(kind: Annotated[str, Field(description="connection | database | program, empty = all")] = "",
+            connection: Annotated[str, Field(description="Connection id or name")] = "",
+            variable: Annotated[str, Field(description="Variable name")] = "",
+            level: Annotated[str, Field(description="error | warning | info, empty = all")] = "",
+            search: Annotated[str, Field(max_length=200, description="Text in message, source or variable name")] = "",
+            start: Annotated[str, Field(description="Occurred at or after this time")] = "",
+            end: Annotated[str, Field(description="Began at or before this time")] = "",
+            active_only: Annotated[bool, Field(description="Only problems that still exist")] = False,
+            limit: Annotated[int, Field(ge=1, le=500)] = 50) -> Any:
+    """Persistent log of errors and warnings (90 days, survives restarts), most recent first. Repeated errors are one entry
+    with start, last occurrence, end (null = still active) and count. Shows which variable of a connection failed and when."""
+    r = api_v1.log_query(kind, connection or None, variable, level, search, start, end, active_only, limit)
+    return {"total": r.total, "entries": [
+        {"start": api_v1._iso(e.start), "last": e.time, "end": api_v1._iso(e.end) if e.end else None, "count": e.count,
+         "level": e.level, "kind": e.kind, "source": e.source, "variable": e.variable, "message": e.message}
+        for e in r.entries]}
 
 
 @_tool(title="Connection types")

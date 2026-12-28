@@ -7,7 +7,7 @@ import threading
 import time
 from datetime import datetime, timezone
 
-from . import condition, diag, meter, store, units
+from . import condition, diag, eventlog, meter, store, units
 from .targets import targets
 from .plugins import REGISTRY
 
@@ -121,7 +121,9 @@ class Worker:
                     self._disconnect()
                     self.state.update(state="fehler", error=diag.redact(f"Verbindung: {e}"))
                     note_error(self.hist, self.state["error"])
-                    log.warning("[%s] Verbindungsfehler: %s (nächster Versuch in %ss)", self.conn["name"], e, backoff)
+                    log.warning("[%s] Verbindungsfehler: %s (nächster Versuch in %ss)", self.conn["name"], e, backoff,
+                                extra=diag.IN_LOG)
+                    self._problem(self.state["error"])
                     self._stop.wait(backoff)
                     backoff = min(backoff * 2, 60)
                     continue
@@ -132,13 +134,16 @@ class Worker:
                 self.state.update(state="fehler", error=diag.redact(f"Lesen: {e}"))
                 note_error(self.hist, self.state["error"])
                 self.hist.update(connected_since=None, lost=True)
-                log.warning("[%s] Lesefehler, verbinde in %ss neu: %s", self.conn["name"], read_backoff, e)
+                log.warning("[%s] Lesefehler, verbinde in %ss neu: %s", self.conn["name"], read_backoff, e,
+                            extra=diag.IN_LOG)
+                self._problem(self.state["error"])
                 self._disconnect()
                 # Pause, sonst wird das Gerät bei dauerhaftem Lesefehler im Dauerfeuer abgefragt
                 self._stop.wait(max(interval, read_backoff))
                 read_backoff = min(read_backoff * 2, 60)
                 continue
             read_backoff = 2
+            eventlog.LOG.resolved("verbindung", self.cid)
             if did_read is not False:
                 self.state["read_ms"] = round((time.monotonic() - t0) * 1000, 1)
                 self.hist["read_ms"].append(self.state["read_ms"])
@@ -146,6 +151,14 @@ class Worker:
         self._disconnect()
         self.hist["connected_since"] = None
         self.state["state"] = "gestoppt"
+
+    def _problem(self, msg: str, var: dict | None = None):
+        """Fehler der Verbindung oder einer Variable ins dauerhafte Log. Nicht mehr nach stop(): Der Manager hat die
+        Einträge dann schon beendet, dieser hier bliebe sonst für immer offen."""
+        if self._stop.is_set():
+            return
+        eventlog.LOG.problem("verbindung", self.cid, self.conn["name"], msg, level="warn" if var else "error",
+                             vid=var["id"] if var else None, variable=var["name"] if var else "")
 
     def _should_write(self, v, val, now) -> bool:
         """„Nur bei Änderung schreiben“: True, wenn sich der Wert über das Totband hinaus geändert hat oder
@@ -175,7 +188,7 @@ class Worker:
         ts = time.time_ns() // 1_000_000
         now = time.time()
         records = []
-        errors, conn_errs = 0, []
+        errors, conn_errs, var_errs = 0, [], []
         conn_meas = self.conn.get("measurement") or self.conn["name"]
         conn_tags = {"connection": self.conn["name"], **(self.conn.get("tags") or {})}
         pending = []   # (variable, wert, rohwert) gültig gelesen, Schreiben noch offen
@@ -188,7 +201,9 @@ class Worker:
                 if isinstance(val, (ConnectionError, TimeoutError, OSError)):
                     conn_errs.append(val)
                 self.values[v["id"]] = {"value": None, "error": str(val), "ts": now}
+                var_errs.append((v, val))
                 continue
+            eventlog.LOG.resolved("verbindung", self.cid, v["id"])
             raw = val
             val = _apply_scale(val, v)
             entry = {"value": val if isinstance(val, (int, float, bool, str)) else str(val), "error": None, "ts": now}
@@ -255,6 +270,9 @@ class Worker:
             for v in variables:
                 self.due.pop(v["id"], None)   # nach dem Neuverbinden gleich wieder lesen, nicht erst nach ihrem Intervall
             raise RuntimeError(f"Alle {len(conn_errs)} Variablen fehlerhaft: {conn_errs[0]}")
+        # erst hier: fallen alle aus, reicht der eine Eintrag der Verbindung
+        for v, e in var_errs:
+            self._problem(diag.redact(str(e) or type(e).__name__), v)
         bad = sum(1 for v in all_vars if (self.values.get(v["id"]) or {}).get("error"))
         self.state.update(state="verbunden", error=f"{bad} von {len(all_vars)} Variable(n) mit Fehler" if bad else None)
         if bad:
@@ -378,6 +396,7 @@ class Manager:
         if w:
             self.gen += 1
             w.stop()
+            eventlog.LOG.end_source("verbindung", cid)
 
     def stop(self, cid):
         with self.lock:

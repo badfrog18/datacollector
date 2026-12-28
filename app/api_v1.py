@@ -479,6 +479,63 @@ def targets_list():
                    usage=db_usage(st.get(t["id"]))) for t in store.list_targets()]
 
 
+_LOG_KIND = {"connection": "verbindung", "database": "datenbank", "program": "programm"}
+_LOG_LEVEL = {"error": "error", "warning": "warn", "info": "info"}
+
+
+class LogEntry(BaseModel):
+    id: int
+    start: float = Field(description="Unix time (s) the problem first occurred")
+    last: float = Field(description="Unix time (s) of the last occurrence")
+    end: Optional[float] = Field(None, description="Unix time (s) the problem ended, null = still active")
+    time: str = Field(description="Same as last, ISO 8601 UTC")
+    count: int = Field(description="Number of occurrences, e.g. failed read cycles")
+    level: str = Field(description="error | warning | info")
+    kind: str = Field(description="connection (also single variables) | database | program")
+    source: str = Field(description="Name of the connection or database at that time, or program module")
+    variable: Optional[str] = Field(None, description="Variable name, null if the whole connection is affected")
+    message: str
+
+
+class Log(BaseModel):
+    total: int = Field(description="Matching entries without limit")
+    entries: list[LogEntry] = Field(description="Most recent occurrence first")
+
+
+def log_query(kind="", connection=None, variable="", level="", search="", start=None, end=None, active=False, limit=100) -> Log:
+    """Dauerhaftes Log mit den englischen Bezeichnungen der Schnittstellen (auch für MCP)."""
+    from . import eventlog
+    for val, known, name in ((kind, _LOG_KIND, "kind"), (level, _LOG_LEVEL, "level")):
+        if val and val not in known:
+            raise HTTPException(422, f"Invalid {name}: {val} (use {', '.join(known)})")
+    if connection and kind not in ("", "connection"):
+        raise HTTPException(422, "connection can only be combined with kind=connection")
+    r = eventlog.LOG.query(kind="verbindung" if connection else _LOG_KIND.get(kind, ""),
+                           source_id=_conn(connection)["id"] if connection else None, variable=variable or "",
+                           level=_LOG_LEVEL.get(level, ""), q=search or "",
+                           start=parse_time(start, None), end=parse_time(end, None), active=active, limit=limit)
+    kinds, levels = ({v: k for k, v in m.items()} for m in (_LOG_KIND, _LOG_LEVEL))
+    return Log(total=r["total"], entries=[
+        LogEntry(id=e["id"], start=e["ts"], last=e["last"], end=e["ended"], time=_iso(e["last"]), count=e["count"],
+                 level=levels[e["level"]], kind=kinds[e["kind"]], source=e["source"], variable=e["variable"] or None,
+                 message=e["msg"]) for e in r["entries"]])
+
+
+@router.get("/log", response_model=Log, summary="Log of errors and warnings",
+            description="Persistent log of connections, variables, databases and the program itself; survives restarts. A problem that "
+                        "repeats every read cycle is one entry with start, last occurrence, end and count. Entries are kept for 90 days.")
+def log_list(kind: str = Query("", description="connection | database | program (all if empty)"),
+             connection: Optional[str] = Query(None, description="Connection id or name"),
+             variable: str = Query("", description="Variable name"),
+             level: str = Query("", description="error | warning | info (all if empty)"),
+             search: str = Query("", max_length=200, description="Text in message, source or variable name"),
+             start: Optional[str] = Query(None, description="Only entries that occurred at or after this time (Unix, ISO 8601, -24h …)"),
+             end: Optional[str] = Query(None, description="Only entries that began at or before this time"),
+             active: bool = Query(False, description="Only problems that are still active"),
+             limit: int = Query(100, ge=1, le=1000)):
+    return log_query(kind, connection, variable, level, search, start, end, active, limit)
+
+
 class Migration(BaseModel):
     status: str = Field(description="none | running | stopped | done | error")
     pct: Optional[float] = Field(None, description="Progress in percent of the time range")

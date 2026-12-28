@@ -116,6 +116,21 @@ def test_read_tools(env):
     assert d == []
 
 
+def test_get_log(env):
+    c, main, tok, cid = env
+    from app import eventlog
+    eventlog.LOG.start("1")
+    try:
+        eventlog.LOG.problem("verbindung", cid, "SPS", "Adresse falsch", level="warn", vid=1, variable="Leistung")
+        d, _ = call(c, tok["er"], "get_log", connection="SPS", active_only=True)
+        e, = d["entries"]
+        assert d["total"] == 1 and e["variable"] == "Leistung" and e["level"] == "warning" and e["end"] is None
+        d, err = call(c, tok["er"], "get_log", kind="quatsch")
+        assert d is None and "Invalid kind" in err
+    finally:
+        eventlog.LOG.stop()
+
+
 def test_history_and_limits(env, monkeypatch):
     c, main, tok, cid = env
     from app import api_v1, mcp_server

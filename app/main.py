@@ -17,7 +17,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.routing import Route
 
-from . import adcheck, api_v1, auth, backup, diag, internal_db, migrate, remote_backup, report, retention, store, updates, usage
+from . import adcheck, api_v1, auth, backup, diag, eventlog, internal_db, migrate, remote_backup, report, retention, store, updates, usage
 from .collector import browse_connection, check_variables, manager
 from .plugins import REGISTRY, load_plugins
 from .targets import TARGET_TYPES, targets
@@ -36,6 +36,7 @@ VERSION = "0.31.0"
 @asynccontextmanager
 async def lifespan(app):
     """Hintergrunddienste mit der App starten und beim Beenden wieder stoppen."""
+    eventlog.LOG.start(VERSION)   # zuerst, damit auch Warnungen beim Start im Log stehen
     load_plugins()
     store.db()
     # InfluxDB aus Umgebungsvariablen anlegen, solange noch kein Ziel existiert
@@ -69,6 +70,7 @@ async def lifespan(app):
     # Umgekehrt zum Start: erst das Lesen beenden, dann die Ziele, damit die letzten Werte noch geschrieben werden
     manager.stop_all()
     targets.stop_all()
+    eventlog.LOG.stop()
 
 
 app = FastAPI(title="Datencollector", version=VERSION, lifespan=lifespan, docs_url=None, redoc_url=None)

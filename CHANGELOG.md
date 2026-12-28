@@ -34,6 +34,9 @@ Keine inkompatiblen Änderungen (kein BREAKING). Bestehende Installationen bleib
 ### Behoben
 - **evcc: keine Warnung mehr bei fehlender Ladespannung.** Nach einem Neustart liefert evcc `loadpoints[n].chargeVoltages` je nach Wallbox erst wieder, wenn ein Auto angesteckt ist. Bis dahin zeigte die Verbindung „Variable(n) mit Fehler“ (`KeyError: 'chargeVoltages'`). Das gilt jetzt als „kein Wert“, geschrieben wird nichts. Falsche Pfade und nicht vorhandene Ladepunkte melden weiter einen Fehler. REST-API und MCP brauchen keine Anpassung: Bis zum ersten Wert fehlen diese Variablen dort in der Liste der aktuellen Werte, wie jede noch nie gelesene Variable.
 
+### Dokumentation
+- README und Wiki (Deutsch und Englisch) um Übernahme alter Werte, Log für Fehler und Warnungen, Export und Aufbewahrung der Logs ergänzt.
+
 ## [0.31.0] – 2026-12-26
 
 Keine inkompatiblen Änderungen (kein BREAKING). Bestehende Installationen bleiben unverändert.

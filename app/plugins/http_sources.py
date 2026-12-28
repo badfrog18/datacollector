@@ -1,6 +1,7 @@
 """HTTP-basierte Quellen: HTTP/REST (JSON), Shelly, Tasmota, Home Assistant, IP-Symcon."""
 from __future__ import annotations
 
+import re
 from urllib.parse import quote, urljoin
 
 from .. import meter
@@ -600,6 +601,9 @@ class EvccPlugin(_HttpBase):
     ]
     SKIP = ("forecast", "tariff", "statistics", "vehicles.", "messages", "sponsor", "version", "fatal", "log",
             "mqtt", "influx", "eebus", "hems", "modbusproxy", "network", "interval", "smartCostType", "currency")
+    # Die Ladespannung fehlt nach einem evcc-Neustart ganz, bis die Wallbox sie liefert (je nach Modell
+    # erst mit angestecktem Auto). Das ist kein Fehler, sondern „noch kein Wert“.
+    OPTIONAL = re.compile(r"loadpoints\[\d+\]\.chargeVoltages\[[0-2]\]")
 
     def connect(self):
         import requests
@@ -620,12 +624,16 @@ class EvccPlugin(_HttpBase):
         doc = self._state()
         out = {}
         for v in variables:
+            path = (v.get("json_path") or "").strip()
             try:
-                val = extract(doc, (v.get("json_path") or "").strip(), v.get("datatype"))
+                val = extract(doc, path, v.get("datatype"))
                 if val is None:
                     continue
                 out[v["id"]] = val
             except Exception as e:
+                # Nur das fehlende Feld selbst; ein falscher Ladepunkt (IndexError) bleibt ein Fehler
+                if isinstance(e, KeyError) and e.args == ("chargeVoltages",) and self.OPTIONAL.fullmatch(path):
+                    continue
                 out[v["id"]] = ValueError(f"{type(e).__name__}: {e}")
         return out
 

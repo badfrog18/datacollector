@@ -19,6 +19,9 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 - **Diagnose:** In den Tabellen *Verbindungen* und *Datenbanken* stehen die Überschriften der Zahlenspalten jetzt rechtsbündig über ihren Werten. Auf breiten Bildschirmen lag z. B. die Lesedauer weit rechts neben ihrer Überschrift.
 - **S7CommPlus:** Das planmäßige Neuladen der Symboltabelle (zyklisch oder per *Symbole neu laden*) steht nicht mehr unter *Letzte Warnungen im Protokoll*, sondern als Info im Log. Dort verdrängte es bisher alle 15 Minuten echte Warnungen. Neuladen nach Lesefehler oder Programmänderung und fehlgeschlagenes Neuladen bleiben Warnungen. REST-API und MCP sind unverändert, `get_diagnostics` zeigt die Meldung entsprechend auch nicht mehr.
 
+### Behoben
+- **evcc: keine Warnung mehr bei fehlender Ladespannung.** Nach einem Neustart liefert evcc `loadpoints[n].chargeVoltages` je nach Wallbox erst wieder, wenn ein Auto angesteckt ist. Bis dahin zeigte die Verbindung „Variable(n) mit Fehler“ (`KeyError: 'chargeVoltages'`). Das gilt jetzt als „kein Wert“, geschrieben wird nichts. Falsche Pfade und nicht vorhandene Ladepunkte melden weiter einen Fehler. REST-API und MCP brauchen keine Anpassung: Bis zum ersten Wert fehlen diese Variablen dort in der Liste der aktuellen Werte, wie jede noch nie gelesene Variable.
+
 ## [0.31.0] – 2026-12-26
 
 Keine inkompatiblen Änderungen (kein BREAKING). Bestehende Installationen bleiben unverändert.

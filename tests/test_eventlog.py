@@ -45,6 +45,29 @@ def test_repeat_is_one_entry_and_ends(elog):
     assert e["count"] == 6 and e["ended"] is None
 
 
+def test_changing_device_text_does_not_flood(elog, monkeypatch):
+    # Der gelesene Wert in Anführungszeichen zählt nicht: ein Eintrag
+    for x in ("abc", "xyz"):
+        elog.problem("verbindung", 1, "MQTT", f"Keine Zahl: '{x}'", level="warn", vid=1, variable="A")
+    assert [(e["msg"], e["count"]) for e in entries()] == [("Keine Zahl: 'xyz'", 2)]
+    elog.resolved("verbindung", 1, 1)
+    # ganz andere Texte: höchstens MAX_NEW neue Einträge, danach zählt der letzte weiter
+    for i in range(500):
+        elog.problem("verbindung", 1, "HTTP", "Fehler " + "".join(chr(97 + int(d)) for d in str(i)), vid=2, variable="B")
+    es = entries(variable="B")
+    assert len(es) == eventlog.MAX_NEW["verbindung"] and sum(e["count"] for e in es) == 500
+    assert es[0]["msg"] == "Fehler ejj" and len(entries(variable="B", active=True)) == 1
+    elog.resolved("verbindung", 1, 2)
+    assert not entries(active=True)
+    # nach MERGE_S wieder neue Einträge, der Speicher ist dann leer
+    now = time.time()
+    monkeypatch.setattr(eventlog.time, "time", lambda: now + eventlog.MERGE_S + 5)
+    elog.flush()
+    assert not elog.rate and not elog.recent
+    elog.problem("verbindung", 1, "HTTP", "neu", vid=2, variable="B")
+    assert len(entries(variable="B")) == eventlog.MAX_NEW["verbindung"] + 1
+
+
 def test_new_message_closes_old_and_numbers_do_not_count(elog):
     elog.problem("datenbank", 1, "PG", "Timeout nach 5 s")
     elog.problem("datenbank", 1, "PG", "Timeout nach 7 s")
@@ -238,6 +261,26 @@ def test_export(elog):
     assert len(ET.fromstring(get(format="xml", q="gibtsnicht").content)) == 0
 
 
+def test_export_in_pages(elog, monkeypatch):
+    """Mehrere Seiten: nichts fehlt oder doppelt, neue Einträge während des Exports stören nicht, Sperre frei."""
+    from xml.etree import ElementTree as ET
+    monkeypatch.setattr(eventlog.logexport, "PAGE", 7)
+    monkeypatch.setitem(eventlog.MAX_NEW, "programm", 100)
+    for i in range(50):
+        elog.event("programm", None, "m", f"Meldung {i}")
+    for fmt in ("xml", "txt"):
+        parts = eventlog.export(fmt, "1", q="Meldung")
+        elog.event("programm", None, "m", f"Meldung neu {fmt}")
+        data = b"".join(parts)
+        assert data.count(b"Meldung ") == 50 + (fmt == "txt")   # samt „neu xml“ vom ersten Durchlauf
+        if fmt == "xml":
+            root = ET.fromstring(data)
+            assert root.get("count") == "50" and [e.findtext("message") for e in root] == [f"Meldung {i}" for i in range(49, -1, -1)]
+        else:
+            lines = data.decode("utf-8-sig").split("\r\n")
+            assert len({x.index("Meldung") for x in lines[2:-1]}) == 1 and "neu txt" not in data.decode()   # Spalten ausgerichtet
+
+
 def test_audit_export(elog):
     from xml.etree import ElementTree as ET
     from fastapi.testclient import TestClient
@@ -273,7 +316,7 @@ def test_keep_settings(elog):
     url = "/api/log/settings"
     assert c.get(url, headers=h["er"]).json() == {"days": 90, "max_entries": 20000, "audit_days": 0, "audit_max": 5000}
     assert c.put(url, headers=h["be"], json={"days": 1}).status_code == 403
-    for bad in ({"days": -1}, {"max_entries": 0}, {"audit_max": 10 ** 6}, {"audit_days": "x"}):
+    for bad in ({"days": -1}, {"max_entries": 0}, {"audit_max": 10 ** 6}, {"audit_days": "x"}, {"days": True}, {"days": "7"}, {"days": 7.5}):
         assert c.put(url, headers=h["er"], json=bad).status_code == 422
     old = time.time() - 40 * 86400
     elog.event("programm", None, "m", "alt")
@@ -289,6 +332,7 @@ def test_keep_settings(elog):
     assert "alte Aktion" in [a["action"] for a in auth.list_audit()]
     c.put(url, headers=h["er"], json={"audit_days": 30})
     assert [a["action"] for a in auth.list_audit()] == ["Aufbewahrung der Logs geändert"] * 2
+    assert auth.list_audit()[0]["detail"].endswith(": audit_days 0 → 30")   # wer kürzt, ist zu sehen
     # 0 = ohne zeitliche Grenze; Unsinn in der Datenbank löscht nichts
     c.put(url, headers=h["er"], json={"audit_days": 0})
     store.db().execute("UPDATE audit SET ts=1")

@@ -10,7 +10,6 @@ Quellen werden nur gelesen, es werden auch keine Tabellen oder Dateien angelegt.
 """
 from __future__ import annotations
 
-import codecs
 import csv
 import datetime as dt
 import json
@@ -27,6 +26,14 @@ SPAN_S = 7 * DAY             # Zählen in SQL-Datenbanken in Abschnitten: Ihre V
 EPOCH = dt.datetime(1970, 1, 1, tzinfo=dt.timezone.utc)
 MS = dt.timedelta(milliseconds=1)
 FETCH = 20_000
+SQL_READ_S = 600             # Höchstdauer einer SQL-Abfrage, wo die Verbindung keine eigene Grenze hat (PostgreSQL)
+QUERY_S = 1800               # Höchstdauer einer InfluxDB-Antwort insgesamt
+ROW_MAX = 4 * 1048576        # Bytes je Datensatz bei InfluxDB 2 (ein Wert) …
+ROW3_MAX = 32 * 1048576      # … und bei InfluxDB 3 (alle Spalten eines Zeitpunkts)
+ERROR_MAX = 65536            # so viel wird von einer Fehlerantwort gelesen
+SERIES_MAX = 100_000         # Reihen in der Übersicht
+#: Namen, wie sie der Collector anlegt (sql_name). Andere Tabellen und Spalten im Schema gehören ihm nicht
+_OWN_NAME = re.compile(r"[a-z0-9_]{1,63}")
 
 
 class Names:
@@ -167,13 +174,15 @@ class Influx2Io(Io):
                                "dialect": {"header": True, "delimiter": ",", "annotations": ["datatype"]}}) as r:
             if r.status_code != 200:
                 try:
-                    msg = r.json().get("message")
-                except ValueError:
+                    msg = json.loads(_error_text(r)).get("message")
+                except (ValueError, AttributeError):
                     msg = None
                 raise RuntimeError(f"InfluxDB ({r.status_code}): {msg or r.reason}"[:400])
             types: list[str] = []
             cols: dict[str, int] | None = None
-            for row in csv.reader(_text_lines(r)):
+            lines = _Lines(r, ROW_MAX)
+            for row in csv.reader(lines):
+                lines.done()
                 if not row:   # Leerzeile: danach folgt eine Tabelle mit neuem Kopf
                     cols = None
                 elif row[0] == "#datatype":
@@ -257,17 +266,50 @@ class Influx2Io(Io):
         return time.time() - keep + 3600 if keep else 0.0
 
 
-def _text_lines(r):
-    """HTTP-Antwort in Zeilen zerlegen, Zeilenenden bleiben erhalten: In Textwerten dürfen welche vorkommen."""
-    dec = codecs.getincrementaldecoder("utf-8")("replace")
-    rest = ""
-    for block in r.iter_content(1 << 16):
-        *lines, rest = (rest + dec.decode(block)).split("\n")
-        for x in lines:
-            yield x + "\n"
-    rest += dec.decode(b"", True)
-    if rest:
-        yield rest
+class _Lines:
+    """HTTP-Antwort in Zeilen zerlegen, Zeilenenden bleiben erhalten: In Textwerten dürfen welche vorkommen.
+
+    Ein Datensatz darf limit Bytes haben, die ganze Antwort QUERY_S dauern. Eine Gegenstelle, die endlos sendet
+    (falsche Adresse, fremder Server), füllte sonst den Speicher. Nach jedem Datensatz done() aufrufen."""
+
+    def __init__(self, r, limit: int):
+        self.raw, self.limit, self.size = r.raw, limit, 0
+        self.until = time.monotonic() + QUERY_S
+
+    def done(self):
+        self.size = 0
+
+    def _check(self, n: int):
+        if n > self.limit:
+            raise ValueError("Antwort von InfluxDB ist zu groß oder hat ein falsches Format")
+
+    def __iter__(self):
+        parts, n = [], 0   # Anfang einer Zeile, deren Ende noch fehlt
+        # read1 liefert, was gerade da ist: So greift die Zeitgrenze auch, wenn die Gegenstelle tröpfelt
+        while block := self.raw.read1(65536, decode_content=True):
+            if time.monotonic() > self.until:
+                raise TimeoutError("Zeitüberschreitung bei InfluxDB")
+            if b"\n" not in block:
+                parts.append(block)
+                n += len(block)
+                self._check(self.size + n)
+                continue
+            *lines, rest = b"".join([*parts, block]).split(b"\n")
+            for x in lines:
+                self.size += len(x) + 1
+                self._check(self.size)
+                yield x.decode("utf-8", "replace") + "\n"
+            parts, n = [rest], len(rest)
+        if n:
+            yield b"".join(parts).decode("utf-8", "replace")
+
+
+def _error_text(r) -> str:
+    """Anfang einer Fehlerantwort, begrenzt in Menge und Zeit."""
+    body, until = b"", time.monotonic() + 10
+    while len(body) < ERROR_MAX and time.monotonic() < until and (block := r.raw.read1(ERROR_MAX, decode_content=True)):
+        body += block
+    return body.decode("utf-8", "replace")
 
 
 _CONV = {"double": float, "long": int, "unsignedLong": int, "boolean": lambda s: s == "true"}
@@ -280,6 +322,8 @@ def _text(s: str) -> str:
 
 def _add(out: dict, key: tuple, n: int, lo, hi):
     """Teilergebnis zur Übersicht je Measurement und Verbindung dazuzählen."""
+    if key not in out and len(out) >= SERIES_MAX:
+        raise ValueError("Die Datenbank liefert zu viele Reihen")
     d = out.setdefault(key, {"values": 0, "first": None, "last": None})
     d["values"] += n
     if lo is not None:
@@ -392,11 +436,13 @@ class Influx3Io(Io):
             with self.tgt._request("POST", "/api/v3/query_sql", timeout=TIMEOUT_S, stream=True,
                                    json={"db": self.tgt._db, "q": q, "format": "jsonl"}) as r:
                 if r.status_code != 200:
-                    text = r.text
+                    text = _error_text(r)
                     if "file limit" in text:
                         raise _FileLimit(_message(text))
                     raise RuntimeError(f"({r.status_code}) {_message(text)}")
-                for line in _text_lines(r):
+                lines = _Lines(r, ROW3_MAX)
+                for line in lines:
+                    lines.done()
                     if not line.strip():
                         continue
                     d = json.loads(line)
@@ -440,6 +486,7 @@ class SqlIo(Io):
 
     def __init__(self, cfg, names):
         super().__init__(cfg, names)
+        self.tgt.read_timeout_s = SQL_READ_S
         self.merge = self.tgt.wide          # sonst bekäme jede Spalte eine eigene Zeile
         self._tags: dict[str, tuple] = {}
         self._used: set[str] = set()        # Tabellen, in die geschrieben wurde
@@ -450,7 +497,7 @@ class SqlIo(Io):
         c = self.tgt._conn()
         cur = c.cursor()
         try:
-            self.tgt._prepare_session(cur)
+            self.tgt._read_session(cur)
             cur.execute(sql, args)
             while rows := cur.fetchmany(FETCH):
                 yield from rows
@@ -472,7 +519,8 @@ class SqlIo(Io):
         cols: dict[str, dict[str, str]] = {}
         for tn, cn in self._rows(f"SELECT table_name, column_name FROM information_schema.columns "
                                  f"WHERE table_schema = {t.schema_sql}"):
-            cols.setdefault(str(tn), {})[str(cn).lower()] = str(cn)
+            if _OWN_NAME.fullmatch(str(tn).lower()):
+                cols.setdefault(str(tn), {})[str(cn).lower()] = str(cn)
         need = {"zeit", "verbindung", "tags"} | (set() if t.wide else {"measurement", "feld", "wert_num", "wert_text"})
         out = {}
         if not t.split:
@@ -508,7 +556,8 @@ class SqlIo(Io):
         return r[0] if r else None
 
     def _wide_cols(self, cols) -> list[str]:
-        return [real for low, real in cols.items() if low not in ("id", "zeit", "verbindung", "tags")]
+        return [real for low, real in cols.items() if low not in ("id", "zeit", "verbindung", "tags")
+                and _OWN_NAME.fullmatch(low)]
 
     def _origin(self, table: str, conn: str, col: str) -> tuple[str, str]:
         """Spaltenformat: (Measurement, Variable) zu einer Spalte. Die Tabelle kennt beide nur gekürzt; den richtigen

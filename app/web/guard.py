@@ -165,8 +165,9 @@ def _basic_lock_log(ip: str, name: str):
     if len(_BASIC_LOGGED) > 1000:
         _BASIC_LOGGED.clear()
     _BASIC_LOGGED[ip] = now
-    log.warning("Basic-Auth: zu viele Fehlversuche von %s (zuletzt Benutzer %r) – gesperrt für %d min",
-                ip, str(name)[:60], auth.LOCK_S // 60)
+    # Ohne den Namen: Die Warnung bleibt im dauerhaften Log, und im Namensfeld landet manchmal ein Passwort.
+    # Er steht nur im Änderungsprotokoll, das Admins vorbehalten ist.
+    log.warning("Basic-Auth: zu viele Fehlversuche von %s – gesperrt für %d min", ip, auth.LOCK_S // 60)
     try:
         auth.audit(str(name)[:60] or "?", "Basic-Auth gesperrt (zu viele Fehlversuche)", ip)
     except Exception:
@@ -307,7 +308,8 @@ async def _auth_mw(request: Request, call_next):
     resp = await call_next(request)
     if method in ("POST", "PUT", "DELETE") and resp.status_code < 400 and not any(re.fullmatch(rx, path) for rx in READ_POSTS):
         who = user["username"] + (f" (Token „{tok['name']}“)" if tok else "")
-        await run_in_threadpool(auth.audit, who, _audit_text(path), f"{method} {path}")
+        more = getattr(request.state, "audit_detail", "")   # setzt der Endpunkt, wenn die Werte wichtig sind
+        await run_in_threadpool(auth.audit, who, _audit_text(path), f"{method} {path}" + (f": {more}" if more else ""))
     return resp
 
 

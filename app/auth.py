@@ -775,15 +775,32 @@ def list_audit(limit=300):
         return [dict(r) for r in store.db().execute("SELECT * FROM audit ORDER BY id DESC LIMIT ?", (limit,))]
 
 
-def export_audit(fmt: str, version: str, tz: str = "", lang: str = "de") -> bytes:
-    """Ganzes Änderungsprotokoll als XML oder Text."""
+def _scan_audit(top: int):
+    """Alle Einträge bis zur Nummer top, neueste zuerst, seitenweise gelesen."""
+    from .logexport import PAGE
+    while True:
+        with store._lock:
+            rows = store.db().execute("SELECT * FROM audit WHERE id <= ? ORDER BY id DESC LIMIT ?", (top, PAGE)).fetchall()
+        yield from rows
+        if len(rows) < PAGE:
+            return
+        top = rows[-1]["id"] - 1
+
+
+def export_audit(fmt: str, version: str, tz: str = "", lang: str = "de"):
+    """Ganzes Änderungsprotokoll als XML oder Text, in Blöcken."""
     from . import i18n, logexport
-    c, rows = logexport.Clock(tz), list_audit(eventlog.keep()["audit_max"])
+    c = logexport.Clock(tz)
+    with store._lock:
+        n, top, user = store.db().execute("SELECT COUNT(*), MAX(id), MAX(LENGTH(username)) FROM audit").fetchone()
+        actions = [r[0] for r in store.db().execute("SELECT DISTINCT action FROM audit")]
+    rows = _scan_audit(top or 0)
     if fmt == "xml":
-        return logexport.xml("audit", version, c, len(rows), ((r["id"], [
+        return logexport.xml("audit", version, c, n, ((r["id"], [
             ("time", c.iso(r["ts"])), ("user", r["username"]), ("action", r["action"]), ("detail", r["detail"] or None)]) for r in rows))
-    return logexport.txt("Änderungsprotokoll", version, c, lang, ("Zeit", "Benutzer", "Aktion", "Details"),
-                         [[c.text(r["ts"]), r["username"], i18n.tr(r["action"], lang), r["detail"]] for r in rows])
+    width = [logexport.TIME_WIDTH, user or 0, max((len(i18n.tr(a, lang)) for a in actions), default=0)]
+    return logexport.txt("Änderungsprotokoll", version, c, lang, ("Zeit", "Benutzer", "Aktion", "Details"), width,
+                         ([c.text(r["ts"]), r["username"], i18n.tr(r["action"], lang), r["detail"]] for r in rows))
 
 
 # ---------- Kommandozeile ----------

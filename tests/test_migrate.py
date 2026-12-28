@@ -23,15 +23,13 @@ from test_retention import _env, db  # noqa: E402,F401
 
 # ------------------------------------------------------------------ ohne Datenbank
 class _Resp:
-    """Antwort von InfluxDB in kleinen Blöcken."""
-    status_code = 200
+    """Antwort von InfluxDB in kleinen Blöcken; raw wie bei urllib3."""
+    def __init__(self, text, size=7, status=200):
+        self.body, self.size, self.status_code, self.reason, self.raw = text.encode(), size, status, "Fehler", self
 
-    def __init__(self, text, size=7):
-        self.raw, self.size = text.encode(), size
-
-    def iter_content(self, _):
-        for i in range(0, len(self.raw), self.size):
-            yield self.raw[i:i + self.size]
+    def read1(self, amt, decode_content=None):
+        part, self.body = self.body[:self.size], self.body[self.size:]
+        return part
 
     def __enter__(self):
         return self
@@ -40,11 +38,85 @@ class _Resp:
         pass
 
 
+class _Endless(_Resp):
+    """Gegenstelle, die nie aufhört zu senden. sent = gelesene Bytes."""
+    def __init__(self, start, block, status=200):
+        super().__init__(start, 65536, status)
+        self.block, self.sent = block, 0
+
+    def read1(self, amt, decode_content=None):
+        self.sent += len(self.block)
+        assert self.sent < 200_000_000, "liest ohne Grenze"
+        return super().read1(amt) or self.block
+
+
 def _source(monkeypatch, text):
     names = migrate_io.Names.__new__(migrate_io.Names)
     s = migrate_io.make({"type": "influxdb", "params": {"url": "http://x", "bucket": "b", "token": "t"}}, names)
     monkeypatch.setattr(s.s, "post", lambda *a, **k: _Resp(text))
     return s
+
+
+def test_endlose_antwort(monkeypatch):
+    """Zeile ohne Ende, Datensatz mit endlos vielen Zeilen, Fehlertext ohne Ende: abbrechen statt Speicher füllen."""
+    s = _source(monkeypatch, "")
+    head = "#datatype,string,long\n,result,_value\n,x,"
+    for start, block, status, err in ((head, b"a" * 65536, 200, ValueError), (head, b'"\n",' * 9000, 200, ValueError),
+                                      ("", b"a" * 65536, 500, RuntimeError)):
+        r = _Endless(start, block, status)
+        monkeypatch.setattr(s.s, "post", lambda *a, r=r, **k: r)
+        with pytest.raises(err):
+            list(s.query("x"))
+        assert r.sent < 2 * migrate_io.ROW_MAX
+    monkeypatch.setattr(migrate_io, "QUERY_S", -1)
+    with pytest.raises(TimeoutError):
+        list(migrate_io._Lines(_Resp("a\nb\n"), 100))
+
+
+def test_zu_viele_werte_brechen_ab(monkeypatch):
+    """Die Quelle zählt einen Wert und liefert endlos viele."""
+    import itertools
+    from types import SimpleNamespace as NS
+    monkeypatch.setattr(migrate, "MAX_ROWS", 100)
+    src = NS(values=lambda a, b: ((i, "m", "c", "f", 1.0, (), "") for i in itertools.count()))
+    tgt = NS(values=lambda a, b: iter(()), prepare=lambda t: None, key=lambda *k: k, kind=lambda *k: None)
+    names = NS(_live=lambda: None, own_unit=set(), units={}, bools=set())
+    with pytest.raises(RuntimeError, match="mehr Werte"):
+        migrate._copy(src, tgt, names, 0, 1, 1, 1)
+
+
+def test_sql_namen_maskiert():
+    for typ, name, want in (("mssql", "a]b", "[a]]b]"), ("mariadb", "a`b", "`a``b`"), ("postgres", 'a"b', '"a""b"'),
+                            ("timescaledb", 'a"b', '"a""b"')):
+        t = TARGET_TYPES[typ]({"host": "x", "database": "d", "user": "u"})
+        assert t.q(name) == want and t.q("messwerte").strip('[]`"') == "messwerte"
+
+
+def test_nur_eigene_tabellen_und_spalten(monkeypatch):
+    names = migrate_io.Names.__new__(migrate_io.Names)
+    monkeypatch.setattr(migrate_io.store, "list_targets", lambda: [])
+    io_ = migrate_io.make({"type": "postgres", "params": {"split": SPLIT_MEAS, "layout": LAYOUT_COLS}}, names)
+    cols = ("zeit", "verbindung", "tags", "vorlauf", 'x" ; --')
+    monkeypatch.setattr(io_, "_rows", lambda *a: iter([(t, c) for t in ("heizung", 'heizung" where f() --') for c in cols]))
+    ts = io_._tables()
+    assert list(ts) == ["heizung"] and io_._wide_cols(ts["heizung"]) == ["vorlauf"]
+
+
+def test_datenbank_nummer_begrenzt():
+    from pydantic import ValidationError
+    from app.web.databases import MigrationIn
+    for bad in ({"source": 2**63, "target": 1}, {"source": 1, "target": -1}):
+        with pytest.raises(ValidationError):
+            MigrationIn(**bad)
+
+
+def test_vorschau_nur_einmal_gleichzeitig():
+    with migrate._preview_lock:
+        with pytest.raises(migrate.MigrationBusy):
+            migrate.preview(1, 2)
+    with pytest.raises(migrate.MigrationError) as e:   # Sperre wieder frei
+        migrate.preview(2**62, 2**62)
+    assert not isinstance(e.value, migrate.MigrationBusy)
 
 
 def test_csv_typen_und_sonderzeichen(monkeypatch):

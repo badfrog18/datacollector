@@ -634,7 +634,8 @@ class SqlTarget(Target):
 
     # --- je Datenbank ---
     def q(self, ident: str) -> str:
-        return ident
+        """Bezeichner für SQL. Das Begrenzungszeichen muss verdoppelt werden, der Name kann aus der Datenbank stammen."""
+        raise NotImplementedError
 
     def _open(self):
         raise NotImplementedError
@@ -1277,7 +1278,7 @@ class MssqlTarget(SqlTarget):
     tags_group_sql = "CAST(tags AS NVARCHAR(4000))"
 
     def q(self, ident):
-        return f"[{ident}]"
+        return "[" + ident.replace("]", "]]") + "]"
 
     @staticmethod
     def _cut(s, n):
@@ -1446,7 +1447,7 @@ class MariaDbTarget(SqlTarget):
     schema_sql = "DATABASE()"
 
     def q(self, ident):
-        return f"`{ident}`"
+        return "`" + ident.replace("`", "``") + "`"
 
     def _open(self):
         import pymysql
@@ -1501,7 +1502,7 @@ class PostgresTarget(SqlTarget):
     add_col = "ADD COLUMN IF NOT EXISTS"
 
     def q(self, ident):
-        return f'"{ident.lower()}"'   # wie bisher ohne Anführungszeichen: PostgreSQL legt klein an
+        return '"' + ident.lower().replace('"', '""') + '"'   # wie bisher ohne Anführungszeichen: PostgreSQL legt klein an
 
     def _read_session(self, cur):
         # psycopg hat keine Abfrage-Zeitgrenze an der Verbindung (MSSQL/MariaDB: 30 s). Nur für Lesen, die

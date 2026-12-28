@@ -592,6 +592,7 @@
  "Es gilt, was zuerst erreicht ist. Die ältesten Einträge werden dann gelöscht.": "Platí limit dosažený jako první. Nejstarší záznamy se pak smažou.",
  "Es ist noch kein Benutzer angelegt. Den Einrichtungscode findest du im Protokoll des Collectors oder in der Datei EINRICHTUNGSCODE.txt im Datenordner.": "Zatím nebyl vytvořen žádný uživatel. Instalační kód najdete v protokolu kolektoru nebo v souboru EINRICHTUNGSCODE.txt ve složce dat.",
  "Es läuft schon eine Übernahme": "Kopírování již probíhá",
+ "Es läuft schon eine Vorschau": "Náhled již probíhá",
  "EtherNet/IP für Allen-Bradley ControlLogix/CompactLogix/Micro800 (symbolische Tags, Tag-Liste durchsuchen), Omron NJ/NX (veröffentlichte Netzwerkvariablen) und CIP-Objekt-Attribute beliebiger EtherNet/IP-Geräte.": "EtherNet/IP pro Allen-Bradley ControlLogix/CompactLogix/Micro800 (symbolické tagy, procházení seznamu tagů), Omron NJ/NX (publikované síťové proměnné) a atributy CIP objektů libovolných zařízení EtherNet/IP.",
  "Export als JSON herunterladen": "Stáhnout export jako JSON",
  "Exportieren": "Exportovat",

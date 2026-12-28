@@ -146,7 +146,18 @@
         </form>
         <div class="tablewrap"><table class="dtab"><thead><tr><th>Beginn</th><th>Ende</th><th>Stufe</th><th>Quelle</th><th>Variable</th><th class="num">Anzahl</th><th>Meldung</th></tr></thead><tbody id="dLog"></tbody></table></div>
         <div class="row"><button type="button" id="dLogMore" class="hidden">Mehr anzeigen</button><span class="help notr" id="dLogCount"></span></div>
-        <p class="help">Bleibt über Neustarts und Updates erhalten, Einträge werden nach 90 Tagen gelöscht. Wiederholt sich ein Fehler, steht er einmal da, mit Anzahl, Beginn und Ende.</p>
+        <p class="help">Bleibt über Neustarts und Updates erhalten. Wiederholt sich ein Fehler, steht er einmal da, mit Anzahl, Beginn und Ende.</p>
+      </div>
+      <div class="card hidden" id="logKeepCard">
+        <h2>Aufbewahrung der Logs</h2>
+        <form id="logKeepForm" class="grid">
+          <label>Fehler und Warnungen behalten (Tage)<input name="days" type="number" step="1" min="0" max="3650" required><span class="help">0 = ohne zeitliche Grenze. Noch bestehende Fehler bleiben immer erhalten.</span></label>
+          <label>Höchstens Einträge je Art<input name="max_entries" type="number" step="1" min="1000" max="100000" required><span class="help">Gilt einzeln für Verbindungen, Datenbanken und Programm.</span></label>
+          <label>Änderungsprotokoll behalten (Tage)<input name="audit_days" type="number" step="1" min="0" max="3650" required><span class="help">0 = ohne zeitliche Grenze</span></label>
+          <label>Höchstens Einträge im Änderungsprotokoll<input name="audit_max" type="number" step="1" min="1000" max="100000" required><span class="help">Das Änderungsprotokoll ist Teil der Sicherung und vergrößert sie.</span></label>
+          <div class="full row"><button class="primary">Speichern</button><span class="result"></span></div>
+          <p class="help full">Es gilt, was zuerst erreicht ist. Die ältesten Einträge werden dann gelöscht.</p>
+        </form>
       </div>
       <div class="card hidden" id="monCard">
         <h2>Überwachung (Health-Check und Prometheus)</h2>
@@ -329,7 +340,7 @@
         <pre class="result" id="webAccessResult"></pre>
       </div>
       <div class="card">
-        <div class="row space"><h2>Änderungsprotokoll</h2><button id="auditReload">Aktualisieren</button></div>
+        <div class="row space"><h2>Änderungsprotokoll</h2><div class="row"><a class="button" id="auditXml" download title="Alle Einträge">XML exportieren</a><a class="button" id="auditTxt" download title="Alle Einträge">TXT exportieren</a><button id="auditReload">Aktualisieren</button></div></div>
         <div class="auditbox"><table><thead><tr><th>Zeit</th><th>Benutzer</th><th>Aktion</th><th>Details</th></tr></thead><tbody id="auditList"></tbody></table></div>
       </div>
     </div>

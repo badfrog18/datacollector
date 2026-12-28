@@ -1,14 +1,13 @@
 """Verbindungstest in Stufen und Daten der Diagnose-Seite."""
 from __future__ import annotations
 
-import time
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
-from pydantic import BaseModel
+from pydantic import BaseModel, Field as PField
 
-from .. import diag, eventlog, i18n, secretutil, store
+from .. import auth, diag, eventlog, i18n, logexport, secretutil, store
 from ..collector import manager
 from ..plugins import REGISTRY
 from ..targets import targets
@@ -63,20 +62,44 @@ def log_entries(kind: str = _KIND, source_id: int | None = _SOURCE, level: str =
                 active: bool = False, limit: int = Query(100, ge=1, le=1000)):
     """Dauerhaftes Log der Fehler und Warnungen für die Diagnose-Seite, neueste zuerst."""
     return {**eventlog.LOG.query(kind=kind, source_id=source_id, level=level, q=q, active=active, limit=limit),
-            "keep_days": eventlog.KEEP_DAYS}
+            "keep_days": eventlog.keep()["days"]}
+
+
+def _keep_field(key: str):
+    """Ganzzahl im erlaubten Bereich der Aufbewahrung."""
+    lo, hi = eventlog.KEEP_RANGE[key]
+    return PField(eventlog.KEEP_DEFAULT[key], ge=lo, le=hi)
+
+
+class LogKeep(BaseModel):
+    days: int = _keep_field("days")
+    max_entries: int = _keep_field("max_entries")
+    audit_days: int = _keep_field("audit_days")
+    audit_max: int = _keep_field("audit_max")
+
+
+@router.get("/api/log/settings")
+def get_log_settings():
+    """Aufbewahrung des Logs und des Änderungsprotokolls."""
+    return eventlog.keep()
+
+
+@router.put("/api/log/settings")
+def put_log_settings(k: LogKeep):
+    """Aufbewahrung ändern (Admin). Was darüber hinausgeht, wird sofort gelöscht. Nicht genannte Felder bleiben."""
+    store.set_setting("log_keep", {**eventlog.keep(), **k.model_dump(exclude_unset=True)})
+    eventlog.LOG.prune()
+    auth.prune_audit()
+    return eventlog.keep()
 
 
 @router.get("/api/log/export")
-def log_export(request: Request, format: str = Query(pattern="^(xml|txt)$"), kind: str = _KIND, source_id: int | None = _SOURCE,
+def log_export(request: Request, format: str = Query(pattern=logexport.FORMAT_RX), kind: str = _KIND, source_id: int | None = _SOURCE,
                level: str = _LEVEL, q: str = _SEARCH, active: bool = False, tz: str = Query("", max_length=64),
                lang: str = Query("de", max_length=10)):
     """Log als Datei (XML oder TXT), gleiche Filter wie /api/log, aber alle Treffer. tz: Zeitzone des Browsers."""
     r = eventlog.LOG.query(kind=kind, source_id=source_id, level=level, q=q, active=active,
-                           limit=len(eventlog.KINDS) * eventlog.MAX_PER_KIND)
+                           limit=len(eventlog.KINDS) * eventlog.KEEP_RANGE["max_entries"][1])
     version = request.app.version
-    if format == "xml":
-        content, media = eventlog.to_xml(r, version, tz), "application/xml"
-    else:
-        content, media = eventlog.to_txt(r, version, tz, lang if lang in i18n.languages() else "de"), "text/plain; charset=utf-8"
-    name = f"datencollector-log-{time.strftime('%Y%m%d-%H%M%S')}.{format}"
-    return Response(content, media_type=media, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+    content = eventlog.to_xml(r, version, tz) if format == "xml" else eventlog.to_txt(r, version, tz, i18n.known(lang))
+    return logexport.response(content, "datencollector-log", format)

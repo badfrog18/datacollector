@@ -182,19 +182,34 @@
     logForm.onsubmit = e => { e.preventDefault(); changed(0); };
     logForm.onchange = () => changed(0);
     logForm.elements.q.oninput = () => changed(300);
-    // Adresse erst beim Klick setzen, damit der Export immer zum aktuellen Filter passt
-    for (const [id, format] of [["#dLogXml", "xml"], ["#dLogTxt", "txt"]]) {
-      const a = $(id);
-      a.href = `/api/log/export?format=${format}`;
-      a.onclick = () => {
-        const p = logFilter();
-        p.set("format", format);
-        p.set("lang", window.DCI18N ? DCI18N.lang() : "de");
-        try { p.set("tz", Intl.DateTimeFormat().resolvedOptions().timeZone || ""); } catch (e) { /* dann Ortszeit des Servers */ }
-        a.href = "/api/log/export?" + p;
-      };
-    }
+    exportLink($("#dLogXml"), "/api/log/export", "xml", logFilter);
+    exportLink($("#dLogTxt"), "/api/log/export", "txt", logFilter);
     $("#dLogMore").onclick = () => { logLimit = Math.min(LOG_MAX, logLimit + LOG_STEP); loadLog().catch(() => {}); };
+  }
+
+  // Aufbewahrung beider Logs, nur Admin.
+  async function loadLogKeep() {
+    const f = $("#logKeepForm"), admin = typeof ME !== "undefined" && ME && ME.role === "admin";
+    $("#logKeepCard").classList.toggle("hidden", !admin);
+    if (!admin) return;
+    let cur = await api("/api/log/settings");
+    const show = () => { for (const k of Object.keys(cur)) f.elements[k].value = cur[k]; };
+    show();
+    f.onsubmit = async e => {
+      e.preventDefault();
+      const body = {};
+      for (const k of Object.keys(cur)) body[k] = Number(f.elements[k].value);
+      const days = x => x || Infinity;   // 0 = unbegrenzt
+      const less = body.max_entries < cur.max_entries || body.audit_max < cur.audit_max ||
+        days(body.days) < days(cur.days) || days(body.audit_days) < days(cur.audit_days);
+      if (less && !confirm(DCI18N.t("Kürzere Aufbewahrung: Ältere Einträge werden sofort endgültig gelöscht. Fortfahren?"))) return;
+      try {
+        cur = await api("/api/log/settings", {method: "PUT", body});
+        show();
+        $(".result", f).textContent = "Gespeichert.";
+        loadLog().catch(() => {});
+      } catch (err) { $(".result", f).textContent = "Fehler: " + err.message; }
+    };
   }
 
   async function refresh() {
@@ -229,6 +244,7 @@
   // Alle 5 s auffrischen, aber nur solange der Reiter sichtbar ist.
   function loadDiag() {
     refresh();
+    loadLogKeep().catch(() => {});
     if (!timer) timer = setInterval(() => { if (visible()) refresh(); }, 5000);
   }
 

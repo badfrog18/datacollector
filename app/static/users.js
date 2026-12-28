@@ -225,4 +225,6 @@
       || `<tr><td colspan="4" class="muted">Noch keine Einträge.</td></tr>`;
   }
   $("#auditReload").onclick = loadAudit;
+  exportLink($("#auditXml"), "/api/audit/export", "xml");
+  exportLink($("#auditTxt"), "/api/audit/export", "txt");
 })();

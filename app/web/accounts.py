@@ -7,12 +7,12 @@ from __future__ import annotations
 import sys
 import time
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field as PField
 
-from .. import adcheck, auth, i18n, store
+from .. import adcheck, auth, i18n, logexport, store
 from . import common, guard
 
 router = APIRouter()
@@ -250,6 +250,14 @@ def users_delete(uid: int, request: Request):
 def audit_list(limit: int = 300):
     """Änderungsprotokoll, neueste Einträge zuerst."""
     return auth.list_audit(min(max(limit, 1), 5000))
+
+
+@router.get("/api/audit/export")
+def audit_export(request: Request, format: str = Query(pattern=logexport.FORMAT_RX), tz: str = Query("", max_length=64),
+                 lang: str = Query("de", max_length=10)):
+    """Ganzes Änderungsprotokoll als Datei (XML oder TXT). tz: Zeitzone des Browsers."""
+    content = auth.export_audit(format, request.app.version, tz, i18n.known(lang))
+    return logexport.response(content, "datencollector-aenderungen", format)
 
 
 # ---------- Domänen-Anmeldung (Admin) ----------

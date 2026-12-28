@@ -117,6 +117,11 @@ def tr(text: str, lang: str | None = None) -> str:
     return "\n".join(out)
 
 
+def known(lang: str) -> str:
+    """Sprachcode aus einer Anfrage prüfen; unbekannte ergeben Deutsch."""
+    return lang if lang in languages() else SOURCE
+
+
 def system_lang() -> str:
     """Sprache des Betriebssystems (für das Windows-Menü), passend zu den vorhandenen Dateien."""
     code = ""

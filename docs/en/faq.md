@@ -30,6 +30,12 @@ The column `zeit` is UTC. Convert to local time in your queries.
 **Consumption bars show wrong day boundaries.**
 Check the container's time zone `TZ`.
 
+**I am switching databases. Can I take the old values with me?**
+Yes, see [Copying old values](databases.md#copying-old-values).
+
+**When did a variable have an error?**
+**Diagnostics → Errors and warnings** shows it even after a restart, see [log](diagnostics.md#errors-and-warnings).
+
 **How many variables can the collector handle?**
 Thousands; the limit is usually the device and the polling interval. Neighbouring Modbus registers and OPC UA nodes are read in batches.
 

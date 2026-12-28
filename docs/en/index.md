@@ -16,7 +16,7 @@ Datencollector reads values from PLCs, inverters, wallboxes, meters and smart-ho
 
 | Topic | Contents |
 |---|---|
-| [Databases](databases.md) | InfluxDB and SQL, row and column layout, permissions |
+| [Databases](databases.md) | InfluxDB and SQL, row and column layout, permissions, copying old values |
 | [Writing and buffer](writing.md) | On change only, dead band, buffer during outages, bulk edits, CSV |
 | [History and views](history.md) | Charts, zoom, CSV, saved views for viewers |
 | [Android app](android.md) | Dashboard, widget and alarm notifications on your phone, pairing by QR code |
@@ -27,7 +27,7 @@ Datencollector reads values from PLCs, inverters, wallboxes, meters and smart-ho
 | [Users and login](users.md) | Roles, Active Directory, emergency access |
 | [Grafana dashboards](grafana.md) | Ready-made dashboards for InfluxDB, PostgreSQL, MariaDB, MSSQL |
 | [Notifications](notifications.md) | E-mail, Telegram, Pushover, ntfy … on failures, limit alarms and anomaly detection |
-| [Connection test and diagnostics](diagnostics.md) | Step test DNS → port → protocol, read durations, write rates, recent errors |
+| [Connection test and diagnostics](diagnostics.md) | Step test DNS → port → protocol, read durations, write rates, log of errors and warnings |
 | [Health check and Prometheus](monitoring.md) | `/health`, `/metrics`, Uptime Kuma, Docker HEALTHCHECK |
 | [Configuration backup](backup.md) | Daily backup, restore, additionally to SMB, S3 or WebDAV |
 | [REST API and tokens](api.md) | `/api/v1`, API tokens, OpenAPI docs at `/api-docs` |

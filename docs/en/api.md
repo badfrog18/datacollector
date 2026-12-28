@@ -12,7 +12,7 @@ Tab **Users → API tokens** (admins only):
 * Send `Authorization: Bearer dct_…`. Also works for the internal API (`/api/…`), for [`/mcp`](mcp.md) and for [`/health?details=1` and `/metrics`](monitoring.md).
 * Tokens of domain (AD) users stop working as soon as the account is blocked or removed in the domain ([Users](users.md)).
 * **Blocked** with a token: managing tokens and users, domain login, own password, downloading/uploading/restoring/deleting backups and backup settings.
-* **Read tokens** may only POST to history, consumption, views, dashboard sparklines, report rendering, downsampling preview and `/mcp`. Tests, browsing and ETS import need a write token.
+* **Read tokens** may only POST to history, consumption, views, dashboard sparklines, report rendering, downsampling preview, preview of copying old values (admins only) and `/mcp`. Tests, browsing and ETS import need a write token.
 * Changes made with a token are recorded in the audit log with the token name. 20 wrong tokens lock the IP for 5 min. Tokens revoked in the meantime stay invalid after restoring a backup.
 
 HTTP Basic (`-u user:password`) for scripts keeps working.
@@ -28,6 +28,8 @@ HTTP Basic (`-u user:password`) for scripts keeps working.
 | `GET /api/v1/values/{id}` | current value of one variable |
 | `GET /api/v1/alarms` | open limit alarms, anomalies and faults (connection, database, buffer, database almost full, backup) with stable key and start time; error texts masked |
 | `GET /api/v1/targets` | databases (without credentials), with `usage`: size, limit, growth, `buffer_mb`, `buffer_limit_mb`, `buffer_disk_limited` |
+| `GET /api/v1/log` | [log of errors and warnings](diagnostics.md#errors-and-warnings), newest first. Filters: `kind` (`connection`/`database`/`program`), `connection`, `variable`, `level` (`error`/`warning`/`info`), `search`, `start`, `end`, `active=true`, `limit` (default 100, max. 1000) |
+| `GET /api/v1/migration` | state of [copying old values](databases.md#copying-old-values): `status`, `pct`, `source`, `target`, `position`, `written`, `existing`, `rejected`, `error` |
 | `GET /api/v1/history?connection=…&variable=…&start=…&end=…&points=800` | history from InfluxDB/SQL, averaged per step (max. 20 variables) |
 | `GET /api/v1/history?…&agg=minmax` | additionally real min/max and count per step plus `stats` over the whole range; `measurement=` for values under an old measurement name |
 | `GET /api/v1/summary?connection=…&start=…&end=…` | all variables of a connection: min/max with timestamp, mean, count, `increase` (meters), `on_change` (default 7 days, max. 200 variables) |
@@ -37,6 +39,8 @@ HTTP Basic (`-u user:password`) for scripts keeps working.
 Database queries (`history`, `summary`, `stored`, `consumption`): at most 120 per token and minute (then 429), at most 3 at the same time per token and 8 in total (above that it waits up to 20 s, then 429 with `Retry-After`); one query may take 60 s at most (then 504). All endpoints are read-only.
 
 Web UI (dashboards, not under `/api/v1`): `GET /api/changelog` returns the changes of the running version (editor and admin), `POST /api/dashboards/images` uploads a plant image (write token).
+
+Also outside `/api/v1`, for scripts: `GET /api/log/export?format=xml|txt` (admin and editor), `GET /api/audit/export?format=xml|txt` and `GET`/`PUT /api/log/settings` (admins only; `PUT` with a write token).
 
 Connection by name or id. Times as Unix seconds/milliseconds, ISO 8601 (without zone = local time), `now` or relative (`-24h`, `-7d`). Without `target`, `history`/`consumption` use the first database with history of that connection.
 

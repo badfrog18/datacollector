@@ -52,7 +52,7 @@ from(bucket: "Datacollector")
 
 ## InfluxDB 3.x (Core and Enterprise)
 
-A separate type next to "InfluxDB 2.x": URL with port **8181**, **database** and **API token** (there is no organisation or bucket). History, consumption, dashboard, reports, utilization, [REST API](api.md) and [MCP](mcp.md) work as with the other databases. Tested with InfluxDB 3 Core 3.12.4, Enterprise is untested. Data from InfluxDB 2.x is not migrated.
+A separate type next to "InfluxDB 2.x": URL with port **8181**, **database** and **API token** (there is no organisation or bucket). History, consumption, dashboard, reports, utilization, [REST API](api.md) and [MCP](mcp.md) work as with the other databases. Tested with InfluxDB 3 Core 3.12.4, Enterprise is untested. When switching, you can [copy the old values](#copying-old-values).
 
 * **Data model:** table = measurement, tag `connection` plus your own tags, one column per variable. A variable must not be named `time`. If a variable changes its type (e.g. number to text), InfluxDB 3 rejects only that value, the others are written.
 * **Limits of Core:** 5 databases, 2000 tables, 500 columns per table. Split a connection with more variables across several measurements; what does not fit is counted as discarded and reported.
@@ -207,6 +207,7 @@ A separate type "TimescaleDB (PostgreSQL)" for PostgreSQL with the TimescaleDB e
 * Tables are split into time sections (hypertable, without the `id` column) and older sections are compressed by the database in the background once a whole section is old enough.
 * **Space:** 10–15 instead of 184 bytes per value measured (864,000 values, 40 variables, row layout); history is as fast or faster.
 * **Docker image:** `timescale/timescaledb:latest-pg18`. The `-oss` edition cannot compress; the connection test points this out. The collector enables the extension in the database itself if the user is allowed to.
+* **"must be preloaded":** if the server does not load the extension (e.g. the data folder was created with an image without TimescaleDB), the connection test names the cause and the command needed (`ALTER SYSTEM SET shared_preload_libraries = 'timescaledb';`, then restart the database container).
 * **Existing tables** of type "PostgreSQL" that already contain values are not converted automatically. Either choose another table name or run once while writing is stopped (back up first, locks the table):
 
 ```sql
@@ -241,6 +242,26 @@ SELECT create_hypertable('messwerte', 'zeit', chunk_time_interval => INTERVAL '7
 | Hourly averages from (days, 0 = off) | `365` |  |
 | Delete after (days, 0 = never) | `0` | Deletes all values of this target that are older |
 <!-- /AUTO -->
+
+## Copying old values
+
+When you switch databases (e.g. from InfluxDB to TimescaleDB, or from the internal database to SQL Server), the collector copies the existing values. Source and target can be any database type on this page, SQL in row and column format. Only an admin can start and stop it.
+
+1. Create the new database. The source must still be configured as well.
+2. Tab **Databases** → select the **target** → card **Copy old values**.
+3. Choose the **Source**, optionally **Values from** (empty = all), then **Preview**: number of values per connection and measurement, time range and warnings. The preview writes nothing.
+4. **Start copying**. Progress and counts are shown in the same card.
+
+* **Runs in the background**, the collector keeps writing. The source is only read.
+* **What is copied:** everything the collector has written, including deleted or renamed variables. Other data in the same database is not. The most recent minute is left out; a later second run fetches new values.
+* **No duplicates:** values that already exist are skipped, even if both databases are written in parallel. After **Stop**, a lost connection or a restart it continues at the same point. *Compare everything again* also re-checks periods already copied. On errors a section is tried up to 8 times, then the copy aborts with a message.
+* **Unit:** taken from the source, otherwise from the variable's current setting.
+* **Retention:** [downsampling](retention.md) of both databases pauses meanwhile. If the target has confirmed downsampling, it afterwards applies to the copied values too; values older than *Delete after* are not copied. TimescaleDB compresses finished chunks right away.
+* **Boolean values** are stored as 1/0 in SQL databases. When copying to InfluxDB they become booleans again if the variable already exists as boolean in the target or is currently being read. Values whose data type does not fit the target are skipped, counted and explained.
+* **Column format with one shared table** stores no measurement and only shortened names. The collector adds both from the configuration; for deleted connections the connection and column names are used.
+* **Internal database as target:** if the maximum size is not sufficient, the copy does not start, because the oldest values would be deleted again.
+* Measured 18,000 to 56,000 values/s, depending on the pair of databases.
+* The state is also available via `GET /api/v1/migration` ([REST API](api.md)) and `get_migration` ([MCP](mcp.md)).
 
 ## Database utilization
 

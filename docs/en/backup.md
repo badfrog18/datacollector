@@ -1,6 +1,6 @@
 # Configuration backup
 
-Tab **Backup** (admin only). The complete configuration (`collector.db`) is backed up: connections, variables, databases, users, API tokens, views, dashboards, reports, device templates, notifications and alarms. The measured values themselves are in the databases and are not included.
+Tab **Backup** (admin only). The complete configuration (`collector.db`) is backed up: connections, variables, databases, users, API tokens, views, dashboards, reports, device templates, notifications and alarms. The measured values themselves are in the databases and are not included. Neither is the [log of errors and warnings](diagnostics.md#errors-and-warnings) (`log.db`). The audit log is included; a longer [retention](diagnostics.md#log-retention) makes backups larger.
 
 ## Automatic
 

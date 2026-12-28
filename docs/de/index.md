@@ -16,7 +16,7 @@ Der Datencollector liest Werte aus Steuerungen, Wechselrichtern, Wallboxen, Zäh
 
 | Thema | Inhalt |
 |---|---|
-| [Datenbanken](databases.md) | InfluxDB und SQL, Tabellen- und Spaltenformat, Rechte |
+| [Datenbanken](databases.md) | InfluxDB und SQL, Tabellen- und Spaltenformat, Rechte, alte Werte übernehmen |
 | [Schreiben und Puffer](writing.md) | Nur bei Änderung, Totzone, Puffer bei Ausfall, Massenänderungen, CSV |
 | [Verlauf und Ansichten](history.md) | Diagramme, Zoom, CSV, voreingestellte Ansichten für Betrachter |
 | [Android-App](android.md) | Dashboard, Widget und Alarm-Benachrichtigungen auf dem Handy, Kopplung per QR-Code |
@@ -27,7 +27,7 @@ Der Datencollector liest Werte aus Steuerungen, Wechselrichtern, Wallboxen, Zäh
 | [Benutzer und Anmeldung](users.md) | Rollen, Active Directory, Notfall-Zugang |
 | [Grafana-Dashboards](grafana.md) | Fertige Dashboards für InfluxDB, PostgreSQL, MariaDB, MSSQL |
 | [Benachrichtigung](notifications.md) | E-Mail, Telegram, Pushover, ntfy … bei Störungen, Grenzwert-Alarmen und Anomalie-Erkennung |
-| [Verbindungstest und Diagnose](diagnostics.md) | Stufentest DNS → Port → Protokoll, Lesedauern, Schreibraten, letzte Fehler |
+| [Verbindungstest und Diagnose](diagnostics.md) | Stufentest DNS → Port → Protokoll, Lesedauern, Schreibraten, Log der Fehler und Warnungen |
 | [Health-Check und Prometheus](monitoring.md) | `/health`, `/metrics`, Uptime Kuma, Docker-HEALTHCHECK |
 | [Konfig-Sicherung](backup.md) | Tägliche Sicherung, Wiederherstellen, zusätzlich auf SMB, S3 oder WebDAV |
 | [REST-API und Tokens](api.md) | `/api/v1`, API-Tokens, OpenAPI-Doku unter `/api-docs` |

@@ -35,7 +35,7 @@ Reiter **Diagnose** (Admin und Bearbeiter), aktualisiert sich alle 5 s:
 Das Log übersteht Neustarts und Updates. Es hält fest, welche Verbindung, Variable oder Datenbank wann welchen Fehler hatte, dazu Warnungen des Programms und dessen Starts. Spalten: Beginn, Ende (oder *besteht*), Stufe, Quelle, Variable, Anzahl, Meldung.
 
 * **Filter:** Quelle, Stufe (Fehler, Warnung, Info), Suchtext in Variable oder Meldung, *Nur bestehende*. *Mehr anzeigen* lädt weitere Einträge (bis 1000 in der Tabelle).
-* **Wiederholungen** ergeben einen Eintrag mit Beginn, Ende und Anzahl; kommt der Fehler innerhalb von 10 Minuten wieder, wird er fortgesetzt. Fällt eine ganze Verbindung aus, steht nur die Verbindung im Log, nicht jede Variable.
+* **Wiederholungen** ergeben einen Eintrag mit Beginn, Ende und Anzahl; kommt der Fehler innerhalb von 10 Minuten wieder, wird er fortgesetzt. Wechselt der Fehlertext einer Variable ständig, entstehen höchstens 5 neue Einträge in 10 Minuten, danach zählt der letzte weiter. Fällt eine ganze Verbindung aus, steht nur die Verbindung im Log, nicht jede Variable.
 * **Export:** *XML exportieren* und *TXT exportieren* liefern alle Einträge zum gewählten Filter, Zeiten in der Zeitzone des Browsers. Für Skripte mit [API-Token](api.md): `GET /api/log/export?format=xml` (oder `txt`).
 * **Speicherort:** `log.db` neben der `collector.db`, nicht Teil der [Sicherung](backup.md). Passwörter und Tokens in Adressen werden entfernt.
 * Schnittstellen: `GET /api/v1/log` ([REST-API](api.md)) und `get_log` ([MCP](mcp.md)).

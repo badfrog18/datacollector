@@ -35,7 +35,7 @@ Tab **Diagnostics** (admin and editor), refreshes every 5 s:
 The log survives restarts and updates. It records which connection, variable or database had which error and when, plus warnings of the program and its starts. Columns: start, end (or *active*), level, source, variable, count, message.
 
 * **Filter:** source, level (error, warning, info), search text in variable or message, *Active only*. *Show more* loads more entries (up to 1000 in the table).
-* **Repetitions** make one entry with start, end and count; if the error returns within 10 minutes, the entry is continued. If a whole connection fails, only the connection is logged, not every variable.
+* **Repetitions** make one entry with start, end and count; if the error returns within 10 minutes, the entry is continued. If the error text of a variable keeps changing, at most 5 new entries are created in 10 minutes, after that the last one keeps counting. If a whole connection fails, only the connection is logged, not every variable.
 * **Export:** *Export XML* and *Export TXT* return all entries matching the filter, times in the browser's time zone. For scripts with an [API token](api.md): `GET /api/log/export?format=xml` (or `txt`).
 * **Storage:** `log.db` next to `collector.db`, not part of the [backup](backup.md). Passwords and tokens in addresses are removed.
 * Interfaces: `GET /api/v1/log` ([REST API](api.md)) and `get_log` ([MCP](mcp.md)).

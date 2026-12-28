@@ -521,7 +521,7 @@ def log_query(kind="", connection=None, variable="", level="", search="", start=
 
 @router.get("/log", response_model=Log, summary="Log of errors and warnings",
             description="Persistent log of connections, variables, databases and the program itself; survives restarts. A problem that "
-                        "repeats every read cycle is one entry with start, last occurrence, end and count. Entries are kept for 90 days.")
+                        "repeats every read cycle is one entry with start, last occurrence, end and count. Entries are kept for 90 days unless an admin changed it.")
 def log_list(kind: str = Query("", description="connection | database | program (all if empty)"),
              connection: Optional[str] = Query(None, description="Connection id or name"),
              variable: str = Query("", description="Variable name"),

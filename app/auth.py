@@ -19,7 +19,7 @@ import secrets
 import sys
 import time
 
-from . import store
+from . import eventlog, store
 
 log = logging.getLogger("datacollector.auth")
 
@@ -753,17 +753,37 @@ def audit(username, action, detail=""):
         with store._lock:
             store.db().execute("INSERT INTO audit(ts,username,action,detail) VALUES(?,?,?,?)",
                                (time.time(), _storable(username), action, _storable(detail[:500])))
-            # höchstens 5000 Einträge behalten
-            store.db().execute("DELETE FROM audit WHERE id <= (SELECT MAX(id) FROM audit) - 5000")
+            store.db().execute("DELETE FROM audit WHERE id <= (SELECT MAX(id) FROM audit) - ?", (eventlog.keep()["audit_max"],))
             store.db().commit()
     except Exception:
         log.exception("Änderungsprotokoll")
+
+
+def prune_audit():
+    """Aufbewahrung des Änderungsprotokolls durchsetzen (stündlich und nach einer Änderung der Einstellung)."""
+    k = eventlog.keep()
+    with store._lock:
+        if k["audit_days"]:
+            store.db().execute("DELETE FROM audit WHERE ts < ?", (time.time() - k["audit_days"] * 86400,))
+        store.db().execute("DELETE FROM audit WHERE id <= (SELECT MAX(id) FROM audit) - ?", (k["audit_max"],))
+        store.db().commit()
 
 
 def list_audit(limit=300):
     """Letzte Einträge des Änderungsprotokolls, neueste zuerst."""
     with store._lock:
         return [dict(r) for r in store.db().execute("SELECT * FROM audit ORDER BY id DESC LIMIT ?", (limit,))]
+
+
+def export_audit(fmt: str, version: str, tz: str = "", lang: str = "de") -> bytes:
+    """Ganzes Änderungsprotokoll als XML oder Text."""
+    from . import i18n, logexport
+    c, rows = logexport.Clock(tz), list_audit(eventlog.keep()["audit_max"])
+    if fmt == "xml":
+        return logexport.xml("audit", version, c, len(rows), ((r["id"], [
+            ("time", c.iso(r["ts"])), ("user", r["username"]), ("action", r["action"]), ("detail", r["detail"] or None)]) for r in rows))
+    return logexport.txt("Änderungsprotokoll", version, c, lang, ("Zeit", "Benutzer", "Aktion", "Details"),
+                         [[c.text(r["ts"]), r["username"], i18n.tr(r["action"], lang), r["detail"]] for r in rows])
 
 
 # ---------- Kommandozeile ----------

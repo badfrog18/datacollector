@@ -7,6 +7,7 @@ from __future__ import annotations
 import csv
 import io
 import logging
+import re
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
@@ -283,6 +284,23 @@ async def ets_import(cid: int, request: Request, filename: str = ""):
     return {"ok": True, "items": units.fill(ets_items(entries))}
 
 
+# Zellen, die ein Tabellenprogramm als Formel ausführen würde (Zahlen mit Vorzeichen sind keine). Der Export stellt ein
+# Hochkomma davor, der Import entfernt es wieder.
+_CSV_FORMULA = re.compile(r"'*[=+\-@\t\r]")
+_CSV_NUMBER = re.compile(r"[+-]?[\d.,]+([eE][+-]?\d+)?")
+
+
+def _csv_cell(x):
+    """Zelle für den Export, ohne Wirkung als Formel."""
+    s = str(x)
+    return "'" + s if _CSV_FORMULA.match(s) and not _CSV_NUMBER.fullmatch(s) else x
+
+
+def _csv_text(x):
+    """Zelle aus dem Import, ohne das Hochkomma aus _csv_cell()."""
+    return x[1:] if isinstance(x, str) and x[:1] == "'" and _CSV_FORMULA.match(x) else x
+
+
 @router.get("/api/connections/{cid}/variables.csv")
 def export_vars_csv(cid: int):
     """Variablen als CSV für Excel: Semikolon, Dezimalkomma und BOM, damit Umlaute stimmen."""
@@ -292,15 +310,15 @@ def export_vars_csv(cid: int):
         keys += [k for k in v["params"] if k not in keys]
     buf = io.StringIO()
     w = csv.writer(buf, delimiter=";")
-    w.writerow(CSV_BASE + keys)
+    w.writerow([_csv_cell(k) for k in CSV_BASE + keys])
     for v in store.list_variables(cid):
         wr = v.get("write") or {}
-        w.writerow([v["name"], 1 if v["enabled"] else 0, str(v["scale"]).replace(".", ","), str(v["offset"]).replace(".", ","),
+        w.writerow([_csv_cell(x) for x in [v["name"], 1 if v["enabled"] else 0, str(v["scale"]).replace(".", ","), str(v["offset"]).replace(".", ","),
                     v["measurement"], ",".join(f"{k}={x}" for k, x in (v.get("tags") or {}).items()),
                     {"immer": "immer", "aenderung": "aenderung"}.get(wr.get("mode"), ""),
                     str(wr.get("deadband", "")).replace(".", ","), wr.get("heartbeat_s", ""), dbquery.unit_of(v),
                     str(v.get("interval_s") or "").replace(".", ","), wr.get("condition", "")]
-                   + [v["params"].get(k, "") for k in keys])
+                   + [v["params"].get(k, "") for k in keys]])
     name = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in c["name"])
     return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": f'attachment; filename="variablen_{name}.csv"'})
@@ -334,6 +352,7 @@ async def import_vars_csv(cid: int, request: Request):
     created = updated = 0
     errors = []
     for n, r in enumerate(rows, start=2):
+        r = {_csv_text(k): _csv_text(x) for k, x in r.items()}
         name = (r.get("name") or "").strip()
         if not name:
             continue

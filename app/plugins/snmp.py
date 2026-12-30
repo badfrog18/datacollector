@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 
 from .base import ConnectionPlugin, Field, timeout_s
@@ -51,6 +52,19 @@ def _convert(val, dtype):
                     raise ValueError(f"Keine Zahl: {txt!r}")
         return txt
     return val.prettyPrint()
+
+
+_OID = re.compile(r"\d+(\.\d+)+")
+
+
+def _oid(text) -> str:
+    """OID aus Zahlen. Bei anderem Text sucht pysnmp ein gleichnamiges MIB-Modul und führt es aus."""
+    oid = str(text or "").strip().lstrip(".")
+    if not oid:
+        raise ValueError("OID fehlt")
+    if len(oid) > 1000 or not _OID.fullmatch(oid):
+        raise ValueError("OID nur als Zahlen, z. B. 1.3.6.1.2.1.1.3.0")
+    return oid
 
 
 class SnmpPlugin(ConnectionPlugin):
@@ -153,11 +167,10 @@ class SnmpPlugin(ConnectionPlugin):
         """In Gruppen lesen; schlägt eine wegen einer fehlenden OID fehl, wird diese Gruppe einzeln gelesen."""
         out, todo = {}, []
         for v in variables:
-            oid = str(v.get("oid") or "").strip().lstrip(".")
-            if not oid:
-                out[v["id"]] = ValueError("OID fehlt")
-            else:
-                todo.append((v, oid))
+            try:
+                todo.append((v, _oid(v.get("oid"))))
+            except ValueError as e:
+                out[v["id"]] = e
         for i in range(0, len(todo), CHUNK):
             chunk = todo[i:i + CHUNK]
             try:
@@ -380,7 +393,7 @@ class SnmpPlugin(ConnectionPlugin):
 
     def _browse_raw(self):
         """Alle OIDs unterhalb von browse_root ohne Deutung auflisten."""
-        root = (self.params.get("browse_root") or "1.3.6.1.2.1").strip().lstrip(".")
+        root = _oid(self.params.get("browse_root") or "1.3.6.1.2.1")
         items = []
         for o, val in self._walk(root, MAX_BROWSE * 3).items():
             if o.startswith(SKIP_PREFIXES):

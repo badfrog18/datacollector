@@ -592,8 +592,9 @@ async def browse_connection(connection: Annotated[str, Field(description="Connec
                             limit: Annotated[int, Field(ge=1, le=MAX_LIST)] = 200) -> Any:
     """Search the device for available variables (only types with browse support). Each item has the params to pass
     to add_variables."""
-    _user()
+    u = _user()
     c = api_v1._conn(connection)
+    _ctx["sql_guard"](_req(u), c["type"])   # SQL-Quelle: Tabellen und Spalten nur für Admins
     if not _ctx["registry"][c["type"]].supports_browse:
         raise ToolError("This connection type cannot browse")
     items = await run_probe(_ctx["browse"], c)

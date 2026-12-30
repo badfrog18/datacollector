@@ -13,6 +13,7 @@ ADDRESS_KEYS = {
     "host", "port", "url", "base_url", "server", "instance", "webhook", "endpoint", "serial_port",
     "tls", "sslmode", "verify_tls", "tls_ca", "tls_fingerprint", "security", "security_mode", "security_policy",
     "protocol", "mode", "auth", "version", "database", "knxkeys_file", "secure", "ssl_ca",
+    "generation",   # Shelly: entscheidet zwischen Digest und Basic (Passwort lesbar)
 }
 
 

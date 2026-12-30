@@ -225,9 +225,10 @@ async def test_conn(cid: int):
 
 
 @router.post("/api/connections/{cid}/browse")
-async def browse_conn(cid: int):
+async def browse_conn(cid: int, request: Request):
     """Variablen am Gerät suchen. Eigene Modbus-Vorlagen beantwortet der Collector selbst, ohne das Gerät zu fragen."""
     c = common.conn_or_404(cid)
+    common.sql_guard(request, c["type"])   # zeigt alle Tabellen und Spalten der Datenbank
     if not _plugin_of(c).supports_browse:
         raise HTTPException(400, "Dieser Verbindungstyp kann nicht durchsuchen")
     tname = str(c["params"].get("template") or "")

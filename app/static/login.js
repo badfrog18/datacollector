@@ -9,10 +9,12 @@ f.onsubmit = async e => {
     body: JSON.stringify({username: f.username.value, password: f.password.value})});
   const d = await r.json().catch(() => ({}));
   if (!r.ok) { err.textContent = d.detail || "Anmeldung fehlgeschlagen"; f.password.select(); return; }
-  // Rücksprung nur auf Pfade dieser Seite (kein „//fremde.seite“), sonst wäre ein Link auf eine fremde Seite
-  // möglich.
+  // Rücksprung nur auf Pfade dieser Seite, sonst wäre ein Link auf eine fremde Seite möglich. Der Browser löst die
+  // Adresse selbst auf: Er lässt z. B. Tabs weg, aus „/<Tab>/fremde.seite“ würde sonst „//fremde.seite“.
   const next = new URLSearchParams(location.search).get("next");
-  location.href = next && /^\/(?![\/\\])/.test(next) && d.role !== "betrachter" ? next : d.home;
+  let to = null;
+  try { to = next && next.startsWith("/") ? new URL(next, location.origin) : null; } catch { /* ungültig: Startseite */ }
+  location.href = to && to.origin === location.origin && d.role !== "betrachter" ? to.href : d.home;
 };
 fetch("/api/login-info").then(r => r.json()).then(d => { document.getElementById("ldapHint").hidden = !d.ldap; }).catch(() => {});
 // Schon angemeldet: gleich weiter. Noch kein Benutzer angelegt: zur Ersteinrichtung.

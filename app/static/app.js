@@ -1082,7 +1082,7 @@ async function loadNotify() {
   f.elements.db_warn_pct.value = NOTIFY.db_warn_pct;
   const langs = (await api("/api/i18n")).languages;
   f.elements.lang.innerHTML = Object.entries(langs).map(([k, n]) => `<option value="${esc(k)}"${k === (NOTIFY.lang || "de") ? " selected" : ""}>${esc(n)}</option>`).join("");
-  $("#channelList").innerHTML = NOTIFY.channels.map(c => `<tr data-id="${c.id}">
+  $("#channelList").innerHTML = NOTIFY.channels.map(c => `<tr data-id="${esc(c.id)}">
       <td><input type="checkbox" class="chEn"${c.enabled ? " checked" : ""}></td><td>${esc(c.name)}</td>
       <td>${esc(NOTIFY.channel_types[c.type]?.label || c.type)}</td>
       <td><button class="chTest">Testen</button> <button class="chEdit">Bearbeiten</button> <button class="chDel danger">✕</button></td></tr>`).join("")
@@ -1090,7 +1090,7 @@ async function loadNotify() {
   $$("#channelList tr[data-id]").forEach(tr => {
     const c = NOTIFY.channels.find(x => x.id === tr.dataset.id);
     $(".chEdit", tr).onclick = () => editChannel(c);
-    $(".chDel", tr).onclick = async () => { if (confirm(`Kanal "${c.name}" löschen?`)) { await api(`/api/notify/channels/${c.id}`, {method: "DELETE"}); loadNotify(); } };
+    $(".chDel", tr).onclick = async () => { if (confirm(`Kanal "${c.name}" löschen?`)) { await api(`/api/notify/channels/${encodeURIComponent(c.id)}`, {method: "DELETE"}); loadNotify(); } };
     $(".chEn", tr).onchange = async e => { await api("/api/notify/channels", {method: "POST", body: {...c, enabled: e.target.checked}}); loadNotify(); };
     $(".chTest", tr).onclick = async e => {
       e.target.disabled = true; $("#notifyMonitor").textContent = "Sende Testnachricht …";

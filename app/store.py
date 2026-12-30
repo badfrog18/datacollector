@@ -5,6 +5,7 @@ import json
 import logging
 import math
 import os
+import re
 import sqlite3
 import threading
 import time
@@ -522,6 +523,16 @@ def export_all():
             **({"dashboard_images": imgs} if imgs else {})}
 
 
+def _clean_channels(cfg):
+    """Benachrichtigung aus einem Export: Kanal-IDs landen in Adressen der Oberfläche, ungültige bekommen eine neue."""
+    import uuid
+    if not isinstance(cfg, dict):
+        return {}
+    chans = [c for c in cfg.get("channels") or [] if isinstance(c, dict)]
+    return {**cfg, "channels": [c if re.fullmatch(r"[0-9A-Za-z_-]{1,32}", str(c.get("id") or "")) else
+                                {**c, "id": uuid.uuid4().hex[:8]} for c in chans]}
+
+
 def import_all(data, replace=False):
     """Konfiguration aus einem Export übernehmen. IDs werden neu vergeben und Verweise umgeschrieben; mit
     replace fallen vorhandene Verbindungen vorher weg."""
@@ -531,7 +542,7 @@ def import_all(data, replace=False):
             db().commit()
             _vars_changed()
         if data.get("notify") and not get_setting("notify"):
-            set_setting("notify", data["notify"])
+            set_setting("notify", _clean_channels(data["notify"]))
         id_map, var_map = {}, {}
         for t in data.get("targets", []):
             old = t.pop("id", None)

@@ -60,20 +60,13 @@ class LoginIn(BaseModel):
 async def api_login(li: LoginIn, request: Request):
     """Anmelden mit Benutzer und Passwort. Fehlversuche zählen je IP-Adresse und je Benutzer."""
     ip = guard.client_ip(request)
-    ukey = auth.user_lock_key(li.username)
-    for key in (f"ip:{ip}", ukey):
-        wait = auth.locked(key)
-        if wait:
-            raise HTTPException(429, f"Zu viele Fehlversuche. Bitte in {int(wait // 60) + 1} min erneut versuchen.")
     try:
-        u = await run_in_threadpool(auth.login, li.username, li.password)
+        u = await run_in_threadpool(auth.login_limited, li.username, li.password, f"ip:{ip}")
+    except auth.LoginLocked as e:
+        raise HTTPException(429, f"Zu viele Fehlversuche. Bitte in {int(e.wait // 60) + 1} min erneut versuchen.")
     except auth.LoginError as e:
-        auth.failed(f"ip:{ip}")
-        auth.failed(ukey)
         await run_in_threadpool(auth.audit, li.username.strip()[:60] or "?", "Anmeldung fehlgeschlagen", f"{ip}: {e}")
-        raise HTTPException(401, str(e))
-    # IP-Zähler bleibt stehen (läuft nach 5 min ab): ein gültiges Zweitkonto hebt die Sperre nicht auf
-    auth.cleared(ukey)
+        raise HTTPException(401, e.public)
     if u["id"] == 0:  # Notfall-Admin aus WEBUI_PASSWORD: Datensatz anlegen bzw. wieder freischalten
         ex = auth.get_user(username=u["username"])
         if ex is None:

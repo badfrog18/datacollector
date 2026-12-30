@@ -123,7 +123,9 @@ class ShellyPlugin(_HttpBase):
                    "Variablen suchen listet alle Messwerte, z. B. switch:0.apower oder emeters[0].power.")
     connection_fields = [
         Field("host", "IP-Adresse", required=True),
-        Field("generation", "Generation", "select", "automatisch", options=["automatisch", "Gen1", "Gen2+"]),
+        Field("generation", "Generation", "select", "automatisch", options=["automatisch", "Gen1", "Gen2+"],
+              help="Mit Passwort am besten fest wählen: Sonst bestimmt die Antwort des Geräts, wie es gesendet wird "
+                   "(Gen1 lesbar, Gen2+ nur als Prüfsumme)."),
         Field("username", "Benutzer", help="Gen2+: immer 'admin'. Leer = kein Passwortschutz"),
         Field("password", "Passwort", "password"),
         Field("timeout", "Timeout (s)", "number", 5),

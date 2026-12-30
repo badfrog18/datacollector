@@ -52,6 +52,7 @@
         "options": []
       },
       {
+        "skipUrlSync": true,
         "name": "tabelle",
         "label": "Tabelle",
         "type": "textbox",
@@ -172,6 +173,7 @@
         "options": []
       },
       {
+        "skipUrlSync": true,
         "name": "tz",
         "label": "Zeitzone",
         "type": "textbox",
@@ -376,7 +378,7 @@
           },
           "editorMode": "code",
           "rawQuery": true,
-          "rawSql": "SELECT time, metric, value FROM (\n  SELECT tag AS time, CONCAT(verbindung, ' · ', feld, ' ', COALESCE(einheit, '')) AS metric,\n    mx - LAG(mx) OVER (PARTITION BY verbindung, feld ORDER BY tag) AS value\n  FROM (SELECT date_trunc('day', zeit AT TIME ZONE '${tz}') AT TIME ZONE '${tz}' AS tag, verbindung, feld, MAX(wert_num) AS mx, MAX(einheit) AS einheit\n        FROM ${tabelle}\n        WHERE zeit >= $__timeFrom()::timestamptz - INTERVAL '1 day' AND zeit <= $__timeTo() AND measurement IN (${measurement}) AND verbindung IN (${verbindung}) AND feld IN (${zaehler})\n        GROUP BY date_trunc('day', zeit AT TIME ZONE '${tz}') AT TIME ZONE '${tz}', verbindung, feld) d\n) x\nWHERE value IS NOT NULL\nORDER BY 1",
+          "rawSql": "SELECT time, metric, value FROM (\n  SELECT tag AS time, CONCAT(verbindung, ' · ', feld, ' ', COALESCE(einheit, '')) AS metric,\n    mx - LAG(mx) OVER (PARTITION BY verbindung, feld ORDER BY tag) AS value\n  FROM (SELECT date_trunc('day', zeit AT TIME ZONE ${tz:sqlstring}) AT TIME ZONE ${tz:sqlstring} AS tag, verbindung, feld, MAX(wert_num) AS mx, MAX(einheit) AS einheit\n        FROM ${tabelle}\n        WHERE zeit >= $__timeFrom()::timestamptz - INTERVAL '1 day' AND zeit <= $__timeTo() AND measurement IN (${measurement}) AND verbindung IN (${verbindung}) AND feld IN (${zaehler})\n        GROUP BY date_trunc('day', zeit AT TIME ZONE ${tz:sqlstring}) AT TIME ZONE ${tz:sqlstring}, verbindung, feld) d\n) x\nWHERE value IS NOT NULL\nORDER BY 1",
           "format": "time_series"
         }
       ],

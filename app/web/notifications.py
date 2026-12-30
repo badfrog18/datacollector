@@ -40,7 +40,7 @@ class NotifySettings(BaseModel):
 
 
 class ChannelIn(BaseModel):
-    id: str | None = None
+    id: str | None = PField(None, max_length=32, pattern=r"^[0-9A-Za-z_-]*$")
     name: str
     type: str
     enabled: bool = True

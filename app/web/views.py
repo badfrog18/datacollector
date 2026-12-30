@@ -95,6 +95,16 @@ async def views_history(vid: int, r: ViewRange, request: Request):
     v = next((x for x in auth.views_for(guard.user_of(request)) if x["id"] == vid), None)
     if not v:
         raise HTTPException(404, "Ansicht nicht gefunden oder nicht freigegeben")
+    try:
+        return await _view_data(v, r, request)
+    except HTTPException as e:
+        if guard.user_of(request)["role"] == "betrachter":
+            raise HTTPException(e.status_code, dbquery.viewer_text(str(e.detail)), e.headers) from None
+        raise
+
+
+async def _view_data(v: dict, r: ViewRange, request: Request):
+    """Daten einer Ansicht abfragen (Rechte sind geprüft)."""
     groups = {}
     for i, it in enumerate(v["items"]):
         groups.setdefault((it["c"], it["m"]), []).append((i, it["f"]))

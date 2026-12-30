@@ -52,6 +52,7 @@
         "options": []
       },
       {
+        "skipUrlSync": true,
         "name": "tabelle",
         "label": "Table",
         "type": "textbox",
@@ -172,6 +173,7 @@
         "options": []
       },
       {
+        "skipUrlSync": true,
         "name": "tz",
         "label": "Time zone",
         "type": "textbox",
@@ -376,7 +378,7 @@
           },
           "editorMode": "code",
           "rawQuery": true,
-          "rawSql": "SELECT time, metric, value FROM (\n  SELECT tag AS time, CONCAT(verbindung, ' · ', feld, ' ', COALESCE(einheit, '')) AS metric,\n    mx - LAG(mx) OVER (PARTITION BY verbindung, feld ORDER BY tag) AS value\n  FROM (SELECT COALESCE(CONVERT_TZ(DATE(CONVERT_TZ(zeit, '+00:00', '${tz}')), '${tz}', '+00:00'), DATE(zeit)) AS tag, verbindung, feld, MAX(wert_num) AS mx, MAX(einheit) AS einheit\n        FROM ${tabelle}\n        WHERE zeit >= $__timeFrom() - INTERVAL 1 DAY AND zeit <= $__timeTo() AND measurement IN (${measurement}) AND verbindung IN (${verbindung}) AND feld IN (${zaehler})\n        GROUP BY COALESCE(CONVERT_TZ(DATE(CONVERT_TZ(zeit, '+00:00', '${tz}')), '${tz}', '+00:00'), DATE(zeit)), verbindung, feld) d\n) x\nWHERE value IS NOT NULL\nORDER BY 1",
+          "rawSql": "SELECT time, metric, value FROM (\n  SELECT tag AS time, CONCAT(verbindung, ' · ', feld, ' ', COALESCE(einheit, '')) AS metric,\n    mx - LAG(mx) OVER (PARTITION BY verbindung, feld ORDER BY tag) AS value\n  FROM (SELECT COALESCE(CONVERT_TZ(DATE(CONVERT_TZ(zeit, '+00:00', ${tz:sqlstring})), ${tz:sqlstring}, '+00:00'), DATE(zeit)) AS tag, verbindung, feld, MAX(wert_num) AS mx, MAX(einheit) AS einheit\n        FROM ${tabelle}\n        WHERE zeit >= $__timeFrom() - INTERVAL 1 DAY AND zeit <= $__timeTo() AND measurement IN (${measurement}) AND verbindung IN (${verbindung}) AND feld IN (${zaehler})\n        GROUP BY COALESCE(CONVERT_TZ(DATE(CONVERT_TZ(zeit, '+00:00', ${tz:sqlstring})), ${tz:sqlstring}, '+00:00'), DATE(zeit)), verbindung, feld) d\n) x\nWHERE value IS NOT NULL\nORDER BY 1",
           "format": "time_series"
         }
       ],

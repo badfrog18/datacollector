@@ -150,11 +150,19 @@ window.DCChart = (() => {
     return plots;
   }
 
+  // Name als CSV-Zelle: Trennzeichen in Anführungszeichen, und ein Hochkomma vor allem, was das Tabellenprogramm sonst
+  // als Formel ausführt.
+  function csvCell(s) {
+    s = String(s);
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+    return /[;"\r\n]/.test(s) ? '"' + s.replaceAll('"', '""') + '"' : s;
+  }
+
   // Angezeigte Werte als CSV: Semikolon und BOM, damit Excel Spalten und Umlaute richtig erkennt.
   function csv(filename, head, keys, series) {
     const data = align(keys, series, 0);
     const rows = data[0].map((t, i) => [new Date(t * 1000).toISOString(), ...keys.map((_, j) => data[j + 1][i] ?? "")].join(";"));
-    const blob = new Blob(["﻿" + head.join(";") + "\n" + rows.join("\n")], {type: "text/csv"});
+    const blob = new Blob(["﻿" + head.map(csvCell).join(";") + "\n" + rows.join("\n")], {type: "text/csv"});
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob); a.download = filename; a.click();
   }
@@ -243,7 +251,7 @@ window.DCChart = (() => {
     const first = bars[items[0].k] || [];
     const rows = first.map((b, i) => [new Date(b[0] * 1000).toISOString(), new Date(b[1] * 1000).toISOString(),
       ...items.flatMap(s => { const x = (bars[s.k] || [])[i] || []; return [x[2] ?? "", x[3] ?? "", x[4] ?? ""]; })].join(";"));
-    const blob = new Blob(["\ufeff" + head.join(";") + "\n" + rows.join("\n")], {type: "text/csv"});
+    const blob = new Blob(["\ufeff" + head.map(csvCell).join(";") + "\n" + rows.join("\n")], {type: "text/csv"});
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob); a.download = filename; a.click();
   }

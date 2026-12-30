@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import math
+import re
 import time
 import types
 
@@ -139,6 +140,12 @@ def http_error(e: Exception) -> HTTPException:
     if isinstance(e, TimeoutError):
         return HTTPException(504, "Abfrage dauert zu lange (Gesamtfrist 60 s) – Zeitraum oder Variablen eingrenzen")
     return HTTPException(400, _db_err(e))
+
+
+def viewer_text(text: str) -> str:
+    """Fehlertext für Betrachter: Meldungen des Datenbanktreibers („OperationalError: …“) nennen Server, Port und
+    Benutzer, dafür steht ein allgemeiner Satz. Eigene Meldungen bleiben."""
+    return "Datenbank-Abfrage fehlgeschlagen (Einzelheiten sehen Admin und Bearbeiter)" if re.match(r"\w+: ", text) else text
 
 
 def _db_err(e: Exception) -> str:

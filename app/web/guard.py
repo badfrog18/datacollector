@@ -190,15 +190,11 @@ def current_user(request: Request):
         # setzt ein gültiges Zweitkonto (z. B. Betrachter) das Raten auf andere Konten immer wieder zurück.
         ip = client_ip(request)
         ip_key, user_key = f"basic:{ip}", auth.user_lock_key(name)
-        if auth.locked(ip_key) or auth.locked(user_key):
-            return None
         try:
-            u = auth.login(name, pw)
-            auth.cleared(user_key)
-            return u
+            return auth.login_limited(name, pw, ip_key)
+        except auth.LoginLocked:
+            return None
         except auth.LoginError:
-            auth.failed(ip_key)
-            auth.failed(user_key)
             if auth.locked(ip_key) or auth.locked(user_key):
                 _basic_lock_log(ip, name)
     return None

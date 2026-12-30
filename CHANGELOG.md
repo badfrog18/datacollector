@@ -4,6 +4,10 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.33.0] – 2026-12-30
+
+Sicherheitsrelease mit inkompatiblen Änderungen, siehe BREAKING. Bitte vor dem Update lesen.
+
 ### BREAKING
 - **PostgreSQL und TimescaleDB: kein Klartext-Passwort ohne geprüftes Zertifikat.** Verlangt der Server das Passwort im Klartext, verbindet der Collector nur noch mit SSL `verify-ca` oder `verify-full`, als Datenbank und als Quelle. Sonst könnte sich ein Rechner im Netz als Datenbank ausgeben und das Passwort abfragen.
   - **Betroffen** sind nur Server, die in `pg_hba.conf` für den Collector `password`, `ldap`, `pam` oder `radius` eintragen, bei SSL `disable`, `prefer` oder `require`. `scram-sha-256` (Standard seit PostgreSQL 14) und `md5` laufen unverändert weiter, auch ohne TLS.

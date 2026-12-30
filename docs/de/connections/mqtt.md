@@ -8,6 +8,7 @@ Echt getestet. Der Collector **abonniert** Topics und merkt sich die letzte Nach
 * **Variablen suchen** lauscht 5 s auf dem Topic-Filter (Standard `#`) und listet alle Topics bzw. JSON-Felder mit aktuellem Wert.
 * **Max. Alter:** verhindert, dass alte (z. B. retained) Werte endlos weitergeschrieben werden, wenn ein Gerät offline ist.
 * **TLS:** das Broker-Zertifikat wird geprüft. Eigene CA als PEM in den Datenordner legen und unter *CA-Zertifikat* eintragen (z. B. `/data/mqtt-ca.pem`).
+* **Grenzen je Verbindung:** 64 MB und 50 000 Topics im Speicher, danach fallen die ältesten Nachrichten weg (direkt abonnierte Topics bleiben). Nachrichten über 4 MB werden nicht ausgewertet, die Variable zeigt dann einen Fehler.
 
 ## Beispiele
 

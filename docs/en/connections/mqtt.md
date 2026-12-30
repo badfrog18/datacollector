@@ -8,6 +8,7 @@ Tested on real hardware. The collector **subscribes** to topics and remembers th
 * **Search variables** listens for 5 s on the topic filter (default `#`) and lists all topics or JSON fields with their current value.
 * **Max. age:** prevents old (e.g. retained) values from being written forever when a device is offline.
 * **TLS:** the broker certificate is verified. Put your own CA as PEM into the data folder and enter it as *CA certificate* (e.g. `/data/mqtt-ca.pem`).
+* **Limits per connection:** 64 MB and 50,000 topics in memory, then the oldest messages are dropped (directly subscribed topics stay). Messages over 4 MB are not evaluated; the variable shows an error.
 
 ## Examples
 

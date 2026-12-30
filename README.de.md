@@ -229,11 +229,11 @@ Gilt für alle Versionen (Docker/Unraid, Raspberry Pi, Windows). Die Oberfläche
 | **Betrachter** | nur die freigegebenen Ansichten unter `/ansicht`, Zeitraum frei wählbar |
 
 * Benutzer anlegen, sperren, Passwort zurücksetzen, Rolle ändern; jeder kann sein eigenes Passwort ändern (mind. 8 Zeichen). Passwörter werden nur als Hash gespeichert (PBKDF2-HMAC-SHA256, 600.000 Runden; ältere Hashes werden bei der nächsten Anmeldung umgestellt).
-* Nach 5 Fehlversuchen ist der Benutzername 5 Minuten gesperrt (20 Fehlversuche je IP-Adresse). Sitzungen laufen nach 12 h ohne Nutzung ab (`SESSION_HOURS`).
+* Nach 5 Fehlversuchen ist der Benutzername 5 Minuten gesperrt (20 Fehlversuche je IP-Adresse; der Notfall-Admin ist nur von der Sperre je IP betroffen). Sitzungen laufen nach 12 h ohne Nutzung ab (`SESSION_HOURS`).
 * **Änderungsprotokoll:** Anmeldungen, Fehlversuche und jede Änderung mit Benutzer und Zeit (Standard: die letzten 5000 Einträge, unter *Diagnose* einstellbar), Export als XML/TXT für Admins.
 * Der letzte aktive Admin kann nicht gelöscht, gesperrt oder herabgestuft werden.
 * Skripte/Programme können die API weiter mit HTTP-Basic-Anmeldung (`-u benutzer:passwort`) aufrufen. Im Browser zählt nur die Anmeldeseite: vom Browser gespeicherte Basic-Zugangsdaten (aus älteren Versionen) werden ignoriert, damit *Abmelden* wirkt und fremde Webseiten sie nicht ausnutzen können.
-* **Notfall-Zugang:** `WEBUI_USER`/`WEBUI_PASSWORD` (Unraid-Vorlage, `docker-compose.yml`, `/etc/default/datacollector`) funktionieren immer als Admin, auch wenn die Domäne nicht erreichbar ist. Leer lassen, wenn nicht gebraucht. Passwort vergessen ohne Notfall-Zugang:
+* **Notfall-Zugang:** `WEBUI_USER`/`WEBUI_PASSWORD` (Unraid-Vorlage, `docker-compose.yml`, `/etc/default/datacollector`) funktionieren immer als Admin, auch wenn die Domäne nicht erreichbar ist. Leer lassen, wenn nicht gebraucht. Ein geändertes Passwort ersetzt beim nächsten Start das alte, ein entferntes macht es ungültig (außer es wurde in der Oberfläche ein eigenes gesetzt oder es gibt keinen anderen Admin). Passwort vergessen ohne Notfall-Zugang:
   * Docker: `docker exec datacollector python -m app.auth set-password <benutzer> <neues-passwort>`
   * Raspberry Pi: `sudo -u datacollector env COLLECTOR_DB=/var/lib/datacollector/collector.db /opt/datacollector/venv/bin/python -m app.auth set-password <benutzer> <neues-passwort>` (im Ordner `/opt/datacollector`)
   * Windows: `Datencollector.exe --set-password <benutzer> <neues-passwort>` (beim Dienst als Administrator)
@@ -336,7 +336,7 @@ Eigene Variablen können zwei neue Felder nutzen: **Skalierungsregister (SunSpec
 
 ## Modbus RTU (RS485)
 
-* **Seriell:** USB-RS485-Adapter, Schnittstelle z. B. `/dev/ttyUSB0` (Linux/Pi/Docker) oder `COM3` (Windows); Baudrate, Parität, Stoppbits laut Gerät.
+* **Seriell:** USB-RS485-Adapter, Schnittstelle z. B. `/dev/ttyUSB0` (Linux/Pi/Docker) oder `COM3` (Windows); Baudrate, Parität, Stoppbits laut Gerät. Es sind nur Gerätenamen erlaubt, keine Adressen wie `socket://` oder `rfc2217://`.
 * **RTU über TCP:** für Gateways (z. B. Waveshare, USR), die RTU-Telegramme unverändert über TCP weitergeben. (Gateways, die auf Modbus TCP übersetzen, einfach als *Modbus TCP* anlegen.)
 * Mehrere Geräte am selben Bus: eine Verbindung anlegen und bei den Variablen die **Unit-ID abweichend** setzen. Mehrere Verbindungen auf derselben Schnittstelle sind auch möglich – sie teilen sich den Anschluss und fragen nacheinander ab.
 * **Docker/Unraid:** den Adapter an den Container durchreichen. In der Unraid-Vorlage „Add another Path, Port, Variable, Label or Device“ → *Device* → `/dev/ttyUSB0`. Am besten den stabilen Pfad `/dev/serial/by-id/…` verwenden.
@@ -349,6 +349,7 @@ Eigene Variablen können zwei neue Felder nutzen: **Skalierungsregister (SunSpec
 * **Variablen suchen** lauscht 5 s auf dem Topic-Filter der Verbindung (Standard `#`) und listet alle Topics bzw. JSON-Felder mit aktuellem Wert zum Anhaken.
 * „Max. Alter“ verhindert, dass alte (z. B. retained) Werte endlos weitergeschrieben werden, wenn ein Gerät offline ist.
 * TLS: Broker-Zertifikat wird geprüft. Bei eigener CA/selbstsigniertem Broker die CA als PEM in den Datenordner legen und unter *CA-Zertifikat* eintragen (z. B. `/data/mqtt-ca.pem`).
+* Grenzen je Verbindung: 64 MB und 50 000 Topics im Speicher (danach fallen die ältesten Nachrichten weg, direkt abonnierte Topics bleiben), Nachrichten über 4 MB werden nicht ausgewertet.
 
 ## OPC UA
 
@@ -356,6 +357,7 @@ Eigene Variablen können zwei neue Felder nutzen: **Skalierungsregister (SunSpec
 * **Variablen suchen** durchsucht den Adressraum ab dem Objects-Ordner (oder ab „Suchen ab NodeId“, max. 3000 Variablen).
 * Security: `None` oder `Basic256Sha256` / `Aes128_Sha256_RsaOaep` / `Aes256_Sha256_RsaPss` mit *Sign* bzw. *SignAndEncrypt*; Benutzer/Passwort oder anonym.
 * Bei Security ≠ None erzeugt der Collector ein eigenes Client-Zertifikat (`/data/opcua/client_cert.der`, unter Windows im Datenordner). Viele Server (z. B. S7-1500, KEPServer) lehnen es beim ersten Mal ab – dann im Server unter „abgelehnte Zertifikate“ als vertrauenswürdig markieren.
+* Das Zertifikat des Servers wird dabei beim ersten Verbinden gemerkt und muss danach gleich bleiben. Nach einem gewollten Wechsel den neuen Fingerprint (steht in der Fehlermeldung) ins Feld *Zertifikat-Fingerprint* eintragen.
 * Alle Werte einer Verbindung werden in einer Anfrage gelesen; einzelne fehlerhafte Knoten (z. B. `BadNodeIdUnknown`) blockieren die anderen nicht.
 
 ## KNX
@@ -398,7 +400,7 @@ Zwei Wege, je nach Geschmack auch beide gleichzeitig:
 **USB-Lesekopf / TCP (Typ „Stromzähler (SML/D0-Lesekopf)“)**
 * Protokoll **SML** (die meisten modernen Zähler: eHZ, ISKRA MT175/MT631, EasyMeter, Logarex, Holley) – 9600 Baud 8N1. Am Zähler ggf. die PIN eingeben und „InF on“ setzen, sonst fehlen Leistung und Nachkommastellen.
 * Protokoll **D0 / IEC 62056-21** (ältere Zähler mit Textausgabe) – oft 300 Baud 7E1 mit Abfrage `/?!`.
-* Anschluss seriell (`/dev/ttyUSB0`, `COM4`) oder **TCP** (ser2net, WLAN-Leseköpfe im Transparent-/Bridge-Modus).
+* Anschluss seriell (nur Gerätename wie `/dev/ttyUSB0` oder `COM4`) oder **TCP** (ser2net, WLAN-Leseköpfe im Transparent-/Bridge-Modus).
 * Variable = OBIS-Kennzahl, z. B. `1-0:1.8.0` (Bezug), `1-0:2.8.0` (Einspeisung), `1-0:16.7.0` (aktuelle Leistung). **Variablen suchen** zeigt alle Werte des Zählers mit Einheit. SML liefert Zählerstände meist in **Wh** (Faktor 0,001 für kWh; dann im Zähler-Abschnitt der Variable die Einheit auf kWh ändern). Zählerstände werden beim Suchen gleich als Zähler vorbelegt (siehe *Zähler*).
 
 **WLAN-Lesekopf mit Tasmota (Typ „Stromzähler (WLAN-Lesekopf, Tasmota)“)**
@@ -417,6 +419,7 @@ Universeller Adapter für alles, was Werte als JSON über HTTP liefert (Wechselr
 * **Basis-URL**, z. B. `http://192.168.178.30/api/v1/data`; Methode GET oder POST (mit Body); Anmeldung keine/Basic/Digest/Bearer-Token; zusätzliche Header (z. B. `X-Api-Key: …`; Werte werden als `********` angezeigt, bei Adressänderung neu eingeben).
 * Pro Variable: optionaler **Pfad** (wird an die Basis-URL angehängt oder ist eine eigene volle URL) und **JSON-Pfad** wie `data.power` oder `sensors[0].value`. Liefert die URL nur eine Zahl (kein JSON), JSON-Pfad leer lassen.
 * Jede verschiedene URL wird pro Zyklus nur einmal abgerufen. **Variablen suchen** listet alle Werte der Basis-URL.
+* Die Header `X-Forwarded-For`, `X-Forwarded-Proto` und `Forwarded` sind nicht erlaubt; eine Antwort darf höchstens 32 MB groß sein.
 
 ## Shelly
 
@@ -457,7 +460,7 @@ Allen-Bradley ControlLogix/CompactLogix/Micro800 mit symbolischen Tags (Tag-List
 ## SNMP
 
 * v1, v2c (Community) und v3 (Benutzer, SHA/SHA-256/SHA-512/MD5, AES/DES).
-* Variable = OID, z. B. `1.3.6.1.2.1.1.3.0` (Laufzeit), `1.3.6.1.2.1.2.2.1.10.1` (empfangene Bytes Port 1), USV-MIB: `1.3.6.1.2.1.33.1.2.4.0` (Akkuladung %).
+* Variable = OID, nur als Zahlen (keine Namen wie `sysUpTime.0`), z. B. `1.3.6.1.2.1.1.3.0` (Laufzeit), `1.3.6.1.2.1.2.2.1.10.1` (empfangene Bytes Port 1), USV-MIB: `1.3.6.1.2.1.33.1.2.4.0` (Akkuladung %).
 * **Variablen suchen** (Standard „Erkannte Messwerte“) liest das Gerät aus und zeigt nur brauchbare Werte, nach Gruppen sortiert und filterbar:
   * **System:** Laufzeit, Name, Beschreibung; bei Linux-Geräten (Router wie UniFi, NAS, Raspberry Pi) Systemlast, CPU-Leerlauf, RAM.
   * **Ports** mit Namen und Beschreibung (z. B. „eth8 (WAN)“), verbundene zuerst: Empfangen/Gesendet als **Datenrate in bit/s**, Gesamtzähler, Status, Geschwindigkeit, Fehler.
@@ -467,7 +470,7 @@ Allen-Bradley ControlLogix/CompactLogix/Micro800 mit symbolischen Tags (Tag-List
 
 ## SQL als Quelle
 
-Zusätzlich können MSSQL/MariaDB/PostgreSQL auch als **Verbindung** (Quelle) angelegt werden: jede Variable ist eine `SELECT`-Abfrage, die erste Zeile wird gelesen (mehrere Spalten = mehrere Felder). Erlaubt ist nur eine einzelne Leseabfrage (`SELECT`/`WITH`, kein `;`, keine Befehle wie `EXEC`, `INTO`, `DELETE`); PostgreSQL und MariaDB werden zusätzlich im Nur-Lese-Modus verbunden, die Transaktion wird immer zurückgerollt. Trotzdem gilt: **einen Datenbank-Benutzer nur mit Leserechten verwenden** (MSSQL z. B. `db_datareader`), denn die Prüfung ist nur eine Hilfe gegen Versehen. SQL-Quellen kann nur ein **Admin** anlegen und ändern.
+Zusätzlich können MSSQL/MariaDB/PostgreSQL auch als **Verbindung** (Quelle) angelegt werden: jede Variable ist eine `SELECT`-Abfrage, die erste Zeile wird gelesen (mehrere Spalten = mehrere Felder). Erlaubt ist nur eine einzelne Leseabfrage (`SELECT`/`WITH`, kein `;`, keine Befehle wie `EXEC`, `INTO`, `DELETE`); PostgreSQL und MariaDB werden zusätzlich im Nur-Lese-Modus verbunden, die Transaktion wird immer zurückgerollt. Trotzdem gilt: **einen Datenbank-Benutzer nur mit Leserechten verwenden** (MSSQL z. B. `db_datareader`), denn die Prüfung ist nur eine Hilfe gegen Versehen. Nicht eindeutig lesbare Abfragen werden abgelehnt (bei MariaDB/MySQL in Texten `''` statt `\'` schreiben). SQL-Quellen kann nur ein **Admin** anlegen, ändern und durchsuchen.
 
 ## Raspberry Pi / Linux
 
@@ -542,6 +545,7 @@ Der Collector fragt alle 12 Stunden bei GitHub nach der neuesten Version (nur di
 
 * **Anmeldung immer aktiv**, Rollen werden bei jedem Aufruf im Server geprüft (siehe *Benutzer und Anmeldung*).
 * **Passwörter und Tokens** von Geräten und Datenbanken zeigt die Oberfläche nie an (`********`). Wird die Adresse, der Port oder die Verschlüsselung einer Verbindung geändert, muss das Passwort neu eingegeben werden – so kann niemand eine Verbindung auf einen eigenen Rechner umbiegen und sich das gespeicherte Passwort schicken lassen.
+  Das gilt auch beim Wechsel des Typs und für Zugangsdaten, die in Adressen oder im Body einer HTTP-Verbindung stehen.
 * **Export** (*Sicherung*) enthält keine Passwörter, Tokens und HTTP-Header. Nach einem Import diese neu eintragen.
 * **Konfig-Sicherungen** enthalten dagegen Passwörter/Tokens und Passwort-Hashes (ohne Sitzungen), damit das Wiederherstellen vollständig ist. Nur Admins dürfen sie herunterladen, hochladen und einspielen; Dateien 0600, Ordner 0700. Hochgeladene Dateien werden vorher geprüft (SQLite, Integrität, Tabellen, keine Trigger/Views, Version). Sicherungsordner bzw. Freigabe entsprechend schützen.
 * **API-Tokens** nur als SHA-256 gespeichert, höchstens mit den Rechten ihres Benutzers; mit Token gesperrt: Benutzer/Tokens verwalten, eigenes Passwort, Sicherungen herunterladen/hochladen/wiederherstellen. Lese-Tokens lösen keine Tests aus. Anmeldung/Einrichtung nehmen höchstens 64 KB an.
@@ -553,7 +557,7 @@ Der Collector fragt alle 12 Stunden bei GitHub nach der neuesten Version (nur di
 * **Dateirechte:** Konfiguration und Puffer sind nur für den Collector lesbar (Linux 600/700). Der Windows-Dienst setzt seinen Datenordner `%ProgramData%\Datencollector` auf *nur SYSTEM und Administratoren* und startet die EXE aus `%ProgramFiles%\Datencollector` (dort können normale Benutzer sie nicht austauschen). Update des Dienstes: neue EXE herunterladen und *Als Windows-Dienst einrichten* erneut ausführen.
 * **Windows-Dienstkonto:** am besten ein gMSA (`--service-user FIRMA\gmsa-collector$`) oder ein eigenes Dienstkonto mit nur den nötigen Rechten. LocalSystem meldet sich bei MSSQL mit Windows-Anmeldung als Computerkonto an – nur für Tests. Das Passwort eines Dienstkontos nicht mit `--service-password` auf der Kommandozeile angeben (landet im Verlauf); ohne den Parameter wird es abgefragt.
 * **Raspberry Pi:** systemd-Dienst unter eigenem Benutzer mit Härtung (`ProtectSystem=strict`, `NoNewPrivileges` …), `/etc/default/datacollector` nur für root und den Dienst lesbar. Das Installationsskript lädt den aktuellen Stand von GitHub; wer eine feste Version will, setzt `BRANCH=<tag>`.
-* **TLS-Prüfung:** HTTP-Quellen prüfen Zertifikate standardmäßig; S7CommPlus merkt sich das SPS-Zertifikat; PostgreSQL mit `verify-full` (+ CA-Datei) prüft Zertifikat und Servername; MQTT und LDAP mit eigener CA. Zertifikatsdateien müssen im Datenordner liegen.
+* **TLS-Prüfung:** HTTP-Quellen prüfen Zertifikate standardmäßig; S7CommPlus merkt sich das SPS-Zertifikat; PostgreSQL, TimescaleDB, SQL Server und MariaDB/MySQL prüfen mit `verify-full` (+ CA-Datei) Zertifikat und Servername, ein Passwort im Klartext geht nie an einen ungeprüften Server; OPC UA merkt sich bei Verschlüsselung das Server-Zertifikat; MQTT und LDAP mit eigener CA. Zertifikatsdateien müssen im Datenordner liegen.
 * Abhängigkeiten werden wöchentlich von Dependabot geprüft; GitHub Actions sind auf feste Versionen (Commit-SHA) gepinnt.
 * Sicherheitslücken bitte als GitHub-Issue (ohne Details) oder direkt an den Betreiber melden.
 

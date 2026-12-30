@@ -5,6 +5,7 @@
 * **Variablen suchen** durchsucht den Adressraum ab dem Objects-Ordner (oder ab „Suchen ab NodeId“, max. 3000 Variablen).
 * **Security:** `None` oder `Basic256Sha256` / `Aes128_Sha256_RsaOaep` / `Aes256_Sha256_RsaPss` mit *Sign* bzw. *SignAndEncrypt*; Benutzer/Passwort oder anonym.
 * Bei Security ≠ None erzeugt der Collector ein eigenes Client-Zertifikat (`/data/opcua/client_cert.der`). Viele Server (S7-1500, KEPServer) lehnen es beim ersten Mal ab – dann im Server unter „abgelehnte Zertifikate“ als vertrauenswürdig markieren.
+* **Server-Zertifikat** (nur bei Security ≠ None): wird beim ersten Verbinden gemerkt und muss danach gleich bleiben. Zeigt der Server ein anderes, verbindet der Collector nicht und nennt den neuen Fingerprint; war der Wechsel gewollt, diesen ins Feld *Zertifikat-Fingerprint* eintragen.
 * Alle Werte einer Verbindung werden in einer Anfrage gelesen; fehlerhafte Knoten (z. B. `BadNodeIdUnknown`) blockieren die anderen nicht.
 
 ## Einstellungen

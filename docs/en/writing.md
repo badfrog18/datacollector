@@ -57,6 +57,7 @@ If a database fails, the collector buffers for exactly that database and writes 
 * **Several connections:** *Select multiple* → tick connections → **Start**, **Stop**, **Delete** or **Edit …** (interval, measurement, tags, write mode, target databases). Only filled-in fields are changed.
 * **Several variables:** tick them on the left → **Enable**, **Disable**, **Delete** or **Edit together …** (factor, offset, measurement, tags, write mode, poll interval, record condition, data type …).
 * **Export / import CSV:** variable list as CSV (`;`, opens in Excel). Existing names are updated, new ones created. Columns: `name`, `enabled`, `scale`, `offset`, `measurement`, `tags`, `schreiben`, `totzone`, `spaetestens_s`, `einheit`, `intervall_s`, `bedingung` and the parameters of the connection type. This also lets you copy variables between connections.
+* The export puts an apostrophe in front of texts a spreadsheet would execute as a formula; the import removes it again. Your own scripts reading the CSV must take this into account.
 
 ## Backup
 

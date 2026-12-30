@@ -6,7 +6,7 @@ Meter readings from these sources are preset as [meters](../meters.md) by **Sear
 
 * Protocol **SML** (most modern meters: eHZ, ISKRA MT175/MT631, EasyMeter, Logarex, Holley) – 9600 baud 8N1. Enter the PIN on the meter and set "InF on" if needed, otherwise power and decimals are missing.
 * Protocol **D0 / IEC 62056-21** (older meters with text output) – often 300 baud 7E1 with request `/?!`.
-* Connection serial (`/dev/ttyUSB0`, `COM4`) or **TCP** (ser2net, Wi-Fi reading heads in transparent/bridge mode).
+* Connection serial (device name only, such as `/dev/ttyUSB0` or `COM4`, no `socket://` addresses) or **TCP** (ser2net, Wi-Fi reading heads in transparent/bridge mode).
 * Variable = **OBIS code**: `1-0:1.8.0` import, `1-0:2.8.0` export, `1-0:16.7.0` current power. SML usually delivers readings in **Wh** – use factor `0.001` for kWh and change the unit to kWh in the meter section of the variable.
 
 <!-- AUTO:conn:sml_d0 -->

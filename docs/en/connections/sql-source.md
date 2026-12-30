@@ -5,6 +5,9 @@ MSSQL, MariaDB and PostgreSQL can also be created as a **connection** (source): 
 * Only a single read query is allowed (`SELECT`/`WITH`, no `;`, no commands like `EXEC`, `INTO`, `DELETE`). PostgreSQL and MariaDB are additionally connected in read-only mode, and the transaction is always rolled back.
 * Still, **use a database user with read-only rights** (MSSQL e.g. `db_datareader`) – the check is only a safeguard against mistakes.
 * Only an **admin** can create and change SQL sources.
+* **Search variables** (shows all tables and columns) is admin-only too.
+* Queries that cannot be read unambiguously are rejected, e.g. `\'` inside strings with MariaDB/MySQL (write `''` instead).
+* **TLS:** *SSL* `verify-full` checks certificate and server name. If the server requests the password in clear text, the collector only connects with a verified certificate (PostgreSQL: `verify-ca`/`verify-full`, MariaDB/MySQL: `verify-full`).
 
 Example: `SELECT TOP 1 temperature, pressure FROM plant ORDER BY time DESC` returns the fields `<name>.temperature` and `<name>.pressure`.
 

@@ -96,7 +96,7 @@ Then: **Databases → + New database**, **+ New connection**, *Search variables*
 |---|---|---|
 | `TZ` | `Europe/Berlin` | Time zone |
 | `HTTPS` | `0` | `1` = HTTPS with a self-signed certificate (or `TLS_CERT`/`TLS_KEY`) |
-| `WEBUI_USER` / `WEBUI_PASSWORD` | – | Emergency admin, works even if the domain is unreachable. Leave empty if not needed |
+| `WEBUI_USER` / `WEBUI_PASSWORD` | – | Emergency admin, works even if the domain is unreachable. A changed or removed password also invalidates the old one at the next start. Leave empty if not needed |
 | `SESSION_HOURS` | `12` | Session timeout |
 | `BUFFER_MAX_MB` | `3072` | Disk buffer per database |
 | `INTERNAL_DB` | `1` | `0` = do not create the internal SQLite database on a fresh install |

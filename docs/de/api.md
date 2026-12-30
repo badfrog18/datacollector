@@ -13,7 +13,7 @@ Reiter **Benutzer → API-Tokens** (nur Admin):
 * Tokens von Domänenbenutzern (AD) gelten nicht mehr, sobald das Konto in der Domäne gesperrt oder entfernt wird ([Benutzer](users.md)).
 * Mit Token **gesperrt**: Tokens und Benutzer verwalten, Domänen-Anmeldung, eigenes Passwort, Sicherungen herunterladen/hochladen/wiederherstellen/löschen und Sicherungs-Einstellungen.
 * **Lese-Tokens** dürfen per POST nur Verlauf, Verbrauch, Ansichten, Dashboard-Verlaufslinien, Bericht erzeugen, Verdichtungs-Vorschau, Vorschau der Übernahme alter Werte (nur Admin) und `/mcp`. Tests, Durchsuchen und ETS-Import brauchen ein Schreib-Token.
-* Änderungen per Token stehen mit Token-Namen im Änderungsprotokoll. 20 falsche Tokens sperren die IP für 5 min. Beim Wiederherstellen einer Sicherung bleiben inzwischen widerrufene Tokens ungültig.
+* Änderungen per Token stehen mit Token-Namen im Änderungsprotokoll. Falsche Tokens sperren keine Adresse (ein Token ist zu lang zum Raten). Beim Wiederherstellen einer Sicherung bleiben inzwischen widerrufene Tokens ungültig.
 
 HTTP-Basic (`-u benutzer:passwort`) für Skripte funktioniert weiter.
 
@@ -37,6 +37,8 @@ HTTP-Basic (`-u benutzer:passwort`) für Skripte funktioniert weiter.
 | `GET /api/v1/consumption?connection=…&variable=…&period=tag` | Verbrauch je `stunde`/`tag`/`woche`/`monat`/`jahr` aus Zählerständen (max. 8 Zähler) |
 
 Datenbank-Abfragen (`history`, `summary`, `stored`, `consumption`): höchstens 120 je Token und Minute (danach 429), höchstens 3 gleichzeitig je Token und 8 gleichzeitig insgesamt (darüber Warten bis 20 s, dann 429 mit `Retry-After`); eine Abfrage darf höchstens 60 s dauern (danach 504). Alle Endpunkte lesen nur.
+
+**Grenzen der Schnittstellen:** Anfragen höchstens 16 MB, von Betrachtern 1 MB, Datei-Uploads (Sicherung, Import, ETS) 70 MB; darüber 413. Je Sammelaufruf höchstens 20.000 Variablen und 10.000 Verbindungen (sonst 422), höchstens 1.000 gespeicherte Ansichten. Tests und Suchen: 8 gleichzeitig, 16 warten, danach 429 mit `Retry-After`.
 
 Oberfläche (Dashboards, nicht unter `/api/v1`): `GET /api/changelog` liefert die Änderungen der laufenden Version (Bearbeiter und Admin), `POST /api/dashboards/images` lädt ein Anlagenbild hoch (Schreib-Token).
 

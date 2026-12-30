@@ -5,6 +5,7 @@
 * **Search variables** browses the address space from the Objects folder (or from "Search from NodeId", max. 3000 variables).
 * **Security:** `None` or `Basic256Sha256` / `Aes128_Sha256_RsaOaep` / `Aes256_Sha256_RsaPss` with *Sign* or *SignAndEncrypt*; user/password or anonymous.
 * With security ≠ None the collector creates its own client certificate (`/data/opcua/client_cert.der`). Many servers (S7-1500, KEPServer) reject it the first time – then mark it as trusted under "rejected certificates" on the server.
+* **Server certificate** (only with security ≠ None): it is remembered on the first connection and must stay the same. If the server presents another one, the collector does not connect and shows the new fingerprint; if the change was intended, enter it in the *Certificate fingerprint* field.
 * All values of a connection are read in one request; faulty nodes (e.g. `BadNodeIdUnknown`) do not block the others.
 
 ## Settings

@@ -6,7 +6,7 @@ Zählerstände dieser Quellen werden beim **Variablen suchen** gleich als [Zähl
 
 * Protokoll **SML** (die meisten modernen Zähler: eHZ, ISKRA MT175/MT631, EasyMeter, Logarex, Holley) – 9600 Baud 8N1. Am Zähler ggf. PIN eingeben und „InF on“ setzen, sonst fehlen Leistung und Nachkommastellen.
 * Protokoll **D0 / IEC 62056-21** (ältere Zähler mit Textausgabe) – oft 300 Baud 7E1 mit Abfrage `/?!`.
-* Anschluss seriell (`/dev/ttyUSB0`, `COM4`) oder **TCP** (ser2net, WLAN-Leseköpfe im Transparent-/Bridge-Modus).
+* Anschluss seriell (nur Gerätename wie `/dev/ttyUSB0` oder `COM4`, keine `socket://`-Adressen) oder **TCP** (ser2net, WLAN-Leseköpfe im Transparent-/Bridge-Modus).
 * Variable = **OBIS-Kennzahl**: `1-0:1.8.0` Bezug, `1-0:2.8.0` Einspeisung, `1-0:16.7.0` aktuelle Leistung. SML liefert Zählerstände meist in **Wh** – Faktor `0.001` für kWh und im Zähler-Abschnitt der Variable die Einheit auf kWh ändern.
 
 <!-- AUTO:conn:sml_d0 -->

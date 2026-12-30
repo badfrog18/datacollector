@@ -117,6 +117,7 @@ SELECT zeit, leistung, energie_heute FROM pv ORDER BY zeit DESC LIMIT 10;
 
 * *Anmeldung:* SQL-Server-Login, Windows-Benutzer (`FIRMA\benutzer` + Passwort) oder **Windows (Konto des Programms/Dienstes)** – dann meldet sich der Collector mit dem Konto an, unter dem er läuft (Dienstkonto, gMSA oder bei LocalSystem das Computerkonto `FIRMA\SERVER$`).
 * Benannte Instanz über *Instanzname* (SQL Browser muss laufen) oder direkt mit Port.
+* *SSL:* Ohne `require` ist oft nur die Anmeldung verschlüsselt, nicht die Daten. Vor einem Angreifer, der sich als Server ausgibt, schützt nur `verify-full` (bei eigener CA mit *CA-Zertifikat (Datei)*).
 * Geschrieben wird per **Bulk Copy** (BCP, ein Stapel pro Rundlauf statt einer Zeile pro Rundlauf, deutlich schneller bei vielen Werten). Es genügt das Recht `INSERT`, Trigger und Constraints der Tabelle greifen wie bei einem normalen INSERT, die Tabelle wird nicht gesperrt. Zeilen über ~8 KB (z. B. sehr lange Tags) und leere Texte gehen per INSERT. Lehnt der Server Bulk Copy ab, schreibt der Collector diesen Stapel per INSERT, meldet das einmal im Log und versucht BCP nach 10 Minuten erneut.
 
 <!-- AUTO:target:mssql -->
@@ -147,6 +148,9 @@ SELECT zeit, leistung, energie_heute FROM pv ORDER BY zeit DESC LIMIT 10;
 <!-- /AUTO -->
 
 ### MariaDB / MySQL
+
+* *SSL* `verify-full` prüft Zertifikat und Servernamen.
+* Benutzer mit `mysql_clear_password` oder PAM (`dialog`), z. B. bei Anmeldung über LDAP, senden das Passwort im Klartext: Der Collector verbindet dann nur mit `verify-full`. `mysql_native_password`, `caching_sha2_password` und `ed25519` gehen mit jeder Einstellung.
 
 <!-- AUTO:target:mariadb -->
 **MariaDB / MySQL** – Zeilenformat (eine Zeile pro Wert) oder Spaltenformat (eine Spalte pro Variable), in eine Tabelle oder eine Tabelle je Measurement. Fehlende Tabellen/Spalten werden automatisch angelegt.

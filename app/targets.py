@@ -1490,6 +1490,30 @@ class MariaDbTarget(SqlTarget):
             ) CHARACTER SET utf8mb4"""]
 
 
+def pg_connect(p: dict, timeout: int, **kw):
+    """PostgreSQL verbinden (Ziel und Quelle). Ohne geprüftes Zertifikat kann sich jeder im Netz als Server ausgeben
+    und das Passwort im Klartext verlangen, auch bei sslmode=require. Dann ist nur eine Anmeldung erlaubt, bei der es
+    nicht übertragen wird (SCRAM, MD5, Kerberos, ohne Passwort)."""
+    import psycopg
+    mode = p.get("sslmode") or "prefer"
+    if mode not in ("verify-ca", "verify-full"):
+        kw["require_auth"] = "!password"
+    if p.get("ssl_ca"):
+        kw["sslrootcert"] = safe_path(p["ssl_ca"])
+    try:
+        return psycopg.connect(host=p["host"], port=int(p.get("port") or 5432), dbname=p["database"], user=p["user"],
+                               password=p.get("password") or "", connect_timeout=timeout, sslmode=mode, **kw)
+    except psycopg.OperationalError as e:
+        if "cleartext password" in str(e) and "require_auth" in kw:
+            raise psycopg.OperationalError(PG_CLEARTEXT) from e
+        raise
+
+
+PG_CLEARTEXT = ("Der Server verlangt das Passwort im Klartext, sein Zertifikat wird aber nicht geprüft. Bitte SSL auf "
+                "„verify-full“ oder „verify-ca“ stellen (mit CA-Datei) oder die Anmeldung am Server auf SCRAM umstellen "
+                "(pg_hba.conf: scram-sha-256)")
+
+
 class PostgresTarget(SqlTarget):
     """PostgreSQL."""
 
@@ -1512,12 +1536,7 @@ class PostgresTarget(SqlTarget):
         cur.execute(f"SET LOCAL statement_timeout = {int(self.read_timeout_s * 1000)}")
 
     def _open(self):
-        import psycopg
-        p = self.params
-        return psycopg.connect(host=p["host"], port=int(p.get("port") or 5432), dbname=p["database"],
-                               user=p["user"], password=p.get("password") or "", connect_timeout=10,
-                               sslmode=p.get("sslmode") or "prefer",
-                               **({"sslrootcert": safe_path(p["ssl_ca"])} if p.get("ssl_ca") else {}))
+        return pg_connect(self.params, 10)
 
     def _ts(self, ts_ms):
         """Zeitpunkt mit Zeitzone, weil die Spalte TIMESTAMPTZ ist."""

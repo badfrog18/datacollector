@@ -76,7 +76,7 @@ def _is_num(x) -> bool:
         return False
     try:
         return math.isfinite(float(str(x).replace(",", ".")))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return False
 
 
@@ -143,7 +143,10 @@ def _value(entry):
     if isinstance(v, bool):
         return int(v)
     if isinstance(v, (int, float)):
-        return v if math.isfinite(v) else None
+        try:
+            return v if math.isfinite(v) else None
+        except OverflowError:   # Ganzzahl größer als jede Gleitkommazahl
+            return None
     if isinstance(v, str):
         return v
     return None

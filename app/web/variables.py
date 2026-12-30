@@ -94,7 +94,7 @@ async def check_addresses(cid: int, b: AddrCheck, request: Request):
     if any(len(str(p.get("address") or "")) > 500 for p in b.params):
         raise HTTPException(400, "Adresse zu lang (max. 500 Zeichen)")
     try:
-        r = await run_in_threadpool(check_variables, c, b.params)
+        r = await common.run_probe(check_variables, c, b.params)
     except Exception as e:  # noqa: BLE001
         return {"checked": False, "errors": {}, "error": diag.redact(f"{type(e).__name__}: {e}")[:300]}
     return {"checked": r is not None, "errors": {str(i): diag.redact(str(m))[:300] for i, m in (r or {}).items()}}

@@ -52,9 +52,10 @@ UNITS = {
 
 def parse_object(text: str) -> str:
     """'AI1', 'ai:1', 'analog-input,1', '0,1' -> 'analog-input,1' (Schreibweise von BACpypes3)."""
-    m = _OBJ.match(str(text or ""))
+    text = str(text or "")
+    m = _OBJ.match(text) if len(text) <= 80 else None   # lange Leerzeichenfolgen kosten im Muster quadratisch Zeit
     if not m:
-        raise ValueError(f"Objekt {text!r} nicht erkannt, z. B. analog-input,1 oder AI1")
+        raise ValueError(f"Objekt {text[:80]!r} nicht erkannt, z. B. analog-input,1 oder AI1")
     typ, inst = m.group(1), int(m.group(2))
     if inst > 4194303:
         raise ValueError(f"Objekt-Instanz {inst} zu groß (max. 4194303)")

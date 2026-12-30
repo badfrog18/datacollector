@@ -8,6 +8,7 @@ Syntax: siehe app/formula.py.
 from __future__ import annotations
 
 import logging
+import math
 import threading
 import time
 
@@ -180,12 +181,13 @@ class FormulaPlugin(ConnectionPlugin):
             val = e["value"]
             if isinstance(val, bool):
                 return 1.0 if val else 0.0
-            if isinstance(val, (int, float)):
-                return float(val)
             try:
-                return float(str(val).replace(",", "."))
-            except ValueError:
-                raise fx.MissingValue(f"'{name}' ist keine Zahl") from None
+                x = float(val if isinstance(val, (int, float)) else str(val).replace(",", "."))
+            except (ValueError, OverflowError):
+                x = math.nan
+            if not math.isfinite(x):   # auch „nan“/„inf“ vom Gerät: mean() und integral() blieben sonst dauerhaft ungültig
+                raise fx.MissingValue(f"'{name}' ist keine Zahl")
+            return x
 
         own = {v["id"]: v for v in variables}
         stack: set[int] = set()

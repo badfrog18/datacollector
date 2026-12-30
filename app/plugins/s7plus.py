@@ -12,7 +12,7 @@ import re
 import threading
 import time
 
-from .base import ConnectionPlugin, Field, safe_path
+from .base import ConnectionPlugin, Field, safe_path, timeout_s
 from . import _s7common as s7c
 
 log = logging.getLogger(__name__)
@@ -73,7 +73,7 @@ class S7PlusPlugin(ConnectionPlugin):
         # Unbekannter Name (z. B. neue Variable nach einem Download): einmal auf Programmänderung prüfen
         c.auto_refresh_tags = True
         kwargs = dict(port=int(p.get("port") or 102), use_tls=tls,
-                      timeout=float(p.get("timeout") or 5))
+                      timeout=timeout_s(p, 5))
         if p.get("tls_ca"):
             kwargs["tls_ca"] = safe_path(p["tls_ca"])
         if p.get("tls_fingerprint"):

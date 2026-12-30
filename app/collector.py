@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import collections
 import logging
+import math
 import threading
 import time
 from datetime import datetime, timezone
@@ -17,6 +18,17 @@ log = logging.getLogger(__name__)
 # Aufrufe f(vid, wert, ts) für jeden gelesenen gültigen Wert (Anomalie-Erkennung: Schaltspiele).
 # Müssen schnell sein und dürfen nicht werfen.
 VALUE_HOOKS: list = []
+
+
+# Grenzen für Structs/Arrays: Ein defektes oder feindliches Gerät könnte sonst beliebig viele Felder und damit
+# Zeitreihen anlegen. Gezählt werden alle Feldnamen, die eine Variable seit dem Start der Verbindung geliefert hat.
+MAX_FIELDS = 5000
+MAX_FIELD_NAME = 500
+
+
+def _finite(val):
+    """Zahl, die in eine Gleitkommazahl passt? JSON erlaubt beliebig lange Ganzzahlen; float(10**400) wirft."""
+    return not isinstance(val, int) or isinstance(val, bool) or val.bit_length() < 1024
 
 
 def _to_field_value(val):
@@ -38,7 +50,10 @@ def _apply_scale(val, var):
     scale, offset = var.get("scale", 1) or 1, var.get("offset", 0) or 0
     if scale == 1 and offset == 0:
         return val
-    return val * scale + offset
+    try:
+        return val * scale + offset
+    except OverflowError:   # Ganzzahl mal Faktor passt nicht mehr in eine Gleitkommazahl
+        return math.inf
 
 
 def flatten(prefix, val):
@@ -67,6 +82,8 @@ class Worker:
         self.values: dict[int, dict] = {}
         self.last_written: dict[int, tuple] = {}  # vid -> (wert, zeitpunkt) für "nur bei Änderung"
         self.cond = condition.Evaluator()  # bedingtes Aufzeichnen
+        self.fields: dict[int, set] = {}  # vid -> bisher gelieferte Feldnamen (nur Structs/Arrays)
+        self._fields_warned: set[int] = set()
         self.due: dict[int, float] = {}  # vid -> nächste fällige Abfrage (monotonic), Intervall je Variable
         self.hist = new_hist()  # Diagnose: Fehlerverlauf, Lesedauern, Neuverbindungen (vom Manager über Neustarts gehalten)
         self.plugin = None
@@ -121,7 +138,7 @@ class Worker:
                     self._disconnect()
                     self.state.update(state="fehler", error=diag.redact(f"Verbindung: {e}"))
                     note_error(self.hist, self.state["error"])
-                    log.warning("[%s] Verbindungsfehler: %s (nächster Versuch in %ss)", self.conn["name"], e, backoff,
+                    log.warning("[%s] Verbindungsfehler: %s (nächster Versuch in %ss)", self.conn["name"], diag.redact(e), backoff,
                                 extra=diag.IN_LOG)
                     self._problem(self.state["error"])
                     self._stop.wait(backoff)
@@ -134,7 +151,7 @@ class Worker:
                 self.state.update(state="fehler", error=diag.redact(f"Lesen: {e}"))
                 note_error(self.hist, self.state["error"])
                 self.hist.update(connected_since=None, lost=True)
-                log.warning("[%s] Lesefehler, verbinde in %ss neu: %s", self.conn["name"], read_backoff, e,
+                log.warning("[%s] Lesefehler, verbinde in %ss neu: %s", self.conn["name"], read_backoff, diag.redact(e),
                             extra=diag.IN_LOG)
                 self._problem(self.state["error"])
                 self._disconnect()
@@ -171,6 +188,30 @@ class Worker:
         self.last_written[v["id"]] = (val, now)
         return True
 
+    def _struct_fields(self, v, raw) -> dict:
+        """Struct/Array in Felder zerlegen, jedes Einzelfeld skaliert; zu viele Felder werden ausgelassen und gemeldet."""
+        known, out, skipped = self.fields.setdefault(v["id"], set()), {}, 0
+        for f, fv in flatten(v["name"], raw):
+            if fv is None:
+                continue
+            if f not in known:
+                if len(known) >= MAX_FIELDS or len(f) > MAX_FIELD_NAME:
+                    skipped += 1
+                    if skipped > MAX_FIELDS:   # Rest gar nicht erst durchgehen
+                        break
+                    continue
+                known.add(f)
+            if _finite(fv):
+                out[f] = _to_field_value(_apply_scale(fv, v))
+        if skipped:
+            msg = f"Zu viele oder zu lange Feldnamen (höchstens {MAX_FIELDS} Felder je Variable), Rest nicht gespeichert"
+            if v["id"] in self.values:
+                self.values[v["id"]]["event"] = msg
+            if v["id"] not in self._fields_warned:
+                self._fields_warned.add(v["id"])
+                log.warning("[%s] %s: %s", self.conn["name"], v["name"], msg)
+        return out
+
     def _cycle(self):
         """Fällige Variablen lesen und schreiben. False = in diesem Durchlauf war nichts fällig."""
         all_vars = store.list_variables(self.cid, only_enabled=True)
@@ -196,11 +237,13 @@ class Worker:
             if v["id"] not in results:
                 continue  # Plugin hat (noch) keinen neuen Wert, z. B. MQTT
             val = results[v["id"]]
+            if not _finite(val):
+                val = ValueError("Zahl zu groß")
             if isinstance(val, Exception):
                 errors += 1
                 if isinstance(val, (ConnectionError, TimeoutError, OSError)):
                     conn_errs.append(val)
-                self.values[v["id"]] = {"value": None, "error": str(val), "ts": now}
+                self.values[v["id"]] = {"value": None, "error": diag.redact(str(val)), "ts": now}
                 var_errs.append((v, val))
                 continue
             eventlog.LOG.resolved("verbindung", self.cid, v["id"])
@@ -244,8 +287,7 @@ class Worker:
             if not self._should_write(v, val, now):
                 continue
             if isinstance(raw, (dict, list, tuple)):
-                # Structs/Arrays: jedes Einzelfeld skalieren
-                fields = {f: _to_field_value(_apply_scale(fv, v)) for f, fv in flatten(v["name"], raw) if fv is not None}
+                fields = self._struct_fields(v, raw)
             else:
                 # Einzelwert ist schon skaliert (früher hier versehentlich ein zweites Mal)
                 fields = {v["name"]: _to_field_value(val)} if val is not None else {}
@@ -494,7 +536,8 @@ def read_once(plugin, variables: list[dict]) -> dict:
         time.sleep(warmup)  # z. B. MQTT: auf erste (retained) Nachrichten warten
         res = plugin.read(flat)
     byid = {v["id"]: v for v in variables}
-    values = {str(k): ({"error": str(v)} if isinstance(v, Exception) else
+    values = {str(k): ({"error": diag.redact(str(v))} if isinstance(v, Exception) else
+                       {"error": "Zahl zu groß"} if not _finite(v) else
                        {"value": _apply_scale(v, byid[k]) if not isinstance(v, (dict, list)) else v})
               for k, v in res.items() if k in byid}
     missing = {str(v["id"]): {"error": "noch kein Wert empfangen"} for v in variables

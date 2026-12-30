@@ -9,6 +9,7 @@ import asyncio
 import contextvars
 import math
 import time
+import types
 
 from fastapi import HTTPException
 from fastapi.concurrency import run_in_threadpool
@@ -122,6 +123,13 @@ async def run(tgt, fn, *args):
             _db_busy[key] -= 1
             if _db_busy[key] <= 0:
                 _db_busy.pop(key, None)
+
+
+async def run_job(fn, *args):
+    """Wie run(), für Aufrufe, die ihre Datenbank selbst öffnen (Bericht, Vorschau der Aufbewahrung). fn bekommt die
+    Gesamtfrist als deadline."""
+    holder = types.SimpleNamespace(deadline=None)
+    return await run(holder, lambda: fn(*args, deadline=holder.deadline))
 
 
 def http_error(e: Exception) -> HTTPException:

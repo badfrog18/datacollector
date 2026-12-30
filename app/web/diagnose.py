@@ -4,7 +4,6 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field as PField, StrictInt
 
 from .. import auth, diag, eventlog, i18n, logexport, secretutil, store
@@ -30,7 +29,7 @@ async def diagnose_conn(cid: int, request: Request, d: DiagIn | None = None):
     if d is not None and d.params is not None:
         common.sql_guard(request, c["type"])
         c = {**c, "params": common.merge_secrets(common.clean_params(d.params), c["params"], c["type"], c["type"])}
-    return await run_in_threadpool(diag.run_test, c, store.list_variables(cid), cid in manager.workers)
+    return await common.run_probe(diag.run_test, c, store.list_variables(cid), cid in manager.workers)
 
 
 @router.post("/api/connections/diagnose")
@@ -41,7 +40,7 @@ async def diagnose_new(d: DiagIn, request: Request):
     common.sql_guard(request, d.type)
     if secretutil.has_masked(d.params):
         raise HTTPException(400, "Bitte Passwort/Token neu eingeben")
-    return await run_in_threadpool(diag.run_test, {"type": d.type, "params": common.clean_params(d.params or {})}, [])
+    return await common.run_probe(diag.run_test, {"type": d.type, "params": common.clean_params(d.params or {})}, [])
 
 
 @router.get("/api/diagnostics")

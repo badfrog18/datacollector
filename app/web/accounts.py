@@ -359,7 +359,7 @@ async def ldap_test(t: LdapTest):
     """Anmeldung an der Domäne probieren, ohne etwas zu speichern."""
     cfg = _ldap_merge(t.settings)
     try:
-        info = await run_in_threadpool(auth.ldap_authenticate, cfg, t.username.split("\\")[-1].strip(), t.password, True)
+        info = await common.run_probe(auth.ldap_authenticate, cfg, t.username.split("\\")[-1].strip(), t.password, True)
     except auth.LoginError as e:
         return {"ok": False, "error": str(e)}
     except Exception as e:

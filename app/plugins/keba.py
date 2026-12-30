@@ -11,7 +11,7 @@ import socket
 import threading
 import time
 
-from .base import ConnectionPlugin, Field
+from .base import ConnectionPlugin, Field, timeout_s
 
 PORT = 7090
 # Feld: (Bericht, Beschreibung, Faktor)
@@ -94,7 +94,7 @@ class KebaUdpPlugin(ConnectionPlugin):
     def _report(self, n: int) -> dict:
         """Bericht n anfordern und auf die passende Antwort warten. Die Sperre hält Antworten verschiedener
         Wallboxen auseinander."""
-        timeout = float(self.params.get("timeout") or 2)
+        timeout = timeout_s(self.params, 2)
         with _SOCK["lock"]:
             s = _SOCK["sock"]
             if s is None:

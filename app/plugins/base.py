@@ -141,6 +141,19 @@ class ConnectionPlugin(ABC):
         }
 
 
+MAX_TIMEOUT_S = 60.0
+
+
+def timeout_s(params: dict, default: float, hi: float = MAX_TIMEOUT_S) -> float:
+    """Feld „timeout“ mit Ober- und Untergrenze. Ohne Grenze hielte ein Verbindungstest mit riesigem Timeout seinen
+    Thread beliebig lange fest."""
+    try:
+        t = float(params.get("timeout") or default)
+    except (TypeError, ValueError):
+        return default
+    return min(hi, max(0.1, t)) if t == t else default
+
+
 # Windows: COM3, auch \\.\COM12. Linux/macOS: Gerätedatei unter /dev samt Unterordnern (/dev/serial/by-id/...).
 _SERIAL_DEV = re.compile(r"(?:\\\\\.\\)?COM[0-9]{1,3}|/dev/[A-Za-z0-9_.+:@=#,\-]+(?:/[A-Za-z0-9_.+:@=#,\-]+)*", re.I)
 

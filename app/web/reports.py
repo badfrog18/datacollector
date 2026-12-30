@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field as PField
 
 from .. import i18n, notify, report as report_mod, store
 from ..targets import TARGET_TYPES
+from . import dbquery
 
 router = APIRouter()
 
@@ -122,7 +123,7 @@ async def reports_render(q: ReportRun, request: Request):
     rep, a, b = _report_for(q)
     lang = q.lang if q.lang in i18n.languages() else report_mod.report_lang(rep)
     try:
-        data = await run_in_threadpool(report_mod.build, rep, a, b)
+        data = await dbquery.run_job(report_mod.build, rep, a, b)
         content = await run_in_threadpool(report_mod.render, data, q.format, lang, request.app.version)
     except report_mod.ReportError as e:
         raise HTTPException(400, str(e))

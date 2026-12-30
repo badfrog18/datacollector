@@ -9,7 +9,7 @@ import math
 import struct
 import threading
 
-from .base import ConnectionPlugin, Field
+from .base import ConnectionPlugin, Field, timeout_s
 from . import _modbus_templates as tpl
 
 TYPES = {
@@ -301,7 +301,7 @@ class ModbusTcpPlugin(_ModbusBase):
     def _make_client(self):
         from pymodbus.client import ModbusTcpClient
         p = self.params
-        c = ModbusTcpClient(p["host"].strip(), port=int(p.get("port") or 502), timeout=float(p.get("timeout") or 3),
+        c = ModbusTcpClient(p["host"].strip(), port=int(p.get("port") or 502), timeout=timeout_s(p, 3),
                             retries=1, reconnect_delay=0)
         if not c.connect():
             raise ConnectionError(f"Modbus-Gerät {p['host']}:{p.get('port') or 502} nicht erreichbar")

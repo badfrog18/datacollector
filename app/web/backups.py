@@ -180,10 +180,10 @@ def backups_remote_save(b: RemoteBackupIn):
 
 
 @router.post("/api/backups/remote/test")
-def backups_remote_test(b: RemoteBackupIn):
+async def backups_remote_test(b: RemoteBackupIn):
     """Zusätzliches Ziel mit den Werten aus dem Formular testen."""
     try:
-        return remote_backup.test(b.model_dump())
+        return await common.run_probe(remote_backup.test, b.model_dump())
     except (remote_backup.RemoteError, secretutil.SecretReuseError) as e:
         raise HTTPException(400, str(e))
 

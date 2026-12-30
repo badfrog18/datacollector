@@ -34,6 +34,9 @@ def crc16_kermit(data: bytes) -> int:
     return _crc(data, 0x0000, 0x0000)
 
 
+MAX_SCALER = 18   # Zehnerpotenz eines Messwerts; echte Zähler liegen zwischen -4 und +3
+
+
 class FrameError(ValueError):
     """Telegramm unvollständig oder Prüfsumme falsch; der Leser wartet auf das nächste."""
 
@@ -68,6 +71,8 @@ def _parse(buf: bytes, pos: int):
     pos += size
     if typ == 0x0:
         return (raw if size else None), pos
+    if typ in (0x4, 0x5, 0x6) and not 1 <= size <= 8:   # Zahlen haben in SML höchstens 64 Bit
+        raise FrameError("ungültige Zahlenlänge")
     if typ == 0x4:
         return bool(raw[0]), pos
     if typ == 0x5:
@@ -136,6 +141,8 @@ def obis_values(frame: bytes) -> dict:
     for m in parse_frame(frame):
         _entries(m, entries)
     for name, _status, _t, unit, scaler, value, _sig in entries:
+        if scaler is not None and not -MAX_SCALER <= scaler <= MAX_SCALER:
+            continue   # 10 ** scaler rechnete sonst beliebig lange
         code = f"{name[0]}-{name[1]}:{name[2]}.{name[3]}.{name[4]}"
         if isinstance(value, list):
             v = str(value)

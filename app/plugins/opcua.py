@@ -12,7 +12,7 @@ import datetime as dt
 import os
 import socket
 
-from .base import ConnectionPlugin, Field
+from .base import ConnectionPlugin, Field, timeout_s
 
 APP_URI = "urn:datacollector:client"
 POLICIES = ["None", "Basic256Sha256", "Aes128_Sha256_RsaOaep", "Aes256_Sha256_RsaPss"]
@@ -109,7 +109,7 @@ class OpcUaPlugin(ConnectionPlugin):
     def connect(self):
         from asyncua.sync import Client
         p = self.params
-        c = Client(p["endpoint"].strip(), timeout=float(p.get("timeout") or 5))
+        c = Client(p["endpoint"].strip(), timeout=timeout_s(p, 5))
         c.application_uri = APP_URI
         if p.get("username"):
             c.set_user(p["username"])

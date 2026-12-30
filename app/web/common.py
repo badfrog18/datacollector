@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import math
 
+import anyio
 from fastapi import HTTPException, Request
 
 from .. import condition as condition_mod, secretutil, store
@@ -15,6 +16,29 @@ from . import guard
 
 
 SECRET = secretutil.SECRET
+
+# Verbindungstests, Suchen usw. warten auf fremde Geräte und Server. Sie bekommen eigene Threads: Im gemeinsamen
+# Threadpool (40) legten viele hängende Aufrufe Anmeldung, Oberfläche und /health lahm.
+PROBE_MAX = 8           # gleichzeitig insgesamt
+PROBE_QUEUE = 16        # so viele weitere dürfen warten, danach 429
+_probe: dict = {"limiter": None, "loop": None, "n": 0}
+
+
+async def run_probe(fn, *args):
+    """fn(*args) in einem der Threads für Tests und Suchen ausführen (429, wenn schon zu viele warten)."""
+    import asyncio
+    loop = asyncio.get_running_loop()
+    if _probe["loop"] is not loop:   # der Limiter gehört zu einer Ereignisschleife (Tests starten mehrere)
+        _probe.update(loop=loop, limiter=anyio.CapacityLimiter(PROBE_MAX), n=0)
+    if _probe["n"] >= PROBE_MAX + PROBE_QUEUE:
+        raise HTTPException(429, "Zu viele gleichzeitige Tests und Suchen – bitte gleich noch einmal",
+                            headers={"Retry-After": "10"})
+    _probe["n"] += 1
+    try:
+        return await anyio.to_thread.run_sync(fn, *args, limiter=_probe["limiter"])
+    finally:
+        if _probe["loop"] is loop:
+            _probe["n"] -= 1
 
 
 def mask_conn(conn):

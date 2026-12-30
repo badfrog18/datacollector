@@ -1,10 +1,16 @@
 """SQL-Datenquellen: Microsoft SQL Server, MariaDB/MySQL, PostgreSQL."""
 from __future__ import annotations
 
-from .base import Field
+from .base import Field, timeout_s
 from ._sql import SqlPlugin, sql_fields
 
+MAX_QUERY_S = 300   # Abfragen dürfen länger dauern als Geräte antworten
 NUMERIC_HINT = "nur Spalten mit Zahlen-/Bool-Typ"
+
+
+def _timeout(p: dict) -> int:
+    """Zeitgrenze in ganzen Sekunden; 0 hieße bei den Treibern „unbegrenzt“."""
+    return max(1, int(timeout_s(p, 10, MAX_QUERY_S)))
 
 
 class MssqlPlugin(SqlPlugin):
@@ -30,8 +36,8 @@ class MssqlPlugin(SqlPlugin):
         p = self.params
         server = p["host"] + (f"\\{p['instance']}" if p.get("instance") else "")
         from ..targets import mssql_credentials
-        kwargs = dict(server=server, database=p["database"], login_timeout=int(p.get("timeout") or 10),
-                      timeout=int(p.get("timeout") or 10), autocommit=False, **mssql_credentials(p))
+        t = _timeout(p)
+        kwargs = dict(server=server, database=p["database"], login_timeout=min(t, 60), timeout=t, autocommit=False, **mssql_credentials(p))
         if not p.get("instance"):
             kwargs["port"] = str(int(p.get("port") or 1433))
         return pymssql.connect(**kwargs)
@@ -60,9 +66,9 @@ class MariaDbPlugin(SqlPlugin):
     def _open(self):
         import pymysql
         p = self.params
-        t = int(p.get("timeout") or 10)
+        t = _timeout(p)
         return pymysql.connect(host=p["host"], port=int(p.get("port") or 3306), user=p["user"],
-                               password=p.get("password") or "", database=p["database"], connect_timeout=t,
+                               password=p.get("password") or "", database=p["database"], connect_timeout=min(t, 60),
                                read_timeout=t, autocommit=False, charset="utf8mb4",
                                init_command="SET SESSION TRANSACTION READ ONLY")
 
@@ -98,6 +104,6 @@ class PostgresPlugin(SqlPlugin):
 
     def _open(self):
         from ..targets import pg_connect
-        t = int(self.params.get("timeout") or 10)
-        return pg_connect(self.params, t,
+        t = _timeout(self.params)
+        return pg_connect(self.params, min(t, 60),
                           options=f"-c statement_timeout={t * 1000} -c default_transaction_read_only=on")

@@ -27,9 +27,9 @@ from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp_types import ListToolsResult, ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field
-from starlette.concurrency import run_in_threadpool
 
 from . import api_v1, auth, diag, store
+from .web.common import run_probe
 
 log = logging.getLogger("datacollector.mcp")
 for _n in ("mcp.server.streamable_http_manager", "mcp.server.streamable_http", "mcp.server.mcpserver.server"):
@@ -164,7 +164,7 @@ def _tool(write: bool = False, title: str | None = None):
             except (ValueError, KeyError) as e:
                 raise ToolError(diag.redact(str(e))[:500])
             except Exception as e:  # noqa: BLE001
-                log.warning("MCP-Werkzeug %s: %s", fn.__name__, e)
+                log.warning("MCP-Werkzeug %s: %s", fn.__name__, diag.redact(str(e)))
                 raise ToolError(f"{type(e).__name__}: {diag.redact(str(e))[:300]}")
         ann = None if write else _RO
         if write:
@@ -563,7 +563,7 @@ async def test_connection(connection: Annotated[str, Field(description="Connecti
     """Test a saved connection step by step (DNS, ping, port, protocol, reading the variables once). Reads only."""
     _user()
     c = api_v1._conn(connection)
-    r = await run_in_threadpool(diag.run_test, c, store.list_variables(c["id"]), c["id"] in _ctx["manager"].workers)
+    r = await run_probe(diag.run_test, c, store.list_variables(c["id"]), c["id"] in _ctx["manager"].workers)
     names = {str(v["id"]): v["name"] for v in store.list_variables(c["id"])}
     vals = {names.get(str(k), str(k)): ({"error": _err(x.get("error"))} if isinstance(x, dict) and x.get("error") else
                                         (x.get("value") if isinstance(x, dict) else x))
@@ -596,7 +596,7 @@ async def browse_connection(connection: Annotated[str, Field(description="Connec
     c = api_v1._conn(connection)
     if not _ctx["registry"][c["type"]].supports_browse:
         raise ToolError("This connection type cannot browse")
-    items = await run_in_threadpool(_ctx["browse"], c)
+    items = await run_probe(_ctx["browse"], c)
     items = [i for i in items if _match(str(i.get("name", "")) + " " + str(i.get("label", "")), search)]
     return _limit(items, limit)
 
@@ -708,7 +708,7 @@ async def add_variables(connection: Annotated[str, Field(description="Connection
             skipped.append({"name": nv.name, "reason": diag.redact(str(e))[:200]})
     bad, warnings = ({}, [])
     if check_addresses and ok:
-        bad, warnings = await run_in_threadpool(_check_addresses, c, [vi.params for _, vi in ok])
+        bad, warnings = await run_probe(_check_addresses, c, [vi.params for _, vi in ok])
     for i, (nv, vi) in enumerate(ok):
         if i in bad:
             skipped.append({"name": nv.name, "reason": diag.redact(bad[i])[:300]})
@@ -804,7 +804,7 @@ async def update_variables(connection: Annotated[str, Field(description="Connect
     addr = [(i, d["params"]) for i, (_, _, d) in enumerate(plan) if "params" in d]
     bad: dict[int, str] = {}
     if check_addresses and addr:
-        r, warnings = await run_in_threadpool(_check_addresses, c, [p for _, p in addr])
+        r, warnings = await run_probe(_check_addresses, c, [p for _, p in addr])
         bad = {addr[j][0]: msg for j, msg in r.items()}
     changed = []
     try:

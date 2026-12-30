@@ -4,7 +4,6 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field as PField
 
@@ -220,9 +219,9 @@ async def test_conn(cid: int):
     """Verbindung testen. Ein Fehlschlag ist ein normales Ergebnis und kommt deshalb mit Status 200."""
     c = common.conn_or_404(cid)
     try:
-        return await run_in_threadpool(test_connection, c, store.list_variables(cid))
+        return await common.run_probe(test_connection, c, store.list_variables(cid))
     except Exception as e:
-        return JSONResponse({"ok": False, "error": f"{type(e).__name__}: {e}"}, status_code=200)
+        return JSONResponse({"ok": False, "error": diag.redact(f"{type(e).__name__}: {e}")[:500]}, status_code=200)
 
 
 @router.post("/api/connections/{cid}/browse")
@@ -238,7 +237,7 @@ async def browse_conn(cid: int):
             return {"ok": False, "error": f"Eigene Vorlage {tname[len(devtemplates.PREFIX):]} gibt es nicht mehr"}
         return {"ok": True, "items": devtemplates.items_for(t, c)}
     try:
-        return {"ok": True, "items": await run_in_threadpool(browse_connection, c)}
+        return {"ok": True, "items": await common.run_probe(browse_connection, c)}
     except Exception as e:
         return {"ok": False, "error": diag.redact(f"{type(e).__name__}: {e}")[:500]}
 

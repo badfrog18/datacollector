@@ -13,6 +13,7 @@ und als Download: Direkt im Browser geöffnet wird es nicht angezeigt, in der Ka
 import base64
 import hashlib
 import io
+import math
 import re
 import time
 import xml.etree.ElementTree as ET
@@ -55,6 +56,10 @@ _CSS_BAD = re.compile(r"\\|@import|expression\s*\(|image\s*\(|image-set\s*\(|src
 _LEN = re.compile(r"^\s*([0-9]*\.?[0-9]+)\s*(px)?\s*$")
 
 
+MAX_ELEMENTS = 100_000   # gezeichnete Elemente, Verweise (<use>, Muster, Filter) mehrfach gezählt
+_REF = re.compile(r"url\(\s*['\"]?#([^'\")\s]{1,200})")
+
+
 class ImageError(ValueError):
     """Bild wird nicht angenommen; der Text wird angezeigt."""
 
@@ -88,6 +93,54 @@ class _Builder(ET.TreeBuilder):
         self.pis.append(target)
 
 
+def _length(s) -> float | None:
+    """„120“ oder „120px“ in eine Zahl; andere Einheiten ergeben None."""
+    s = str(s or "")
+    m = _LEN.match(s) if len(s) <= 40 else None   # lange Ziffernfolgen kosten im Muster quadratisch Zeit
+    return float(m.group(1)) if m else None
+
+
+def _drawn(root) -> int:
+    """Wie viele Elemente der Browser zeichnet, wenn er allen Verweisen folgt. Zehn Ebenen mit je zehn <use> auf die
+    vorige ergeben aus wenigen KB zehn Milliarden Elemente. Kreise zählen nicht, Browser brechen sie ab."""
+    ids, order = {}, []
+    stack = [(root, None)]
+    parent = {}
+    while stack:
+        el, up = stack.pop()
+        parent[el] = up
+        order.append(el)
+        i = el.get("id")
+        if i:
+            ids.setdefault(i, el)
+        stack.extend((c, el) for c in el)
+    refs = {}
+    for el in order:
+        out = []
+        for k, v in el.attrib.items():
+            if _local(k) == "href":
+                if v.startswith("#"):
+                    out.append(v[1:])
+            elif "url(" in v:
+                out += _REF.findall(v)
+        t = [ids[r] for r in out if r in ids]
+        if t:
+            refs[el] = t
+    cost, busy = {}, set()
+    for start in order:   # ohne Rekursion, die Verschachtelung bestimmt der Absender
+        todo = [(start, False)]
+        while todo:
+            el, done = todo.pop()
+            if done:
+                busy.discard(el)
+                cost[el] = min(10 ** 9, 1 + sum(cost.get(c, 0) for c in (*el, *refs.get(el, ()))))
+            elif el not in cost and el not in busy:
+                busy.add(el)
+                todo.append((el, True))
+                todo.extend((c, False) for c in (*el, *refs.get(el, ())))
+    return cost[root]
+
+
 def _svg(data: bytes) -> tuple[int, int]:
     """SVG prüfen und Größe liefern. Erlaubt ist nur, was in den Listen oben steht: SVG kann Skripte
     enthalten und würde sonst im Browser anderer Benutzer laufen."""
@@ -111,7 +164,9 @@ def _svg(data: bytes) -> tuple[int, int]:
         editor = ns.startswith(_EDITOR_NS)
         if not editor and (ns not in ("", _SVG_NS) or tag not in _SVG_TAGS):
             raise ImageError(f"SVG enthält <{tag[:40]}> (Skripte, Links und eingebettetes HTML sind nicht erlaubt)")
-        if tag == "style" and _css_bad("".join(el.itertext())):
+        if tag == "style" and len(el):   # nur Text; verschachtelt würde jede Ebene den ganzen Rest noch einmal lesen
+            raise ImageError("SVG: <style> enthält weitere Elemente")
+        if tag == "style" and _css_bad(el.text or ""):
             raise ImageError("SVG: Stilangabe mit externem Verweis oder Skript")
         for k, v in el.attrib.items():
             name = _local(k)
@@ -126,6 +181,8 @@ def _svg(data: bytes) -> tuple[int, int]:
                 raise ImageError("SVG: Stilangabe mit externem Verweis oder Skript")
             if "javascript:" in re.sub(r"[\x00-\x20]+", "", v).lower():
                 raise ImageError("SVG enthält javascript:")
+    if _drawn(root) > MAX_ELEMENTS:
+        raise ImageError("SVG ist zu aufwendig (zu viele Elemente oder verschachtelte Verweise)")
     w = h = None
     vb = (root.get("viewBox") or "").replace(",", " ").split()
     if len(vb) == 4:
@@ -134,18 +191,39 @@ def _svg(data: bytes) -> tuple[int, int]:
         except ValueError:
             pass
     if not (w and h):
-        mw, mh = _LEN.match(root.get("width") or ""), _LEN.match(root.get("height") or "")
-        if mw and mh:
-            w, h = float(mw.group(1)), float(mh.group(1))
-    if not (w and h and w > 0 and h > 0):
+        w, h = _length(root.get("width")), _length(root.get("height"))
+    if not (w and h and w > 0 and h > 0 and math.isfinite(w) and math.isfinite(h)):
         raise ImageError("SVG ohne viewBox bzw. Breite/Höhe")
     return max(1, round(w)), max(1, round(h))
+
+
+def _gif_size(data: bytes) -> None:
+    """Größe der Fläche und des ersten Einzelbilds aus dem GIF-Kopf lesen und gegen MAX_PX prüfen."""
+    def size(i):
+        if max(data[i] | data[i + 1] << 8, data[i + 2] | data[i + 3] << 8) > MAX_PX:
+            raise ImageError(f"Bild höchstens {MAX_PX} × {MAX_PX} Pixel")
+    try:
+        size(6)
+        i = 13 + (3 << (data[10] & 7) + 1 if data[10] & 0x80 else 0)
+        while data[i] == 0x21:   # Erweiterungen (Steuerung, Kommentar) überspringen
+            i += 2
+            while data[i]:
+                i += data[i] + 1
+            i += 1
+        if data[i] == 0x2C:
+            size(i + 1)          # Lage
+            size(i + 5)          # Breite, Höhe
+    except IndexError:
+        raise ImageError("Bilddatei beschädigt oder unbekanntes Format") from None
 
 
 def _raster(data: bytes) -> tuple[str, int, int]:
     """Pixelbild prüfen, liefert (MIME-Typ, Breite, Höhe). Der Typ kommt aus dem Inhalt, nicht aus dem
     Dateinamen."""
     from PIL import Image
+    if data[:3] == b"GIF":
+        # Pillow belegt beim Öffnen die Fläche des ersten Bilds; die Grenze unten käme dafür zu spät
+        _gif_size(data)
     try:
         with Image.open(io.BytesIO(data), formats=("PNG", "JPEG", "WEBP", "GIF")) as im:   # liest nur den Kopf, entpackt nichts
             fmt, (w, h) = im.format, im.size

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import threading
 
-from .base import Field, serial_device
+from .base import Field, serial_device, timeout_s
 from .modbus_tcp import BASE_FIELD, ORDER_FIELD, TEMPLATE_FIELD, _ModbusBase
 
 SERIAL, GATEWAY = "Seriell (RS485-Adapter)", "RTU über TCP (Gateway)"
@@ -56,7 +56,7 @@ class ModbusRtuPlugin(_ModbusBase):
         from pymodbus import FramerType
         from pymodbus.client import ModbusSerialClient, ModbusTcpClient
         p = self.params
-        timeout = float(p.get("timeout") or 1)
+        timeout = timeout_s(p, 1)
         if p.get("mode") == GATEWAY:
             return ModbusTcpClient(p["host"].strip(), port=int(p.get("port") or 502), framer=FramerType.RTU,
                                    timeout=timeout, retries=1, reconnect_delay=0)

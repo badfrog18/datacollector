@@ -626,6 +626,7 @@ class SqliteBackend:
         items = []
         sids = SqliteTarget._sid_list(self.c)
         for label, ts in cutoffs.items():
+            self.t.check_deadline()
             n = sum(self.c.execute("SELECT COUNT(*) FROM werte WHERE sid=? AND zeit<?", (sid, int(ts * 1000)))
                     .fetchone()[0] for sid in sids)
             items.append({"what": label, "before": ts, "values": int(n)})

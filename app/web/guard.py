@@ -50,15 +50,65 @@ READ_POSTS = [r"/api/history", r"/api/history/consumption", r"/api/views/\d+/his
 # verschicken Nachrichten oder legen beim Ziel etwas an (Testpunkt, Tabelle, Testdatei).
 TOKEN_READ_POSTS = [r"/api/history", r"/api/history/consumption", r"/api/views/\d+/history", r"/api/dashboards/[^/]+/spark",
                     r"/api/reports/render", r"/api/targets/\d+/retention/preview", r"/api/migration/preview", r"/api/logout", r"/mcp"]
-# Größte Anfrage: ohne Anmeldung erreichbare Aufrufe (Anmeldung, Ersteinrichtung) bzw. alle übrigen
-# (größter Upload: Sicherung mit 64 MB)
+# Größte Anfrage: ohne Anmeldung erreichbare Aufrufe (Anmeldung, Ersteinrichtung), Betrachter (nur Abfragen),
+# Datei-Uploads (größter: Sicherung mit 64 MB) und alle übrigen
 MAX_PUBLIC_BODY = 64 * 1024
+MAX_VIEWER_BODY = 1024 * 1024
+MAX_JSON_BODY = 16 * 1024 * 1024
 MAX_BODY = 70 * 1024 * 1024
+UPLOADS = [r"/api/backups/upload", r"/api/import", r"/api/connections/\d+/ets-import"]
 
 
 def _match(rules, method, path):
     """Passt Methode und Pfad auf eine der Regeln? Das Muster muss den ganzen Pfad treffen."""
     return any((m == "*" or m == method) and re.fullmatch(rx, path) for m, rx in rules)
+
+
+def _body_limit(path: str) -> int:
+    """Größte erlaubte Anfrage für diesen Pfad (Betrachter siehe _auth_mw)."""
+    if path in PUBLIC_PATHS:
+        return MAX_PUBLIC_BODY
+    return MAX_BODY if any(re.fullmatch(rx, path) for rx in UPLOADS) else MAX_JSON_BODY
+
+
+class BodyLimit:
+    """Zählt die Bytes einer Anfrage beim Lesen mit und bricht mit 413 ab. Content-Length allein reicht nicht: Eine
+    Anfrage in Stücken (Transfer-Encoding: chunked) hat keines und füllte sonst den Arbeitsspeicher.
+
+    Äußerste Schicht (reines ASGI). Die Grenze steht in scope["dc_body"], damit _auth_mw sie je Rolle senken kann."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        state = scope["dc_body"] = {"limit": _body_limit(scope["path"]), "read": 0, "over": False, "sent": False}
+
+        async def counted():
+            msg = await receive()
+            if msg["type"] == "http.request":
+                state["read"] += len(msg.get("body") or b"")
+                if state["read"] > state["limit"]:
+                    state["over"] = True
+                    raise HTTPException(413, "Anfrage zu groß")
+            return msg
+
+        async def guarded(msg):
+            # Was der Endpunkt aus dem Abbruch gemacht hat (z. B. 400 „kein JSON“), durch 413 ersetzen
+            if state["over"] and not state["sent"]:
+                return
+            state["sent"] = True
+            await send(msg)
+
+        try:
+            await self.app(scope, counted, guarded)
+        except Exception:
+            if not state["over"] or state["sent"]:
+                raise
+        if state["over"] and not state["sent"]:
+            await JSONResponse({"detail": "Anfrage zu groß"}, status_code=413,
+                               headers={**SEC_HEADERS, "Cache-Control": "no-store", "Connection": "close"})(scope, receive, send)
 
 
 def client_ip(request: Request) -> str:
@@ -251,7 +301,7 @@ async def auth_mw(request: Request, call_next):
         resp.headers.setdefault(k, v)
     if is_https(request):   # nur über HTTPS (direkt oder hinter Reverse-Proxy); über HTTP ignorieren Browser den Kopf
         resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
-    if request.url.path.startswith("/api/") or request.url.path in ("/health", "/metrics"):
+    if request.scope["path"].startswith("/api/") or request.scope["path"] in ("/health", "/metrics"):
         resp.headers.setdefault("Cache-Control", "no-store")
     return resp
 
@@ -260,7 +310,8 @@ async def _auth_mw(request: Request, call_next):
     """Reihenfolge der Prüfungen: Hostname, Herkunft, Größe, Anmeldung, Rolle, Token-Umfang, CSRF.
 
     Erst danach läuft der Endpunkt. Erfolgreiche Änderungen landen im Änderungsprotokoll."""
-    path, method = request.url.path, request.method
+    # Pfad aus dem Scope, nach dem auch der Router entscheidet. request.url setzt sich aus dem Host-Header zusammen.
+    path, method = request.scope["path"], request.method
     if not _host_ok(request):
         return JSONResponse({"detail": "Unbekannter Hostname (ALLOWED_HOSTS)"}, status_code=400)
     if method not in ("GET", "HEAD", "OPTIONS") and not _origin_ok(request):
@@ -272,7 +323,7 @@ async def _auth_mw(request: Request, call_next):
         public = path in PUBLIC_PATHS
         if public and not clen.isdigit():
             return JSONResponse({"detail": "Content-Length fehlt"}, status_code=411)
-        if clen.isdigit() and int(clen) > (MAX_PUBLIC_BODY if public else MAX_BODY):
+        if clen.isdigit() and int(clen) > _body_limit(path):   # BodyLimit zählt zusätzlich beim Lesen mit
             return JSONResponse({"detail": "Anfrage zu groß"}, status_code=413)
     if path in PUBLIC_PATHS or path.startswith("/static/"):
         return await call_next(request)
@@ -285,6 +336,8 @@ async def _auth_mw(request: Request, call_next):
         from urllib.parse import quote
         return RedirectResponse("/einrichtung" if setup else "/login?next=" + quote(path), status_code=303)
     role = user["role"]
+    if role == "betrachter" and "dc_body" in request.scope:
+        request.scope["dc_body"]["limit"] = min(request.scope["dc_body"]["limit"], MAX_VIEWER_BODY)
     if role == "betrachter" and not _match(VIEWER_OK, method, path):
         if path == "/":
             return RedirectResponse("/ansicht", status_code=303)

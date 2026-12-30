@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import time
 
-from .base import ConnectionPlugin, Field
+from .base import ConnectionPlugin, Field, timeout_s
 
 AUTH = {"keine": "USM_AUTH_NONE", "MD5": "USM_AUTH_HMAC96_MD5", "SHA": "USM_AUTH_HMAC96_SHA",
         "SHA-256": "USM_AUTH_HMAC192_SHA256", "SHA-512": "USM_AUTH_HMAC384_SHA512"}
@@ -113,7 +113,7 @@ class SnmpPlugin(ConnectionPlugin):
         else:
             self.auth = h.CommunityData(p.get("community") or "public", mpModel=0 if ver == "v1" else 1)
         self.target = self._run(h.UdpTransportTarget.create(
-            (p["host"].strip(), int(p.get("port") or 161)), timeout=float(p.get("timeout") or 2), retries=1))
+            (p["host"].strip(), int(p.get("port") or 161)), timeout=timeout_s(p, 2), retries=1))
         # Verbindungsprobe: sysUpTime
         self._get(["1.3.6.1.2.1.1.3.0"])
 

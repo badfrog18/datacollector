@@ -21,7 +21,7 @@
 | Endpoint URL (required) |  | e.g. opc.tcp://192.168.178.20:4840 |
 | Security policy | `None` | Options: `None`, `Basic256Sha256`, `Aes128_Sha256_RsaOaep`, `Aes256_Sha256_RsaPss` |
 | Security mode | `SignAndEncrypt` | Only with policy ≠ None. Client certificate is created automatically. · Options: `Sign`, `SignAndEncrypt` |
-| Certificate fingerprint (SHA-256) |  | Optional, nur bei Policy ≠ None. Leer = das Zertifikat des Servers wird beim ersten Verbinden gemerkt, danach muss es gleich bleiben. |
+| Certificate fingerprint (SHA-256) |  | Optional, only with policy ≠ None. Empty = the server’s certificate is remembered on the first connection and must stay the same afterwards. |
 | Users |  | Empty = anonymous |
 | Password |  | 🔒 never shown or exported |
 | Search from NodeId |  | Empty = Objects folder. e.g. ns=3;s=DataBlocksGlobal |

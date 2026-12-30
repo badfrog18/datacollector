@@ -16,7 +16,7 @@
 | Field | Default | Notes |
 |---|---|---|
 | IP address (required) |  |  |
-| Generation | `automatic` | Mit Passwort am besten fest wählen: Sonst bestimmt die Antwort des Geräts, wie es gesendet wird (Gen1 lesbar, Gen2+ nur als Prüfsumme). · Options: `automatic`, `Gen1`, `Gen2+` |
+| Generation | `automatic` | With a password it is best to choose a fixed one: otherwise the device’s response decides how it is sent (Gen1 readable, Gen2+ only as a hash). · Options: `automatic`, `Gen1`, `Gen2+` |
 | Users |  | Gen2+: always 'admin'. Empty = no password protection |
 | Password |  | 🔒 never shown or exported |
 | Timeout (s) | `5` |  |

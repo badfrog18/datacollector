@@ -20,7 +20,7 @@
 * **Docker** läuft als `PUID`/`PGID` (Standard 99/100), nicht als root. Durchgereichte USB-Geräte bekommen automatisch die nötige Gruppe.
 * **Dateirechte:** Konfiguration und Puffer nur für den Collector lesbar. Der Windows-Dienst setzt seinen Datenordner auf *nur SYSTEM und Administratoren*.
 * **Windows-Dienstkonto:** am besten gMSA oder eigenes Dienstkonto mit minimalen Rechten; Passwort nicht auf der Kommandozeile angeben.
-* **TLS-Prüfung:** HTTP-Quellen prüfen Zertifikate; S7CommPlus merkt sich das SPS-Zertifikat; PostgreSQL, TimescaleDB, SQL Server und MariaDB/MySQL mit `verify-full`, ein Passwort im Klartext geht nie an einen ungeprüften Server; OPC UA mit Verschlüsselung merkt sich das Server-Zertifikat; MQTT und LDAP mit eigener CA.
+* **TLS-Prüfung:** HTTP-Quellen prüfen Zertifikate; S7CommPlus merkt sich das SPS-Zertifikat; PostgreSQL, TimescaleDB, SQL Server und MariaDB/MySQL mit `verify-full`; ohne diese Prüfung könnte sich ein Rechner im Netz als Server ausgeben und bei SQL Server und MariaDB/MySQL das Passwort abfangen; OPC UA mit Verschlüsselung merkt sich das Server-Zertifikat; MQTT und LDAP mit eigener CA.
 * **SQL als Quelle:** nur Leseabfragen, nur Admins, Benutzer mit Leserechten verwenden.
 * **KNX:** es wird nie auf den Bus geschrieben. ETS-Dateien werden nur gelesen, nicht gespeichert.
 * **Sprachdateien** sind reine Daten und werden nie als HTML eingesetzt.

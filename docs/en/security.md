@@ -20,7 +20,7 @@
 * **Docker** runs as `PUID`/`PGID` (default 99/100), not as root. Passed-through USB devices get the required group automatically.
 * **File permissions:** configuration and buffer are readable only by the collector. The Windows service restricts its data folder to *SYSTEM and Administrators only*.
 * **Windows service account:** ideally a gMSA or a dedicated service account with minimal rights; do not give the password on the command line.
-* **TLS verification:** HTTP sources verify certificates; S7CommPlus remembers the PLC certificate; PostgreSQL, TimescaleDB, SQL Server and MariaDB/MySQL with `verify-full`, and a clear-text password is never sent to an unverified server; OPC UA with encryption remembers the server certificate; MQTT and LDAP with your own CA.
+* **TLS verification:** HTTP sources verify certificates; S7CommPlus remembers the PLC certificate; PostgreSQL, TimescaleDB, SQL Server and MariaDB/MySQL with `verify-full`; without this check a machine on the network could pose as the server and, with SQL Server and MariaDB/MySQL, capture the password; OPC UA with encryption remembers the server certificate; MQTT and LDAP with your own CA.
 * **SQL as a source:** read queries only, admins only, use a read-only user.
 * **KNX:** nothing is ever written to the bus. ETS files are only read, not stored.
 * **Language files** are pure data and are never inserted as HTML.

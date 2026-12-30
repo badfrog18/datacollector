@@ -46,7 +46,7 @@ Mittel:
 
 Niedrig:
 - **Anmeldung:** Die Sperre lässt sich nicht mehr durch gleichzeitige Versuche umgehen. Antwort und Dauer verraten nicht mehr, ob es einen Benutzer gibt oder ob er deaktiviert ist. Der Notfall-Admin (`WEBUI_USER`) ist von der Sperre je Benutzername ausgenommen, damit niemand ihn aussperren kann; die Sperre je Adresse gilt auch für ihn. Nach der Anmeldung führt kein Link mehr auf fremde Seiten.
-- **Notfall-Admin:** Ein geändertes `WEBUI_PASSWORD` ersetzt das alte beim nächsten Start, ein entferntes macht es ungültig. Ein in der Oberfläche selbst gesetztes Passwort bleibt, ebenso das alte, solange es keinen anderen Admin gibt (Warnung im Log).
+- **Notfall-Admin:** Ein geändertes `WEBUI_PASSWORD` ersetzt das alte beim nächsten Start, ein entferntes macht es ungültig. Ein in der Oberfläche selbst gesetztes Passwort bleibt, ebenso das alte, solange es keinen anderen Admin gibt (Warnung im Log). Wer `WEBUI_PASSWORD` schon vor diesem Update geändert hat, setzt das Passwort dieses Benutzers einmal unter *Benutzer* neu; sonst gilt das frühere weiter.
 - **Domäne:** Bekommt eine neue Person einen früher vergebenen Kontonamen, übernimmt sie keine API-Tokens und Sitzungen. Gesperrte und abgelaufene Konten werden auch in OpenLDAP, 389 DS und FreeIPA erkannt.
 - **API-Tokens:** Falsche Tokens sperren nicht mehr alle Zugriffe hinter demselben Proxy.
 - **Änderungsprotokoll:** Fehlgeschlagene Anmeldungen können andere Einträge nicht mehr verdrängen.

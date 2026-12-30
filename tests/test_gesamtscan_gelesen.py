@@ -382,3 +382,9 @@ def test_zugangsdaten_in_variablen(db):
     assert c.post(f"/api/connections/{cid}/diagnose", json={"params": neu["params"]}).status_code == 400
     assert c.put(f"/api/connections/{cid}", json={**neu, "params": {"base_url": "http://a/"}}).status_code == 200
     assert gespeichert() == par["path"] and mcp_server.secretutil.mask_var(par) == maskiert
+
+
+def test_redact_kennt_api_key_mit_bindestrich():
+    from app import diag
+    s = diag.redact("GET http://a/?api-key=G1&access_key=G2&client_secret=G3&apikey=G4&key=x")
+    assert "G" not in s[3:] and "key=x" in s

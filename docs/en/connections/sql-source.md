@@ -26,6 +26,8 @@ Example: `SELECT TOP 1 temperature, pressure FROM plant ORDER BY time DESC` retu
 | Password |  | 🔒 never shown or exported |
 | Instance name |  | Only for a named instance without fixed port, e.g. SQLEXPRESS |
 | Login | `SQL Server login` | Windows: only if the collector runs on Windows. 'Account of the service' = integrated login without password. · Options: `SQL Server login`, `Windows (account of the program/service)`, `Windows user (DOMAIN\user)` |
+| SSL | `prefer` | prefer = verschlüsselt, soweit der Server es von sich aus anbietet; require = nur verschlüsselt; verify-full = zusätzlich Zertifikat und Servername prüfen (empfohlen) · Options: `prefer`, `require`, `verify-full` |
+| CA certificate (file) |  | PEM-Datei im Datenordner, nur für verify-full mit eigener CA |
 | Timeout (s) | `10` |  |
 
 *Settings per variable*
@@ -49,6 +51,8 @@ Example: `SELECT TOP 1 temperature, pressure FROM plant ORDER BY time DESC` retu
 | Database (required) |  |  |
 | Users (required) |  |  |
 | Password |  | 🔒 never shown or exported |
+| SSL | `prefer` | prefer = verschlüsselt, soweit der Server es von sich aus anbietet; require = nur verschlüsselt; verify-full = zusätzlich Zertifikat und Servername prüfen (empfohlen) · Options: `prefer`, `require`, `verify-full` |
+| CA certificate (file) |  | PEM-Datei im Datenordner, nur für verify-full mit eigener CA |
 | Timeout (s) | `10` |  |
 
 *Settings per variable*

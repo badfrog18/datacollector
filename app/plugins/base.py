@@ -169,6 +169,16 @@ def serial_device(name) -> str:
     return s
 
 
+TLS_HELP = ("prefer = verschlüsselt, soweit der Server es von sich aus anbietet; require = nur verschlüsselt; "
+            "verify-full = zusätzlich Zertifikat und Servername prüfen (empfohlen)")
+
+
+def tls_fields() -> list:
+    """Verschlüsselung für SQL Server und MariaDB/MySQL (Ziel und Quelle), Werte wie bei PostgreSQL."""
+    return [Field("sslmode", "SSL", "select", "prefer", options=["prefer", "require", "verify-full"], help=TLS_HELP),
+            Field("ssl_ca", "CA-Zertifikat (Datei)", help="PEM-Datei im Datenordner, nur für verify-full mit eigener CA")]
+
+
 def safe_path(path: str) -> str:
     """Pfad zu einer Zertifikats-/Schlüsseldatei nur aus erlaubten Ordnern zulassen
     (Datenordner, /certs, /etc/ssl), damit über Einstellungen keine beliebigen Dateien gelesen werden."""

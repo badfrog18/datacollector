@@ -21,6 +21,7 @@
 | Endpoint-URL (Pflichtfeld) |  | z. B. opc.tcp://192.168.178.20:4840 |
 | Security-Policy | `None` | Auswahl: `None`, `Basic256Sha256`, `Aes128_Sha256_RsaOaep`, `Aes256_Sha256_RsaPss` |
 | Security-Modus | `SignAndEncrypt` | Nur bei Policy ≠ None. Client-Zertifikat wird automatisch erzeugt. · Auswahl: `Sign`, `SignAndEncrypt` |
+| Zertifikat-Fingerprint (SHA-256) |  | Optional, nur bei Policy ≠ None. Leer = das Zertifikat des Servers wird beim ersten Verbinden gemerkt, danach muss es gleich bleiben. |
 | Benutzer |  | Leer = anonym |
 | Passwort |  | 🔒 wird nie angezeigt oder exportiert |
 | Suchen ab NodeId |  | Leer = Objects-Ordner. z. B. ns=3;s=DataBlocksGlobal |

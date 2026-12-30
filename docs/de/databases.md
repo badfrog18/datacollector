@@ -133,6 +133,8 @@ SELECT zeit, leistung, energie_heute FROM pv ORDER BY zeit DESC LIMIT 10;
 | Passwort (bei SQL-Login) |  | 🔒 wird nie angezeigt oder exportiert |
 | Instanzname |  | Nur bei benannter Instanz ohne festen Port |
 | Anmeldung | `SQL-Server-Login` | Windows: nur wenn der Collector unter Windows läuft. 'Konto des Dienstes' = integrierte Anmeldung ohne Passwort. · Auswahl: `SQL-Server-Login`, `Windows (Konto des Programms/Dienstes)`, `Windows-Benutzer (DOMÄNE\Benutzer)` |
+| SSL | `prefer` | prefer = verschlüsselt, soweit der Server es von sich aus anbietet; require = nur verschlüsselt; verify-full = zusätzlich Zertifikat und Servername prüfen (empfohlen) · Auswahl: `prefer`, `require`, `verify-full` |
+| CA-Zertifikat (Datei) |  | PEM-Datei im Datenordner, nur für verify-full mit eigener CA |
 | Tabellen | `Eine Tabelle für alle Werte` | „Je Measurement“: Tabellenname = Measurement der Verbindung bzw. Variable (z. B. Measurement „pv“ → Tabelle pv). So lassen sich Werte auf mehrere Tabellen verteilen. · Auswahl: `Eine Tabelle für alle Werte`, `Eigene Tabelle je Measurement` |
 | Tabelle | `messwerte` | Bei „Eine Tabelle“: deren Name. Wird automatisch angelegt, falls nicht vorhanden. |
 | Präfix für Tabellennamen |  | Nur bei „je Measurement“, z. B. dc_ → dc_pv, dc_wallbox |
@@ -158,6 +160,8 @@ SELECT zeit, leistung, energie_heute FROM pv ORDER BY zeit DESC LIMIT 10;
 | Datenbank (Pflichtfeld) |  |  |
 | Benutzer (Pflichtfeld) |  |  |
 | Passwort |  | 🔒 wird nie angezeigt oder exportiert |
+| SSL | `prefer` | prefer = verschlüsselt, soweit der Server es von sich aus anbietet; require = nur verschlüsselt; verify-full = zusätzlich Zertifikat und Servername prüfen (empfohlen) · Auswahl: `prefer`, `require`, `verify-full` |
+| CA-Zertifikat (Datei) |  | PEM-Datei im Datenordner, nur für verify-full mit eigener CA |
 | Tabellen | `Eine Tabelle für alle Werte` | „Je Measurement“: Tabellenname = Measurement der Verbindung bzw. Variable (z. B. Measurement „pv“ → Tabelle pv). So lassen sich Werte auf mehrere Tabellen verteilen. · Auswahl: `Eine Tabelle für alle Werte`, `Eigene Tabelle je Measurement` |
 | Tabelle | `messwerte` | Bei „Eine Tabelle“: deren Name. Wird automatisch angelegt, falls nicht vorhanden. |
 | Präfix für Tabellennamen |  | Nur bei „je Measurement“, z. B. dc_ → dc_pv, dc_wallbox |

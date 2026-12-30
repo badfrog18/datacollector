@@ -1,7 +1,7 @@
 """SQL-Datenquellen: Microsoft SQL Server, MariaDB/MySQL, PostgreSQL."""
 from __future__ import annotations
 
-from .base import Field, timeout_s
+from .base import Field, timeout_s, tls_fields
 from ._sql import SqlPlugin, sql_fields
 
 MAX_QUERY_S = 300   # Abfragen dürfen länger dauern als Geräte antworten
@@ -25,6 +25,7 @@ class MssqlPlugin(SqlPlugin):
         Field("auth", "Anmeldung", "select", "SQL-Server-Login",
               options=["SQL-Server-Login", "Windows (Konto des Programms/Dienstes)", "Windows-Benutzer (DOMÄNE\\Benutzer)"],
               help="Windows: nur wenn der Collector unter Windows läuft. 'Konto des Dienstes' = integrierte Anmeldung ohne Passwort."),
+        *tls_fields(),
     ])]
     browse_sql = """
         SELECT TOP 5000 TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, DATA_TYPE FROM INFORMATION_SCHEMA.COLUMNS
@@ -32,15 +33,9 @@ class MssqlPlugin(SqlPlugin):
         ORDER BY TABLE_SCHEMA, TABLE_NAME, ORDINAL_POSITION"""
 
     def _open(self):
-        import pymssql
-        p = self.params
-        server = p["host"] + (f"\\{p['instance']}" if p.get("instance") else "")
-        from ..targets import mssql_credentials
-        t = _timeout(p)
-        kwargs = dict(server=server, database=p["database"], login_timeout=min(t, 60), timeout=t, autocommit=False, **mssql_credentials(p))
-        if not p.get("instance"):
-            kwargs["port"] = str(int(p.get("port") or 1433))
-        return pymssql.connect(**kwargs)
+        from ..targets import mssql_connect
+        t = _timeout(self.params)
+        return mssql_connect(self.params, login_timeout=min(t, 60), timeout=t)
 
     def latest_sql(self, schema, table, col):
         return f"SELECT TOP 1 {self.q(col)} FROM {self.q(schema)}.{self.q(table)}"
@@ -56,7 +51,7 @@ class MariaDbPlugin(SqlPlugin):
     type_id = "mariadb"
     label = "MariaDB / MySQL"
     description = "Liest Werte per SQL-Abfrage aus MariaDB oder MySQL (Treiber: PyMySQL)."
-    connection_fields = sql_fields(3306)
+    connection_fields = sql_fields(3306, tls_fields())
     browse_sql = """
         SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, DATA_TYPE FROM INFORMATION_SCHEMA.COLUMNS
         WHERE TABLE_SCHEMA = DATABASE()
@@ -64,13 +59,10 @@ class MariaDbPlugin(SqlPlugin):
         ORDER BY TABLE_NAME, ORDINAL_POSITION LIMIT 5000"""
 
     def _open(self):
-        import pymysql
-        p = self.params
-        t = _timeout(p)
-        return pymysql.connect(host=p["host"], port=int(p.get("port") or 3306), user=p["user"],
-                               password=p.get("password") or "", database=p["database"], connect_timeout=min(t, 60),
-                               read_timeout=t, autocommit=False, charset="utf8mb4",
-                               init_command="SET SESSION TRANSACTION READ ONLY")
+        from ..targets import mysql_connect
+        t = _timeout(self.params)
+        return mysql_connect(self.params, connect_timeout=min(t, 60), read_timeout=t,
+                             init_command="SET SESSION TRANSACTION READ ONLY")
 
     def latest_sql(self, schema, table, col):
         return f"SELECT {self.q(col)} FROM {self.q(schema)}.{self.q(table)} LIMIT 1"

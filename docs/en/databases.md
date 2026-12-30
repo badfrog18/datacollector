@@ -135,6 +135,8 @@ SELECT zeit, leistung, energie_heute FROM pv ORDER BY zeit DESC LIMIT 10;
 | Password (for SQL login) |  | 🔒 never shown or exported |
 | Instance name |  | Only for a named instance without fixed port |
 | Login | `SQL Server login` | Windows: only if the collector runs on Windows. 'Account of the service' = integrated login without password. · Options: `SQL Server login`, `Windows (account of the program/service)`, `Windows user (DOMAIN\user)` |
+| SSL | `prefer` | prefer = verschlüsselt, soweit der Server es von sich aus anbietet; require = nur verschlüsselt; verify-full = zusätzlich Zertifikat und Servername prüfen (empfohlen) · Options: `prefer`, `require`, `verify-full` |
+| CA certificate (file) |  | PEM-Datei im Datenordner, nur für verify-full mit eigener CA |
 | Tables | `One table for all values` | “Own table per measurement”: table name = measurement of the connection or variable (e.g. measurement “pv” → table pv). This way values can be spread over several tables. · Options: `One table for all values`, `Own table per measurement` |
 | Table | `messwerte` | With “One table for all values”: its name. Created automatically if it does not exist. |
 | Prefix for table names |  | Only with “Own table per measurement”, e.g. dc_ → dc_pv, dc_wallbox |
@@ -160,6 +162,8 @@ SELECT zeit, leistung, energie_heute FROM pv ORDER BY zeit DESC LIMIT 10;
 | Database (required) |  |  |
 | Users (required) |  |  |
 | Password |  | 🔒 never shown or exported |
+| SSL | `prefer` | prefer = verschlüsselt, soweit der Server es von sich aus anbietet; require = nur verschlüsselt; verify-full = zusätzlich Zertifikat und Servername prüfen (empfohlen) · Options: `prefer`, `require`, `verify-full` |
+| CA certificate (file) |  | PEM-Datei im Datenordner, nur für verify-full mit eigener CA |
 | Tables | `One table for all values` | “Own table per measurement”: table name = measurement of the connection or variable (e.g. measurement “pv” → table pv). This way values can be spread over several tables. · Options: `One table for all values`, `Own table per measurement` |
 | Table | `messwerte` | With “One table for all values”: its name. Created automatically if it does not exist. |
 | Prefix for table names |  | Only with “Own table per measurement”, e.g. dc_ → dc_pv, dc_wallbox |

@@ -26,6 +26,8 @@ Beispiel: `SELECT TOP 1 temperatur, druck FROM anlage ORDER BY zeit DESC` liefer
 | Passwort |  | 🔒 wird nie angezeigt oder exportiert |
 | Instanzname |  | Nur bei benannter Instanz ohne festen Port, z. B. SQLEXPRESS |
 | Anmeldung | `SQL-Server-Login` | Windows: nur wenn der Collector unter Windows läuft. 'Konto des Dienstes' = integrierte Anmeldung ohne Passwort. · Auswahl: `SQL-Server-Login`, `Windows (Konto des Programms/Dienstes)`, `Windows-Benutzer (DOMÄNE\Benutzer)` |
+| SSL | `prefer` | prefer = verschlüsselt, soweit der Server es von sich aus anbietet; require = nur verschlüsselt; verify-full = zusätzlich Zertifikat und Servername prüfen (empfohlen) · Auswahl: `prefer`, `require`, `verify-full` |
+| CA-Zertifikat (Datei) |  | PEM-Datei im Datenordner, nur für verify-full mit eigener CA |
 | Timeout (s) | `10` |  |
 
 *Einstellungen je Variable*
@@ -49,6 +51,8 @@ Beispiel: `SELECT TOP 1 temperatur, druck FROM anlage ORDER BY zeit DESC` liefer
 | Datenbank (Pflichtfeld) |  |  |
 | Benutzer (Pflichtfeld) |  |  |
 | Passwort |  | 🔒 wird nie angezeigt oder exportiert |
+| SSL | `prefer` | prefer = verschlüsselt, soweit der Server es von sich aus anbietet; require = nur verschlüsselt; verify-full = zusätzlich Zertifikat und Servername prüfen (empfohlen) · Auswahl: `prefer`, `require`, `verify-full` |
+| CA-Zertifikat (Datei) |  | PEM-Datei im Datenordner, nur für verify-full mit eigener CA |
 | Timeout (s) | `10` |  |
 
 *Einstellungen je Variable*

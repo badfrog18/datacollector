@@ -14,18 +14,20 @@ from __future__ import annotations
 import collections
 import contextlib
 import datetime as dt
+import hashlib
 import os
 import json
 import logging
 import math
 import re
 import socket
+import tempfile
 import threading
 import time
 
 from . import diag, eventlog, store
 from .diskqueue import DiskQueue, disk_space
-from .plugins.base import Field, safe_path
+from .plugins.base import Field, safe_path, tls_fields
 
 log = logging.getLogger(__name__)
 MEM_MAX = 20_000          # ab so vielen Datensätzen im Speicher lagert der Schreib-Thread auf die Platte aus
@@ -1276,6 +1278,104 @@ def mssql_credentials(p: dict) -> dict:
     return {"user": p.get("user") or "", "password": p.get("password") or ""}
 
 
+def tls_mode(p: dict) -> str:
+    mode = p.get("sslmode") or "prefer"
+    if mode not in ("prefer", "require", "verify-full"):
+        raise ValueError(f"SSL: unbekannte Einstellung „{mode}“")
+    return mode
+
+
+_FREETDS = {"lock": threading.Lock(), "sections": {}, "file": None}
+
+
+def _freetds_server(p: dict, server: str) -> str:
+    """Zertifikat und Servernamen prüft FreeTDS nur mit einem Eintrag in freetds.conf, pymssql hat dafür keinen Parameter.
+    Der Eintrag bekommt einen erfundenen Namen: Liest FreeTDS die Datei nicht, schlägt die Verbindung fehl, statt
+    ungeprüft zustande zu kommen."""
+    import certifi
+    ca = safe_path(p["ssl_ca"]) if p.get("ssl_ca") else certifi.where()
+    host, _, instance = server.partition("\\")
+    values = [("host", host), ("instance", instance) if instance else ("port", str(int(p.get("port") or 1433))),
+              ("ca file", ca), ("check certificate hostname", "yes"), ("encryption", "require"), ("tds version", "auto")]
+    if any(ord(c) < 32 for _, v in values for c in v):
+        raise ValueError("Ungültiges Zeichen in Host, Instanzname oder Dateiname")
+    text = "".join(f"\t{k} = {v}\n" for k, v in values)
+    name = "dc" + hashlib.sha256(text.encode()).hexdigest()[:24]
+    if instance:   # sonst hängt pymssql einen Port an, und FreeTDS sucht die Instanz nicht
+        name += "\\" + instance
+    with _FREETDS["lock"]:
+        first = _FREETDS["file"] is None
+        if first:
+            # Einstellungen aus einer eigenen freetds.conf behalten, FreeTDS liest nur eine Datei
+            own = os.environ.get("FREETDSCONF") or ""
+            _FREETDS["base"] = ""
+            if os.path.isfile(own):
+                with open(own, encoding="utf-8", errors="replace") as f:
+                    _FREETDS["base"] = f.read().rstrip("\n") + "\n"
+            _FREETDS["file"] = os.path.join(tempfile.mkdtemp(prefix="dc-freetds-"), "freetds.conf")
+        path = _FREETDS["file"]
+        if name not in _FREETDS["sections"] or not os.path.isfile(path):
+            _FREETDS["sections"][name] = text
+            os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+            with open(path + ".neu", "w", encoding="utf-8") as f:
+                f.write(_FREETDS["base"] + "".join(f"[{n}]\n{t}" for n, t in _FREETDS["sections"].items()))
+            os.replace(path + ".neu", path)
+        if first:
+            os.environ["FREETDSCONF"] = path
+    return name
+
+
+def mssql_connect(p: dict, **kw):
+    """SQL Server verbinden (Ziel und Quelle)."""
+    import pymssql
+    mode = tls_mode(p)
+    server = p["host"] + (f"\\{p['instance']}" if p.get("instance") else "")
+    if not p.get("instance"):
+        kw["port"] = str(int(p.get("port") or 1433))
+    if mode != "prefer":
+        kw["encryption"] = "require"
+    if mode == "verify-full":
+        server = _freetds_server(p, server)
+    try:
+        return pymssql.connect(server=server, database=p["database"], autocommit=False, **mssql_credentials(p), **kw)
+    except pymssql.OperationalError as e:
+        # FreeTDS nennt den Grund nicht, jeder TLS-Fehler heißt dort „connection failed“
+        if mode == "verify-full" and "20002" in str(e) and "18456" not in str(e):
+            raise pymssql.OperationalError(MSSQL_VERIFY.format(host=p["host"])) from e
+        raise
+
+
+MSSQL_VERIFY = ("SQL Server {host} nicht erreichbar oder sein Zertifikat ist nicht gültig: Es muss auf genau diesen Namen "
+                "ausgestellt und von der eingetragenen CA (ohne Eintrag: von einer öffentlichen) unterschrieben sein")
+MYSQL_CLEARTEXT = ("Der Server verlangt das Passwort im Klartext, sein Zertifikat wird aber nicht geprüft. Bitte SSL auf "
+                   "„verify-full“ stellen (bei eigener CA mit CA-Datei) oder am Server eine andere Anmeldeart einstellen")
+
+
+def mysql_connect(p: dict, **kw):
+    """MariaDB/MySQL verbinden (Ziel und Quelle). Wie bei PostgreSQL geht das Passwort nicht im Klartext an einen Server,
+    dessen Zertifikat nicht geprüft ist: Den Wechsel auf diese Anmeldeart bestimmt der Server."""
+    import ssl
+
+    import pymysql
+    mode = tls_mode(p)
+    if mode != "prefer":   # prefer: PyMySQL verschlüsselt, wenn der Server es anbietet
+        ctx = ssl.create_default_context(cafile=safe_path(p["ssl_ca"]) if p.get("ssl_ca") and mode == "verify-full" else None)
+        ctx.verify_flags &= ~getattr(ssl, "VERIFY_X509_STRICT", 0)   # wie PyMySQL: ältere eigene CAs weiter annehmen
+        if mode == "require":
+            ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
+        kw["ssl"] = ctx
+    if mode != "verify-full":
+        class NoCleartext:
+            def __init__(self, con):
+                pass
+
+            def authenticate(self, pkt):
+                raise pymysql.err.OperationalError(MYSQL_CLEARTEXT)
+        kw["auth_plugin_map"] = {b"mysql_clear_password": NoCleartext, b"dialog": NoCleartext}
+    return pymysql.connect(host=p["host"], port=int(p.get("port") or 3306), user=p["user"], password=p.get("password") or "",
+                           database=p["database"], autocommit=False, charset="utf8mb4", **kw)
+
+
 SQL_DESC = ("Zeilenformat (eine Zeile pro Wert) oder Spaltenformat (eine Spalte pro Variable), "
             "in eine Tabelle oder eine Tabelle je Measurement. Fehlende Tabellen/Spalten werden automatisch angelegt.")
 
@@ -1296,7 +1396,8 @@ class MssqlTarget(SqlTarget):
     fields_extra = [Field("instance", "Instanzname", help="Nur bei benannter Instanz ohne festen Port"),
                     Field("auth", "Anmeldung", "select", "SQL-Server-Login",
               options=["SQL-Server-Login", "Windows (Konto des Programms/Dienstes)", "Windows-Benutzer (DOMÄNE\\Benutzer)"],
-              help="Windows: nur wenn der Collector unter Windows läuft. 'Konto des Dienstes' = integrierte Anmeldung ohne Passwort.")]
+              help="Windows: nur wenn der Collector unter Windows läuft. 'Konto des Dienstes' = integrierte Anmeldung ohne Passwort."),
+                    *tls_fields()]
 
     schema_sql = "SCHEMA_NAME()"
     tags_group_sql = "CAST(tags AS NVARCHAR(4000))"
@@ -1397,14 +1498,7 @@ class MssqlTarget(SqlTarget):
                             bcp_err, BCP_RETRY_S // 60)
 
     def _open(self):
-        import pymssql
-        p = self.params
-        server = p["host"] + (f"\\{p['instance']}" if p.get("instance") else "")
-        kw = dict(server=server, database=p["database"], login_timeout=10, timeout=30, autocommit=False,
-                  **mssql_credentials(p))
-        if not p.get("instance"):
-            kw["port"] = str(int(p.get("port") or 1433))
-        return pymssql.connect(**kw)
+        return mssql_connect(self.params, login_timeout=10, timeout=30)
 
     epoch_sql = "CAST(DATEDIFF_BIG(SECOND, '1970-01-01', zeit) AS FLOAT)"
 
@@ -1467,6 +1561,7 @@ class MariaDbTarget(SqlTarget):
     description = SQL_DESC
     default_port = 3306
     num_type = "DOUBLE"
+    fields_extra = tls_fields()
 
     schema_sql = "DATABASE()"
 
@@ -1474,11 +1569,7 @@ class MariaDbTarget(SqlTarget):
         return "`" + ident.replace("`", "``") + "`"
 
     def _open(self):
-        import pymysql
-        p = self.params
-        return pymysql.connect(host=p["host"], port=int(p.get("port") or 3306), user=p["user"],
-                               password=p.get("password") or "", database=p["database"], connect_timeout=10,
-                               read_timeout=30, write_timeout=30, autocommit=False, charset="utf8mb4")
+        return mysql_connect(self.params, connect_timeout=10, read_timeout=30, write_timeout=30)
 
     epoch_sql = "UNIX_TIMESTAMP(zeit)"
     # zählt die Tabellen, die der Benutzer sehen darf

@@ -2041,5 +2041,9 @@
  "✅ Datencollector: Datenbank „{0}“ hat wieder Platz": "✅ Datencollector: Il database «{0}» ha di nuovo spazio",
  "✅ Datencollector: {0} beendet": "✅ Datencollector: {0} terminato",
  "✅ Datencollector: {0} wieder OK": "✅ Datencollector: {0} di nuovo OK",
- "🔍 Datencollector: {0}": "🔍 Datencollector: {0}"
+ "🔍 Datencollector: {0}": "🔍 Datencollector: {0}",
+ "Typ geändert – bitte Passwort/Token aus Sicherheitsgründen neu eingeben": "Tipo modificato – per motivi di sicurezza reinserire password/token",
+ "Abfrage nicht eindeutig lesbar (Anführungszeichen, Backslash oder Kommentar prüfen)": "Query non interpretabile in modo univoco (controllare virgolette, backslash o commento)",
+ "Nachricht zu groß ({0} Byte, höchstens {1})": "Messaggio troppo grande ({0} byte, massimo {1})",
+ "Import abgelehnt, nichts geändert – {0}": "Importazione rifiutata, nessuna modifica – {0}"
 }

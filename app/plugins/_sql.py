@@ -22,17 +22,81 @@ _FORBIDDEN_RE = re.compile(r"\b(insert|update|delete|drop|alter|create|truncate|
                            r"xp_\w+|sp_\w+|pg_read_file|pg_ls_dir|lo_import|lo_export|dblink\w*)\b", re.I)
 
 
-def check_readonly(sql: str) -> str | None:
+_DOLLAR_RE = re.compile(r"\$(?:[^\W\d]\w*)?\$")
+
+
+def _blank_strings(s: str, dialect: str) -> str | None:
+    """Inhalt von '…'-Texten entfernen, alles andere bleibt stehen (auch Kommentare und Bezeichner, darin werden
+    verbotene Wörter also weiter gefunden). Ein Hochkomma in einem Kommentar oder Bezeichner beginnt keinen Text.
+    None = nicht eindeutig zerlegbar."""
+    out, i, n = [], 0, len(s)
+    while i < n:
+        c, two = s[i], s[i:i + 2]
+        if dialect == "mariadb" and re.match(r"/\*M?!", s[i:i + 4]):
+            return None                                   # /*! … */ führt der Server aus
+        if two == "/*":
+            depth, j = 1, i + 2
+            while depth and j < n:
+                if s[j:j + 2] == "*/":
+                    depth, j = depth - 1, j + 2
+                elif s[j:j + 2] == "/*" and dialect != "mariadb":   # nur MSSQL und PostgreSQL verschachteln
+                    depth, j = depth + 1, j + 2
+                else:
+                    j += 1
+            if depth:
+                return None
+        elif (two == "--" and (dialect != "mariadb" or i + 2 >= n or s[i + 2] <= " ")) or (c == "#" and dialect == "mariadb"):
+            j = s.find("\n", i)
+            j = n if j < 0 else j
+            if "\r" in s[i:j]:                            # Zeilenende je nach Server verschieden
+                return None
+        elif c == "$" and dialect == "postgres" and not re.match(r"\w", s[i - 1:i]) and (m := _DOLLAR_RE.match(s, i)):
+            j = s.find(m.group(), m.end())
+            if j < 0:
+                return None
+            j += len(m.group())
+        elif c in "'\"" or (c == "`" and dialect == "mariadb") or (c == "[" and dialect == "mssql"):
+            end = "]" if c == "[" else c
+            escapes = c in "'\"" and dialect == "mariadb" or (
+                c == "'" and dialect == "postgres" and re.search(r"(?<!\w)[eE]$", s[max(0, i - 2):i]))
+            j = i + 1
+            while True:
+                j = s.find(end, j)
+                if j < 0:
+                    return None
+                body = s[i + 1:j]
+                if escapes and (len(body) - len(body.rstrip("\\"))) % 2:
+                    return None                           # \' je nach Servereinstellung Ende oder Zeichen
+                if s[j + 1:j + 2] != end:
+                    break
+                j += 2                                    # verdoppelt = Zeichen im Text
+            j += 1
+            if c == "'":
+                out.append("''")
+                i = j
+                continue
+        else:
+            j = i + 1
+        out.append(s[i:j])
+        i = j
+    return "".join(out)
+
+
+def check_readonly(sql: str, dialect: str = "") -> str | None:
     """Fehlertext, wenn die Abfrage nicht wie eine einzelne Leseabfrage aussieht, sonst None.
-    Das ist eine Hilfe gegen Versehen – der echte Schutz ist ein Datenbank-Benutzer nur mit Leserechten."""
+    dialect = type_id der SQL-Quelle (leer = muss bei allen bestehen). Das ist eine Hilfe gegen Versehen – der echte Schutz ist ein Datenbank-Benutzer nur mit Leserechten."""
     s = sql.strip().rstrip(";").strip()
     if not _START_RE.match(s):
         return "Nur lesende Abfragen (SELECT/WITH) erlaubt"
     if ";" in s:
         return "Nur eine einzelne Abfrage erlaubt (kein ;)"
-    m = _FORBIDDEN_RE.search(re.sub(r"'(?:[^']|'')*'", "''", s))   # Inhalt von Texten ignorieren
-    if m:
-        return f"„{m.group(1)}“ ist in einer Leseabfrage nicht erlaubt"
+    for d in (dialect,) if dialect else ("mssql", "mariadb", "postgres"):
+        plain = _blank_strings(s, d)   # Inhalt von Texten ignorieren
+        if plain is None:
+            return "Abfrage nicht eindeutig lesbar (Anführungszeichen, Backslash oder Kommentar prüfen)"
+        m = _FORBIDDEN_RE.search(plain)
+        if m:
+            return f"„{m.group(1)}“ ist in einer Leseabfrage nicht erlaubt"
     return None
 
 
@@ -118,7 +182,7 @@ class SqlPlugin(ConnectionPlugin):
             if not sql:
                 out[v["id"]] = ValueError("SQL-Abfrage fehlt")
                 continue
-            err = check_readonly(sql)
+            err = check_readonly(sql, self.type_id)
             if err:
                 out[v["id"]] = ValueError(err)
                 continue

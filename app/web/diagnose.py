@@ -29,7 +29,7 @@ async def diagnose_conn(cid: int, request: Request, d: DiagIn | None = None):
     c = common.conn_or_404(cid)
     if d is not None and d.params is not None:
         common.sql_guard(request, c["type"])
-        c = {**c, "params": common.merge_secrets(common.clean_params(d.params), c["params"])}
+        c = {**c, "params": common.merge_secrets(common.clean_params(d.params), c["params"], c["type"], c["type"])}
     return await run_in_threadpool(diag.run_test, c, store.list_variables(cid), cid in manager.workers)
 
 

@@ -4,6 +4,15 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+### Sicherheit
+Befunde aus einem Scan vom 30.12.2026, gegen v0.32.0 nachgeprüft (kein kritischer oder hoher, 3 × mittel, 3 × niedrig behoben). REST-API und MCP behalten ihre Aufrufe und Formate; die Korrekturen gelten dort mit.
+- **Gespeicherte Passwörter beim Wechsel des Typs (mittel):** Wer den Typ einer Verbindung oder Datenbank ändert, muss das Passwort neu eingeben. Bisher konnte ein Bearbeiter z. B. MQTT auf Modbus TCP umstellen und bekam das gespeicherte Passwort im Klartext angezeigt. Passwörter, die von einem früheren Typ übrig sind, werden jetzt ebenfalls maskiert.
+- **Einzelne ungültige Textzeichen blockierten die Datenbank (mittel):** Ein halbes Unicode-Zeichen (`"\ud800"`, z. B. per MQTT) hielt InfluxDB 2.x und die interne Datenbank dauerhaft an, auch für alle anderen Verbindungen. Es wird jetzt durch `�` ersetzt, wie schon bei den übrigen Datenbanken.
+- **S7CommPlus, Passwort erst nach Prüfung des Zertifikats (mittel):** Das gemerkte Zertifikat der SPS wird schon beim TLS-Aufbau geprüft. Bisher meldete sich der Collector mit dem Schutzstufen-Passwort an und verglich das Zertifikat erst danach.
+- **MQTT, Speicher begrenzt (niedrig):** Je Verbindung höchstens 64 MB und 50.000 Topics, danach fallen die ältesten Nachrichten weg (direkt abonnierte Topics bleiben). Nachrichten über 4 MB werden nicht ausgewertet, die Variable zeigt dann einen Fehler.
+- **SQL als Quelle, Schreibschutz (niedrig):** Die Prüfung auf reine Leseabfragen ließ sich mit einem Hochkomma in einem Kommentar oder Spaltennamen täuschen. Sie zerlegt die Abfrage jetzt nach den Regeln der jeweiligen Datenbank und lehnt Unklares ab, z. B. `\'` in Texten bei MariaDB/MySQL (stattdessen `''` schreiben). Der eigentliche Schutz bleibt ein Datenbank-Benutzer nur mit Leserechten.
+- **Import der Konfiguration (niedrig):** Zahlenfelder und Schreibregeln werden geprüft, bevor etwas geändert wird. Bei einem Fehler bleibt die vorhandene Konfiguration unverändert.
+
 ## [0.32.0] – 2026-12-28
 
 Keine inkompatiblen Änderungen (kein BREAKING). Bestehende Installationen bleiben unverändert.

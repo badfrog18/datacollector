@@ -219,13 +219,14 @@ class InfluxTarget(Target):
         pts = []
         unit_tag = bool(self.params.get("unit_tag"))
         for r in records:
-            p = Point(r["measurement"])
+            # _clean: Ein einzelnes Surrogat ließe sich nicht als UTF-8 senden und blockierte den ganzen Puffer
+            p = Point(_clean(str(r["measurement"])))
             for k, v in r["tags"].items():
-                p.tag(k, v)
+                p.tag(_clean(str(k)), _clean(v) if isinstance(v, str) else v)
             if unit_tag and r.get("unit") and "unit" not in r["tags"]:   # eigener Tag „unit“ hat Vorrang
-                p.tag("unit", r["unit"])
+                p.tag("unit", _clean(str(r["unit"])))
             for k, v in r["fields"].items():
-                p.field(k, v)
+                p.field(_clean(str(k)), _clean(v) if isinstance(v, str) else v)
             pts.append(p.time(r["ts_ms"], WritePrecision.MS))
         try:
             # Client je Ziel wiederverwenden (Keep-Alive statt neuer TCP-Verbindung je Stapel)

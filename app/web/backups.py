@@ -5,6 +5,7 @@ Unterschied: Der Export enthält keine Passwörter und ist zum Weitergeben gedac
 from __future__ import annotations
 
 import logging
+import sys
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
@@ -15,11 +16,13 @@ from .. import adcheck, auth, backup, meter as meter_mod, remote_backup, secretu
 from ..collector import manager
 from ..plugins import REGISTRY
 from ..targets import targets
-from . import guard
+from . import common, guard
 
 log = logging.getLogger("datacollector")
 
 router = APIRouter()
+
+MAX_FLOAT = sys.float_info.max
 
 
 def _strip_conn_secrets(c):
@@ -39,9 +42,50 @@ def export():
     return JSONResponse(data, headers={"Content-Disposition": "attachment; filename=datacollector-config.json"})
 
 
+def _check_import(data: dict) -> None:
+    """Export vor dem Einspielen prüfen und Zahlen umwandeln. Muss vor import_all laufen: Mit replace sind die
+    vorhandenen Verbindungen sonst schon gelöscht, wenn ein Fehler auffällt."""
+    def num(d, key, label, lo, hi):
+        if d.get(key) in (None, ""):
+            d.pop(key, None)                     # fehlt = Vorgabe der Datenbank
+        else:
+            d[key] = store.finite_num(d[key], label, lo, hi)
+
+    def items(d, key):
+        lst = d.get(key) or []
+        if not isinstance(lst, list) or not all(isinstance(x, dict) and isinstance(x.get("name"), str) for x in lst):
+            raise ValueError(f"„{key}“: Liste mit Namen erwartet")
+        d[key] = lst
+        return lst
+
+    items(data, "targets")
+    for c in items(data, "connections"):
+        try:
+            num(c, "interval_s", "Abfrageintervall", 0, 10 ** 7)
+            if "interval_s" in c:
+                c["interval_s"] = max(0.1, c["interval_s"])
+            common.check_write(c.get("write"))
+            for v in items(c, "variables"):
+                num(v, "scale", "Faktor", -MAX_FLOAT, MAX_FLOAT)
+                num(v, "offset", "Offset", -MAX_FLOAT, MAX_FLOAT)
+                num(v, "interval_s", "Abfrageintervall", 0, 10 ** 7)
+                common.check_write(v.get("write"))
+                m = v.get("meter") or {}
+                if not isinstance(m, dict):
+                    raise ValueError("Zähler: Objekt erwartet")
+                num(m, "rollover", "Zähler-Überlauf", 0, 1e18)
+                num(m, "max_per_h", "Zähler: max. Verbrauch je Stunde", 0, 1e12)
+        except ValueError as e:
+            raise ValueError(f"{c['name']}: {e}") from None
+
+
 @router.post("/api/import")
 def import_cfg(data: dict, replace: bool = False):
     """Export einspielen. Alle Verbindungen stehen dabei still, damit niemand mit halb ersetzter Konfiguration liest."""
+    try:
+        _check_import(data)
+    except ValueError as e:
+        raise HTTPException(400, f"Import abgelehnt, nichts geändert – {e}")
     manager.stop_all()
     store.import_all(data, replace=replace)
     targets.reload()

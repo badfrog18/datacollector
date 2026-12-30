@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
+import re
 import threading
 import time
 
@@ -79,8 +80,26 @@ class S7PlusPlugin(ConnectionPlugin):
             kwargs["tls_cert_fingerprint"] = p["tls_fingerprint"]
         if p.get("password") and not p.get("username"):
             kwargs["password"] = p["password"]
-        c.connect(p["host"], **kwargs)
-        if not p.get("tls_ca") and not p.get("tls_fingerprint"):
+        tofu = not p.get("tls_ca") and not p.get("tls_fingerprint")
+        known = self._known_fingerprint(p) if tofu else ""
+        if known:
+            # Gemerktes Zertifikat schon beim Verbinden prüfen lassen: connect() meldet sich mit dem Passwort an,
+            # ein Vergleich danach käme zu spät. Gilt auch, wenn die Bibliothek selbst neu verbindet.
+            if tls is False:
+                raise self._cert_error(known, "")
+            kwargs["tls_cert_fingerprint"] = known
+        try:
+            c.connect(p["host"], **kwargs)
+        except Exception as e:
+            if not known:
+                raise
+            from s7commplus.error import S7CertificateError, S7TlsHandshakeError
+            if isinstance(e, S7CertificateError):
+                raise self._cert_error(known, self._presented(e)) from e
+            if isinstance(e, S7TlsHandshakeError):
+                raise ConnectionError(f"{self._cert_error(known, '')} ({e})") from e
+            raise
+        if tofu:
             self._trust_on_first_use(c, p)
         if p.get("password") and p.get("username"):
             c.authenticate(p["password"], username=p["username"])
@@ -88,7 +107,33 @@ class S7PlusPlugin(ConnectionPlugin):
         self._last_check = self._last_full = time.monotonic()
 
     @staticmethod
-    def _trust_on_first_use(c, p):
+    def _tofu_key(p) -> str:
+        """Schlüssel der SPS in der Liste der gemerkten Zertifikate."""
+        return f"{p['host']}:{int(p.get('port') or 102)}"
+
+    @classmethod
+    def _known_fingerprint(cls, p) -> str:
+        """Beim ersten Verbinden gemerkter Fingerprint, leer = noch keiner."""
+        from .. import store
+        return (store.get_setting("s7_tofu", {}) or {}).get(cls._tofu_key(p)) or ""
+
+    @staticmethod
+    def _presented(e) -> str:
+        """Fingerprint aus der Fehlermeldung der Bibliothek (nach der Ablehnung ist er sonst nicht mehr abrufbar)."""
+        m = re.search(r"got ([0-9a-f]{64})", str(e))
+        return m.group(1) if m else "unbekannt"
+
+    @staticmethod
+    def _cert_error(known: str, fp: str) -> ConnectionError:
+        """Meldung bei abweichendem (fp) oder fehlendem Zertifikat (fp leer)."""
+        return ConnectionError(
+            ("Die SPS meldet sich ohne TLS, beim ersten Verbinden lief TLS. " if not fp else
+             "Das TLS-Zertifikat der SPS hat sich geändert (möglicher Angriff oder neue SPS/Firmware). ")
+            + f"Gemerkt: {known}" + (f", jetzt: {fp}" if fp else "")
+            + ". Wenn die Änderung gewollt ist, den neuen Fingerprint im Feld „Zertifikat-Fingerprint“ eintragen.")
+
+    @classmethod
+    def _trust_on_first_use(cls, c, p):
         """Ohne CA/Fingerprint: Zertifikat beim ersten Verbinden merken, danach Abweichungen ablehnen."""
         from .. import store
         try:
@@ -96,7 +141,7 @@ class S7PlusPlugin(ConnectionPlugin):
         except Exception:
             fp = None
         fp = fp.hex() if fp else ""
-        key = f"{p['host']}:{int(p.get('port') or 102)}"
+        key = cls._tofu_key(p)
         known = store.get_setting("s7_tofu", {}) or {}
         if key not in known:
             if fp:
@@ -108,11 +153,7 @@ class S7PlusPlugin(ConnectionPlugin):
                 c.disconnect()
             except Exception:
                 pass
-            raise ConnectionError(
-                ("Die SPS meldet sich ohne TLS, beim ersten Verbinden lief TLS. " if not fp else
-                 "Das TLS-Zertifikat der SPS hat sich geändert (möglicher Angriff oder neue SPS/Firmware). ")
-                + f"Gemerkt: {known[key]}" + (f", jetzt: {fp}" if fp else "")
-                + ". Wenn die Änderung gewollt ist, den neuen Fingerprint im Feld „Zertifikat-Fingerprint“ eintragen.")
+            raise cls._cert_error(known[key], fp)
 
     def disconnect(self):
         if self.client is not None:

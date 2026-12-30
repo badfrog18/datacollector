@@ -84,7 +84,9 @@ SEL_SQL = ("measurement IN (${measurement}) AND verbindung IN (${verbindung})")
 
 
 def sql_queries(d):
-    t = "${tabelle}"
+    # percentencode: lässt Buchstaben, Ziffern, _ und . stehen (mehr hat kein Tabellenname des Collectors), ein über den
+    # Link untergeschobener Text ergibt nur einen Syntaxfehler. Einen eigenen Filter für Bezeichner hat Grafana nicht.
+    t = "${tabelle:percentencode}"
     return {
         "measurement": f"SELECT DISTINCT measurement FROM {t} WHERE $__timeFilter(zeit)",
         "verbindung": f"SELECT DISTINCT verbindung FROM {t} WHERE $__timeFilter(zeit) AND measurement IN (${{measurement}})",
@@ -176,7 +178,8 @@ def var_query(name, label, plugin, query, multi=True, all_=True):
 
 
 def var_text(name, label, value, desc=""):
-    # skipUrlSync: der Text landet in der Abfrage und soll nicht über einen fremden Link kommen
+    # skipUrlSync: der Text landet in der Abfrage und soll nicht über einen fremden Link kommen. Grafana 11.6 beachtet das
+    # bei Textfeldern nicht, deshalb maskieren die Abfragen ihn zusätzlich
     return {"skipUrlSync": True, "name": name, "label": label, "type": "textbox", "query": value, "description": desc, "hide": 0,
             "current": {"selected": False, "text": value, "value": value},
             "options": [{"selected": True, "text": value, "value": value}]}

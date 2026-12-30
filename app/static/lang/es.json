@@ -2041,5 +2041,9 @@
  "✅ Datencollector: Datenbank „{0}“ hat wieder Platz": "✅ Datencollector: La base de datos «{0}» vuelve a tener espacio",
  "✅ Datencollector: {0} beendet": "✅ Datencollector: {0} finalizada",
  "✅ Datencollector: {0} wieder OK": "✅ Datencollector: {0} de nuevo OK",
- "🔍 Datencollector: {0}": "🔍 Datencollector: {0}"
+ "🔍 Datencollector: {0}": "🔍 Datencollector: {0}",
+ "Typ geändert – bitte Passwort/Token aus Sicherheitsgründen neu eingeben": "Tipo cambiado: por seguridad, vuelva a introducir la contraseña/el token",
+ "Abfrage nicht eindeutig lesbar (Anführungszeichen, Backslash oder Kommentar prüfen)": "La consulta no se puede interpretar de forma inequívoca (revise comillas, barra invertida o comentario)",
+ "Nachricht zu groß ({0} Byte, höchstens {1})": "Mensaje demasiado grande ({0} bytes, máximo {1})",
+ "Import abgelehnt, nichts geändert – {0}": "Importación rechazada, sin cambios – {0}"
 }

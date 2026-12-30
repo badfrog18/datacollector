@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field as PField
 
-from .. import diag, internal_db, migrate, retention, store, targets as targets_mod, usage
+from .. import diag, internal_db, migrate, retention, secretutil, store, targets as targets_mod, usage
 from ..targets import TARGET_TYPES, targets
 from . import common
 
@@ -25,9 +25,8 @@ def _mask_target(t):
     """Kopie des Ziels mit Platzhalter statt Passwörtern."""
     t = dict(t)
     cls = TARGET_TYPES.get(t["type"])
-    if cls:
-        t["params"] = {k: (common.SECRET if v and any(f.key == k and f.type == "password" for f in cls.fields) else v)
-                       for k, v in t["params"].items()}
+    t["params"] = secretutil.mask_params(t["params"], cls.fields if cls else [],
+                                         secretutil.secret_keys(TARGET_TYPES.values(), "fields"))
     return t
 
 
@@ -89,7 +88,7 @@ def update_target(tid: int, t: TargetIn):
         raise HTTPException(404)
     _check_target(t, tid)
     data = t.model_dump()
-    data["params"] = common.merge_secrets(common.clean_params(data["params"]), old["params"])
+    data["params"] = common.merge_secrets(common.clean_params(data["params"]), old["params"], t.type, old["type"])
     try:
         store.update_target(tid, data)
     except Exception as e:
@@ -118,7 +117,7 @@ async def test_target(t: TargetIn, id: int | None = None):
     if id:
         old = store.get_target(id)
         if old:
-            params = common.merge_secrets(params, old["params"])
+            params = common.merge_secrets(params, old["params"], t.type, old["type"])
     tgt = TARGET_TYPES[t.type](params)
     try:
         return {"ok": True, **(await run_in_threadpool(tgt.test))}

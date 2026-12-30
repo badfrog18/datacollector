@@ -2041,5 +2041,9 @@
  "✅ Datencollector: Datenbank „{0}“ hat wieder Platz": "✅ Datencollector: Baza danych „{0}” znów ma miejsce",
  "✅ Datencollector: {0} beendet": "✅ Datencollector: {0} zakończony",
  "✅ Datencollector: {0} wieder OK": "✅ Datencollector: {0} znów OK",
- "🔍 Datencollector: {0}": "🔍 Datencollector: {0}"
+ "🔍 Datencollector: {0}": "🔍 Datencollector: {0}",
+ "Typ geändert – bitte Passwort/Token aus Sicherheitsgründen neu eingeben": "Zmieniono typ – ze względów bezpieczeństwa wprowadź ponownie hasło/token",
+ "Abfrage nicht eindeutig lesbar (Anführungszeichen, Backslash oder Kommentar prüfen)": "Zapytania nie można jednoznacznie odczytać (sprawdź cudzysłowy, ukośnik wsteczny lub komentarz)",
+ "Nachricht zu groß ({0} Byte, höchstens {1})": "Wiadomość zbyt duża ({0} bajtów, maksymalnie {1})",
+ "Import abgelehnt, nichts geändert – {0}": "Import odrzucony, nic nie zmieniono – {0}"
 }

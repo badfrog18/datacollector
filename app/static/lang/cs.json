@@ -2041,5 +2041,9 @@
  "✅ Datencollector: Datenbank „{0}“ hat wieder Platz": "✅ Datencollector: Databáze „{0}“ má opět místo",
  "✅ Datencollector: {0} beendet": "✅ Datencollector: {0} ukončen",
  "✅ Datencollector: {0} wieder OK": "✅ Datencollector: {0} opět OK",
- "🔍 Datencollector: {0}": "🔍 Datencollector: {0}"
+ "🔍 Datencollector: {0}": "🔍 Datencollector: {0}",
+ "Typ geändert – bitte Passwort/Token aus Sicherheitsgründen neu eingeben": "Typ změněn – z bezpečnostních důvodů zadejte heslo/token znovu",
+ "Abfrage nicht eindeutig lesbar (Anführungszeichen, Backslash oder Kommentar prüfen)": "Dotaz nelze jednoznačně přečíst (zkontrolujte uvozovky, zpětné lomítko nebo komentář)",
+ "Nachricht zu groß ({0} Byte, höchstens {1})": "Zpráva je příliš velká ({0} bajtů, nejvýše {1})",
+ "Import abgelehnt, nichts geändert – {0}": "Import odmítnut, nic nebylo změněno – {0}"
 }

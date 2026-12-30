@@ -71,6 +71,32 @@ def _norm(v):
     return str(v).strip()
 
 
+def secret_keys(classes, attr: str) -> set[str]:
+    """Schlüssel aller Passwort-Felder der angegebenen Typen (attr = Name der Feldliste)."""
+    return {f.key for c in classes for f in getattr(c, attr) if f.type == "password"} | {"password", "token"}
+
+
+def mask_params(params: dict, fields, all_secrets: set[str]) -> dict:
+    """Passwörter durch SECRET ersetzen. Schlüssel, die der Typ gar nicht kennt (Reste eines früheren Typs oder
+    Plugin nicht geladen), werden auch maskiert, wenn sie bei irgendeinem anderen Typ ein Passwort sind."""
+    own = {f.key: f.type for f in fields}
+    out = {}
+    for k, v in params.items():
+        if v and (own[k] == "password" if k in own else k in all_secrets):
+            v = SECRET
+        elif v and k == HEADERS_KEY:
+            v = mask_headers(v)
+        out[k] = v
+    return out
+
+
+def check_type(new_type: str, old_type: str, params: dict | None) -> None:
+    """Gespeicherte Geheimnisse gelten nur für den Typ, für den sie eingegeben wurden: Ein anderer Typ sendet sie
+    anders oder kennt das Feld nicht als Passwort und zeigte es im Klartext."""
+    if new_type != old_type and has_masked(params):
+        raise SecretReuseError("Typ geändert – bitte Passwort/Token aus Sicherheitsgründen neu eingeben")
+
+
 def merge(new: dict, old: dict | None, address_keys=ADDRESS_KEYS) -> dict:
     """Eingaben mit den gespeicherten Geheimnissen zusammenführen. Hat sich die Adresse geändert, wird
     abgelehnt: Sonst ließe sich ein gespeichertes Passwort an einen fremden Server schicken und dort

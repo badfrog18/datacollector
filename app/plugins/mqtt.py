@@ -7,13 +7,22 @@ ENERGY.Power oder sensors[0].value.
 """
 from __future__ import annotations
 
+import collections
 import json
+import logging
 import re
 import threading
 import time
 import uuid
 
 from .base import ConnectionPlugin, Field, safe_path
+
+log = logging.getLogger(__name__)
+
+# Grenzen je Verbindung, damit ein Broker mit sehr vielen oder großen Nachrichten nicht den Speicher füllt
+MAX_MSG = 4 * 1048576       # größere Nachrichten werden nicht ausgewertet
+MAX_BYTES = 64 * 1048576    # alle gemerkten Nachrichten zusammen
+MAX_TOPICS = 50_000
 
 _PATH_RE = re.compile(r"[^.\[\]]+|\[\d+\]")
 
@@ -91,6 +100,11 @@ def convert(val, dtype):
     return val
 
 
+def _cost(topic: str, payload) -> int:
+    """Ungefährer Speicherbedarf eines Eintrags; der feste Anteil steht für Python-Objekte und Verwaltung."""
+    return len(topic) + 300 + (len(payload) if isinstance(payload, (bytes, bytearray)) else 0)
+
+
 def topic_matches(sub: str, topic: str) -> bool:
     """Passt das Topic zum Abonnement mit den Platzhaltern + und #?"""
     s, t = sub.split("/"), topic.split("/")
@@ -138,7 +152,10 @@ class MqttPlugin(ConnectionPlugin):
         super().__init__(params)
         self.client = None
         self.lock = threading.Lock()
-        self.last: dict[str, tuple[float, bytes]] = {}   # topic -> (zeit, payload)
+        # topic -> (zeit, payload), älteste zuerst; statt payload die Länge, wenn die Nachricht zu groß war
+        self.last: collections.OrderedDict[str, tuple[float, bytes | int]] = collections.OrderedDict()
+        self._bytes = 0            # Summe aus _cost() über self.last
+        self._limit_warned = False
         self.subscribed: set[str] = set()
         self.seen_ts: dict[int, float] = {}
         self.connected = threading.Event()
@@ -199,8 +216,32 @@ class MqttPlugin(ConnectionPlugin):
         self.conn_error = f"Verbindung getrennt: {reason_code}"
 
     def _on_message(self, client, userdata, msg):
+        payload = msg.payload if len(msg.payload) <= MAX_MSG else len(msg.payload)
         with self.lock:
-            self.last[msg.topic] = (time.time(), msg.payload)
+            old = self.last.pop(msg.topic, None)
+            if old:
+                self._bytes -= _cost(msg.topic, old[1])
+            self.last[msg.topic] = (time.time(), payload)
+            self._bytes += _cost(msg.topic, payload)
+            if self._bytes > MAX_BYTES or len(self.last) > MAX_TOPICS:
+                self._evict()
+
+    def _evict(self):
+        """Älteste Nachrichten vergessen, bis die Grenzen eingehalten sind. Direkt abonnierte Topics bleiben, weil
+        ihre Variable sonst den Wert verlöre; bei Platzhaltern (+, #) zählt ohnehin nur die neueste Nachricht.
+        Aufrufer hält self.lock."""
+        for _ in range(len(self.last)):
+            if self._bytes <= MAX_BYTES and len(self.last) <= MAX_TOPICS:
+                break
+            topic = next(iter(self.last))
+            if topic in self.subscribed:
+                self.last.move_to_end(topic)   # beim nächsten Mal nicht wieder als Erstes prüfen
+                continue
+            self._bytes -= _cost(topic, self.last.pop(topic)[1])
+        if not self._limit_warned:
+            self._limit_warned = True
+            log.warning("MQTT %s: mehr als %d Topics oder %d MB im Speicher, älteste Nachrichten werden verworfen. "
+                        "Topic-Filter enger wählen.", self.params.get("host"), MAX_TOPICS, MAX_BYTES // 1048576)
 
     def _ensure_subscribed(self, topics):
         qos = int(self.params.get("qos") or 0)
@@ -240,6 +281,9 @@ class MqttPlugin(ConnectionPlugin):
             if only_new and self.seen_ts.get(v["id"]) == ts:
                 continue
             self.seen_ts[v["id"]] = ts
+            if isinstance(payload, int):
+                out[v["id"]] = ValueError(f"Nachricht zu groß ({payload} Byte, höchstens {MAX_MSG})")
+                continue
             try:
                 out[v["id"]] = parse_payload(payload, (v.get("json_path") or "").strip(), v.get("datatype"))
             except Exception as e:
@@ -252,7 +296,7 @@ class MqttPlugin(ConnectionPlugin):
         self._ensure_subscribed([flt])
         time.sleep(5)
         with self.lock:
-            last = {t: p for t, (_, p) in self.last.items() if topic_matches(flt, t)}
+            last = {t: p for t, (_, p) in self.last.items() if isinstance(p, bytes) and topic_matches(flt, t)}
         items = []
         for topic in sorted(last):
             payload = last[topic]

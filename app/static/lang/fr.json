@@ -2041,5 +2041,9 @@
  "✅ Datencollector: Datenbank „{0}“ hat wieder Platz": "✅ Datencollector: La base de données « {0} » a de nouveau de la place",
  "✅ Datencollector: {0} beendet": "✅ Datencollector : {0} terminé",
  "✅ Datencollector: {0} wieder OK": "✅ Datencollector : {0} de nouveau OK",
- "🔍 Datencollector: {0}": "🔍 Datencollector: {0}"
+ "🔍 Datencollector: {0}": "🔍 Datencollector: {0}",
+ "Typ geändert – bitte Passwort/Token aus Sicherheitsgründen neu eingeben": "Type modifié – pour des raisons de sécurité, veuillez ressaisir le mot de passe/jeton",
+ "Abfrage nicht eindeutig lesbar (Anführungszeichen, Backslash oder Kommentar prüfen)": "Requête non interprétable sans ambiguïté (vérifier guillemets, barre oblique inverse ou commentaire)",
+ "Nachricht zu groß ({0} Byte, höchstens {1})": "Message trop volumineux ({0} octets, maximum {1})",
+ "Import abgelehnt, nichts geändert – {0}": "Import refusé, rien n'a été modifié – {0}"
 }

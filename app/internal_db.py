@@ -29,7 +29,7 @@ from . import store
 from .diskqueue import disk_space
 from .plugins.base import Field
 from . import targets as _targets
-from .targets import Target
+from .targets import Target, _clean as _clean_text
 
 log = logging.getLogger(__name__)
 
@@ -74,7 +74,7 @@ CREATE TABLE IF NOT EXISTS werte (
 
 def _tags_json(tags: dict) -> str:
     """Tags als JSON mit fester Reihenfolge, damit gleiche Tags auch dieselbe Reihe ergeben."""
-    return json.dumps(tags, ensure_ascii=False, sort_keys=True)
+    return _clean_text(json.dumps(tags, ensure_ascii=False, sort_keys=True))
 
 
 def file_owner(params: dict, except_id: int | None = None) -> dict | None:
@@ -86,8 +86,8 @@ def file_owner(params: dict, except_id: int | None = None) -> dict | None:
 
 
 def _clean(s) -> str:
-    """Steuerzeichen und NUL aus Namen und Texten entfernen."""
-    return "".join(ch for ch in str(s) if ch >= " " or ch in "\t\n").replace("\x00", "")
+    """Steuerzeichen aus Namen und Texten entfernen, einzelne Surrogate ersetzen (SQLite lehnt sie ab)."""
+    return _clean_text("".join(ch for ch in str(s) if ch >= " " or ch in "\t\n"))
 
 
 def _val(v):

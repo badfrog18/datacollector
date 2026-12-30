@@ -21,20 +21,15 @@ def mask_conn(conn):
     """Kopie der Verbindung mit Platzhalter statt Passwörtern und Header-Werten."""
     conn = dict(conn)
     cls = REGISTRY.get(conn["type"])
-    if cls:
-        p = dict(conn["params"])
-        for f in cls.connection_fields:
-            if f.type == "password" and p.get(f.key):
-                p[f.key] = SECRET
-            elif f.key == secretutil.HEADERS_KEY and p.get(f.key):
-                p[f.key] = secretutil.mask_headers(p[f.key])
-        conn["params"] = p
+    conn["params"] = secretutil.mask_params(conn["params"], cls.connection_fields if cls else [],
+                                            secretutil.secret_keys(REGISTRY.values(), "connection_fields"))
     return conn
 
 
-def merge_secrets(new_params, old_params):
+def merge_secrets(new_params, old_params, new_type: str, old_type: str):
     """Platzhalter in den neuen Parametern durch die gespeicherten Geheimnisse ersetzen (400, wenn das nicht zulässig ist)."""
     try:
+        secretutil.check_type(new_type, old_type, new_params)
         return secretutil.merge(new_params, old_params)
     except secretutil.SecretReuseError as e:
         raise HTTPException(400, str(e))

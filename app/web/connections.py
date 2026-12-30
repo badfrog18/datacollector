@@ -103,7 +103,7 @@ def update_conn(cid: int, c: ConnectionIn, request: Request):
     data = c.model_dump()
     if "write" not in c.model_fields_set:
         data.pop("write")
-    data["params"] = common.merge_secrets(data["params"], old["params"])
+    data["params"] = common.merge_secrets(data["params"], old["params"], c.type, old["type"])
     try:
         store.update_connection(cid, data)
     except Exception as e:

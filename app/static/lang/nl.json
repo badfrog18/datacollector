@@ -2041,5 +2041,9 @@
  "✅ Datencollector: Datenbank „{0}“ hat wieder Platz": "✅ Datencollector: Database “{0}” heeft weer ruimte",
  "✅ Datencollector: {0} beendet": "✅ Datencollector: {0} beëindigd",
  "✅ Datencollector: {0} wieder OK": "✅ Datencollector: {0} weer OK",
- "🔍 Datencollector: {0}": "🔍 Datencollector: {0}"
+ "🔍 Datencollector: {0}": "🔍 Datencollector: {0}",
+ "Typ geändert – bitte Passwort/Token aus Sicherheitsgründen neu eingeben": "Type gewijzigd – voer om veiligheidsredenen het wachtwoord/token opnieuw in",
+ "Abfrage nicht eindeutig lesbar (Anführungszeichen, Backslash oder Kommentar prüfen)": "Query niet eenduidig leesbaar (controleer aanhalingstekens, backslash of commentaar)",
+ "Nachricht zu groß ({0} Byte, höchstens {1})": "Bericht te groot ({0} bytes, maximaal {1})",
+ "Import abgelehnt, nichts geändert – {0}": "Import geweigerd, niets gewijzigd – {0}"
 }

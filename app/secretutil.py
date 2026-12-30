@@ -115,11 +115,32 @@ def mask_params(params: dict, fields, all_secrets: set[str]) -> dict:
     return out
 
 
+def mask_var(params: dict | None) -> dict:
+    """Parameter einer Variable für die Ausgabe: Zugangsdaten in Adressen und Texten maskiert."""
+    return {k: mask_text(v) for k, v in (params or {}).items()}
+
+
+def merge_var(new: dict | None, old: dict | None) -> dict:
+    """Gegenstück zu mask_var(): Unveränderte maskierte Texte wieder durch die gespeicherten ersetzen."""
+    out = dict(new or {})
+    for k, v in out.items():
+        if _masked_text(v):
+            if mask_text((old or {}).get(k)) != v:
+                raise SecretReuseError(f"Feld „{k}“ geändert – bitte die Zugangsdaten darin neu eingeben")
+            out[k] = old[k]
+    return out
+
+
 def check_type(new_type: str, old_type: str, params: dict | None) -> None:
     """Gespeicherte Geheimnisse gelten nur für den Typ, für den sie eingegeben wurden: Ein anderer Typ sendet sie
     anders oder kennt das Feld nicht als Passwort und zeigte es im Klartext."""
     if new_type != old_type and has_masked(params):
         raise SecretReuseError("Typ geändert – bitte Passwort/Token aus Sicherheitsgründen neu eingeben")
+
+
+def address_changed(new: dict, old: dict, address_keys=ADDRESS_KEYS) -> list[str]:
+    """Felder, die bestimmen, wohin gesendet wird, und sich geändert haben."""
+    return [k for k in address_keys if (k in new or k in old) and _norm(new.get(k)) != _norm(old.get(k))]
 
 
 def merge(new: dict, old: dict | None, address_keys=ADDRESS_KEYS) -> dict:
@@ -135,7 +156,7 @@ def merge(new: dict, old: dict | None, address_keys=ADDRESS_KEYS) -> dict:
         uses.append(k)
     masked_headers = bool(masked_header_names(new.get(HEADERS_KEY)))
     if uses or masked_headers:
-        changed = [k for k in address_keys if (k in new or k in old) and _norm(new.get(k)) != _norm(old.get(k))]
+        changed = address_changed(new, old, address_keys)
         if changed:
             raise SecretReuseError("Adresse bzw. Verbindungsart geändert (" + ", ".join(sorted(changed)) +
                                    ") – bitte Passwort/Token aus Sicherheitsgründen neu eingeben")

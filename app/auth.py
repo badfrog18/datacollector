@@ -284,13 +284,22 @@ def env_admin_user(password: str) -> dict:
         store.set_setting("env_admin", {"uid": uid, "hash": h})
         return get_user(uid)
     update_user(u["id"], {"role": "admin", "enabled": True})
+    _mark_env_admin(u, password)
     return get_user(u["id"])
+
+
+def _mark_env_admin(u: dict, password: str):
+    """Merker für sync_env_admin() nachtragen: Datensätze aus v0.32 und früher haben keinen."""
+    if not store.get_setting("env_admin", None) and u["source"] != "ad" and u["pw_hash"] and check_pw(password, u["pw_hash"]):
+        store.set_setting("env_admin", {"uid": u["id"], "hash": u["pw_hash"]})
 
 
 def sync_env_admin():
     """Beim Start: Der Datensatz des Notfall-Admins trägt das Passwort aus WEBUI_PASSWORD. Wurde es geändert oder
     entfernt, darf das alte nicht weiter gelten, außer es hat jemand in der Oberfläche ein eigenes gesetzt. Gibt es keinen
     anderen Admin, bleibt es, sonst käme niemand mehr hinein."""
+    if ENV_USER and ENV_PASS and (own := get_user(username=ENV_USER)):
+        _mark_env_admin(own, ENV_PASS)
     ref = store.get_setting("env_admin", None) or {}
     u = get_user(ref["uid"]) if ref.get("uid") else None
     if not u or u["pw_hash"] != ref.get("hash") or (ENV_PASS and check_pw(ENV_PASS, u["pw_hash"])):

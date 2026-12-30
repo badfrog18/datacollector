@@ -1352,8 +1352,9 @@ MYSQL_CLEARTEXT = ("Der Server verlangt das Passwort im Klartext, sein Zertifika
 
 
 def mysql_connect(p: dict, **kw):
-    """MariaDB/MySQL verbinden (Ziel und Quelle). Wie bei PostgreSQL geht das Passwort nicht im Klartext an einen Server,
-    dessen Zertifikat nicht geprüft ist: Den Wechsel auf diese Anmeldeart bestimmt der Server."""
+    """MariaDB/MySQL verbinden (Ziel und Quelle). Anmeldearten, die das Passwort selbst übertragen, gehen nur mit geprüftem
+    Zertifikat, denn die Anmeldeart bestimmt der Server. Ausnahme ist caching_sha2_password: MySQL 8 verlangt damit nach
+    jedem Neustart einmal die volle Anmeldung. Vor einem falschen Server schützt deshalb nur verify-full."""
     import ssl
 
     import pymysql
@@ -1364,6 +1365,7 @@ def mysql_connect(p: dict, **kw):
         if mode == "require":
             ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
         kw["ssl"] = ctx
+    connect = pymysql.connect
     if mode != "verify-full":
         class NoCleartext:
             def __init__(self, con):
@@ -1371,8 +1373,16 @@ def mysql_connect(p: dict, **kw):
 
             def authenticate(self, pkt):
                 raise pymysql.err.OperationalError(MYSQL_CLEARTEXT)
-        kw["auth_plugin_map"] = {b"mysql_clear_password": NoCleartext, b"dialog": NoCleartext}
-    return pymysql.connect(host=p["host"], port=int(p.get("port") or 3306), user=p["user"], password=p.get("password") or "",
+
+        class Connection(pymysql.connections.Connection):
+            def _request_authentication(self):
+                # Nennt schon die Begrüßung diese Anmeldeart, schickt PyMySQL das Passwort, ohne auth_plugin_map zu fragen
+                if self._auth_plugin_name in ("sha256_password", "mysql_clear_password", "dialog"):
+                    raise pymysql.err.OperationalError(MYSQL_CLEARTEXT)
+                super()._request_authentication()
+        connect = Connection
+        kw["auth_plugin_map"] = {n: NoCleartext for n in (b"mysql_clear_password", b"dialog", b"sha256_password")}
+    return connect(host=p["host"], port=int(p.get("port") or 3306), user=p["user"], password=p.get("password") or "",
                            database=p["database"], autocommit=False, charset="utf8mb4", **kw)
 
 

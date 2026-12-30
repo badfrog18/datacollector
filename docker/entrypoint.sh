@@ -12,7 +12,7 @@ if [ "$(id -u)" = "0" ] && [ "${RUN_AS_ROOT:-0}" != "1" ]; then
     mkdir -p "$BACKUP_DIR"
     # Nur einen leeren Ordner oder einen, in dem nur eigene Sicherungen liegen. Sonst gingen Rechte fremder Dateien
     # verloren, und über eine Verknüpfung im Datenordner bekäme der Benutzer einen beliebigen Ordner.
-    if [ -z "$(ls -A "$BACKUP_DIR" | grep -vE '^(auto|manuell|vor-wiederherstellung|upload)-[0-9]{8}-[0-9]{6}(-[0-9]+)?\.db(\.tmp)?$')" ]; then
+    if [ ! -L "$BACKUP_DIR" ] && [ -z "$(ls -A "$BACKUP_DIR" | grep -vE '^(auto|manuell|vor-wiederherstellung|upload)-[0-9]{8}-[0-9]{6}(-[0-9]+)?\.db(\.tmp)?$')" ]; then
       chown -Rh "$PUID:$PGID" "$BACKUP_DIR" 2>/dev/null || true
       chmod 700 "$BACKUP_DIR" 2>/dev/null || true
     fi

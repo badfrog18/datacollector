@@ -28,7 +28,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from mcp_types import ListToolsResult, ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import api_v1, auth, diag, store
+from . import api_v1, auth, diag, secretutil, store
 from .web.common import run_probe
 
 log = logging.getLogger("datacollector.mcp")
@@ -270,7 +270,7 @@ def list_variables(connection: Annotated[str, Field(description="Connection name
                 if mo:
                     e["meter_options"] = mo
             if include_params:
-                e["params"] = v.get("params") or {}
+                e["params"] = secretutil.mask_var(v.get("params"))
             out.append(e)
     return _limit(out, limit)
 
@@ -794,7 +794,7 @@ async def update_variables(connection: Annotated[str, Field(description="Connect
             if ch.write is not None:
                 data["write"] = _patch(v.get("write"), ch.write.model_dump(exclude_unset=True))
             if ch.params is not None or ch.write is not None:
-                p = {**(v.get("params") or {}), **(ch.params or {})}
+                p = {**(v.get("params") or {}), **secretutil.merge_var(ch.params, v.get("params"))}
                 _ctx["check_var"](c["type"], p, data.get("write", v.get("write")))
                 if ch.params is not None:
                     data["params"] = p

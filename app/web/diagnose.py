@@ -29,6 +29,7 @@ async def diagnose_conn(cid: int, request: Request, d: DiagIn | None = None):
     if d is not None and d.params is not None:
         common.sql_guard(request, c["type"])
         c = {**c, "params": common.merge_secrets(common.clean_params(d.params), c["params"], c["type"], c["type"])}
+        common.check_var_secrets(cid, c["params"], common.conn_or_404(cid)["params"])
     return await common.run_probe(diag.run_test, c, store.list_variables(cid), cid in manager.workers)
 
 

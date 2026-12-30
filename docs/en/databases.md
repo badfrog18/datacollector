@@ -152,7 +152,7 @@ SELECT zeit, leistung, energie_heute FROM pv ORDER BY zeit DESC LIMIT 10;
 ### MariaDB / MySQL
 
 * *SSL* `verify-full` checks certificate and server name.
-* Users with `mysql_clear_password` or PAM (`dialog`), e.g. with LDAP logins, send the password in clear text: the collector then only connects with `verify-full`. `mysql_native_password`, `caching_sha2_password` and `ed25519` work with any setting.
+* Users with `sha256_password`, `mysql_clear_password` or PAM (`dialog`), e.g. with LDAP logins, transmit the password itself: the collector then only connects with `verify-full`. `mysql_native_password`, `caching_sha2_password` and `ed25519` work with any setting. However, only `verify-full` protects against a machine on the network posing as the database.
 
 <!-- AUTO:target:mariadb -->
 **MariaDB / MySQL** – Row format (one row per value) or column format (one column per variable), in one table or one table per measurement. Missing tables/columns are created automatically.

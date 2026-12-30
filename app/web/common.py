@@ -59,6 +59,17 @@ def merge_secrets(new_params, old_params, new_type: str, old_type: str):
         raise HTTPException(400, str(e))
 
 
+def check_var_secrets(cid: int, new: dict, old: dict, type_changed: bool = False):
+    """Stehen Zugangsdaten in einer Variable (z. B. „?token=“ im Pfad), gehen sie mit einer neuen Adresse der Verbindung an
+    einen anderen Server. Dann erst die Variable ändern, wie bei den Passwörtern der Verbindung."""
+    if not type_changed and not secretutil.address_changed(new, old):
+        return
+    for v in store.list_variables(cid):
+        if secretutil.mask_var(v["params"]) != v["params"]:
+            raise HTTPException(400, f"Adresse geändert: Variable „{v['name']}“ enthält Zugangsdaten. Bitte dort zuerst entfernen "
+                                     "und nach dem Ändern der Verbindung neu eingeben")
+
+
 def _is_sql_source(conn_type: str) -> bool:
     """Ist der Verbindungstyp eine SQL-Quelle?"""
     from ..plugins._sql import SqlPlugin

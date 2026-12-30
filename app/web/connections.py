@@ -71,7 +71,7 @@ def _connections() -> list[dict]:
     out = []
     for c in store.list_connections():
         c = common.mask_conn(c)
-        c["variables"] = store.list_variables(c["id"])
+        c["variables"] = [{**v, "params": secretutil.mask_var(v["params"])} for v in store.list_variables(c["id"])]
         out.append(c)
     return out
 
@@ -103,6 +103,7 @@ def update_conn(cid: int, c: ConnectionIn, request: Request):
     if "write" not in c.model_fields_set:
         data.pop("write")
     data["params"] = common.merge_secrets(data["params"], old["params"], c.type, old["type"])
+    common.check_var_secrets(cid, data["params"], old["params"], c.type != old["type"])
     try:
         store.update_connection(cid, data)
     except Exception as e:

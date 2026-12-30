@@ -23,6 +23,8 @@ def calls(monkeypatch, tmp_path):
     out = []
     monkeypatch.setattr(pymssql, "connect", lambda **kw: out.append(kw))
     monkeypatch.setattr(pymysql, "connect", lambda **kw: out.append(kw))
+    monkeypatch.setattr(pymysql.connections.Connection, "__init__", lambda self, **kw: out.append(kw))
+    monkeypatch.setattr(pymysql.connections.Connection, "__del__", lambda self: None)
     monkeypatch.setattr(targets, "safe_path", lambda p: p)
     monkeypatch.setattr(targets, "_FREETDS", {"lock": targets._FREETDS["lock"], "sections": {}, "file": None})
     monkeypatch.setenv("FREETDSCONF", "")
@@ -58,7 +60,7 @@ def test_mysql_einstellungen(calls, cls):
     cls(dict(BASE))._open()
     kw = calls.pop()
     assert "ssl" not in kw
-    for plugin in (b"mysql_clear_password", b"dialog"):
+    for plugin in (b"mysql_clear_password", b"dialog", b"sha256_password"):
         with pytest.raises(pymysql.err.OperationalError, match="Klartext"):
             kw["auth_plugin_map"][plugin](None).authenticate(None)
     cls({**BASE, "sslmode": "require"})._open()
@@ -66,6 +68,17 @@ def test_mysql_einstellungen(calls, cls):
     cls({**BASE, "sslmode": "verify-full"})._open()
     kw = calls.pop()
     assert kw["ssl"].check_hostname and kw["ssl"].verify_mode == ssl.CERT_REQUIRED and "auth_plugin_map" not in kw
+
+
+@pytest.mark.parametrize("name", ["sha256_password", "mysql_clear_password", "dialog"])
+def test_mysql_anmeldeart_aus_der_begruessung(monkeypatch, name):
+    """PyMySQL schickt das Passwort bei sha256_password schon mit der ersten Antwort, ohne auth_plugin_map zu fragen."""
+    def begruessung(self, sock=None):
+        self._auth_plugin_name = name
+        self._request_authentication()
+    monkeypatch.setattr(pymysql.connections.Connection, "connect", begruessung)
+    with pytest.raises(pymysql.err.OperationalError, match="Klartext"):
+        targets.mysql_connect(dict(BASE))
 
 
 def _verschluesselt(cls, p):

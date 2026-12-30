@@ -13,9 +13,10 @@ Sicherheitsrelease mit inkompatiblen Änderungen, siehe BREAKING. Bitte vor dem 
   - **Betroffen** sind nur Server, die in `pg_hba.conf` für den Collector `password`, `ldap`, `pam` oder `radius` eintragen, bei SSL `disable`, `prefer` oder `require`. `scram-sha-256` (Standard seit PostgreSQL 14) und `md5` laufen unverändert weiter, auch ohne TLS.
   - **Umstellen:** Zertifikat der CA (oder das selbstsignierte des Servers) als PEM in den Datenordner legen, unter *CA-Zertifikat (Datei)* eintragen und SSL auf `verify-ca` oder `verify-full` stellen. Oder am Server `password` durch `scram-sha-256` ersetzen und das Passwort des Benutzers neu setzen. Bis dahin puffert der Collector die Werte, die Fehlermeldung nennt beide Wege.
   - REST-API und MCP sind unverändert.
-- **MariaDB/MySQL: ebenso kein Klartext-Passwort ohne geprüftes Zertifikat**, als Datenbank und als Quelle.
-  - **Betroffen** sind nur Benutzer, die am Server mit `mysql_clear_password` oder PAM (`dialog`) angelegt sind, z. B. bei Anmeldung über LDAP. Die üblichen Anmeldearten (`mysql_native_password`, `caching_sha2_password`, `ed25519`) laufen unverändert weiter, auch ohne TLS.
+- **MariaDB/MySQL: Anmeldearten, die das Passwort selbst übertragen, nur mit geprüftem Zertifikat**, als Datenbank und als Quelle.
+  - **Betroffen** sind nur Benutzer, die am Server mit `sha256_password`, `mysql_clear_password` oder PAM (`dialog`) angelegt sind, z. B. bei Anmeldung über LDAP. `mysql_native_password`, `caching_sha2_password` (Standard seit MySQL 8) und `ed25519` laufen unverändert weiter.
   - **Umstellen:** Bei der Verbindung bzw. Datenbank SSL auf `verify-full` stellen und das Zertifikat der CA eintragen. Oder am Server einen Benutzer mit üblicher Anmeldeart anlegen. Die Fehlermeldung nennt beide Wege.
+  - **Grenze:** Mit `caching_sha2_password` kann ein Rechner, der sich im Netz als Datenbank ausgibt, das Passwort weiterhin abfragen, wenn SSL auf `prefer` oder `require` steht. Davor schützt nur `verify-full`.
 - **OPC UA mit Verschlüsselung: Das Zertifikat des Servers muss gleich bleiben.** Es wird beim ersten Verbinden gemerkt (wie bei S7CommPlus). Zeigt der Server danach ein anderes, verbindet der Collector nicht und nennt den neuen Fingerprint.
   - **Umstellen:** Beim Update ist nichts zu tun. Nach einem gewollten Zertifikatswechsel den neuen Fingerprint in das neue Feld *Zertifikat-Fingerprint* eintragen. Policy `None` ist nicht betroffen.
 - **Grenzen in REST-API und MCP**, die bisher fehlten. Übliche Aufrufe bleiben darunter:
@@ -50,7 +51,7 @@ Niedrig:
 - **API-Tokens:** Falsche Tokens sperren nicht mehr alle Zugriffe hinter demselben Proxy.
 - **Änderungsprotokoll:** Fehlgeschlagene Anmeldungen können andere Einträge nicht mehr verdrängen.
 - **Betrachter** sehen bei fehlgeschlagenen Datenbank-Abfragen nur noch eine allgemeine Meldung.
-- **Zugangsdaten in Adressen und im Body** einer HTTP-Verbindung werden angezeigt und exportiert wie Passwörter: maskiert. Ändert man das Feld, sind sie neu einzugeben.
+- **Zugangsdaten in Adressen und im Body** einer HTTP-Verbindung und ihrer Variablen (z. B. `?token=` im Pfad) werden angezeigt und exportiert wie Passwörter: maskiert. Ändert man das Feld, sind sie neu einzugeben. Bekommt die Verbindung eine andere Adresse, muss man sie vorher aus den Variablen entfernen. REST-API: `/api/connections`, `variables.csv` und MCP `list_variables` zeigen dort `********`; unverändert zurückgeschickt bleibt der gespeicherte Wert.
 - **PostgreSQL und TimescaleDB:** Antwortet der Server nicht mehr, trennt der Collector nach einer Frist, statt endlos zu warten.
 - **InfluxDB:** Namen mit Backslash am Ende hielten den Puffer an. Ist eine Anfrage dem Server zu groß, wird sie geteilt; nur der einzelne zu große Datensatz entfällt.
 - **ETS-Import, MQTT, OPC UA, IP-Symcon, WebDAV, Übernahme alter Werte und Gerätevorlagen** haben Grenzen für Menge, Tiefe und Zeit. Der ETS-Import braucht deutlich weniger Speicher.

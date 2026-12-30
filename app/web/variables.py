@@ -15,7 +15,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from pydantic import BaseModel, Field as PField
 
-from .. import diag, meter as meter_mod, store, units
+from .. import diag, meter as meter_mod, secretutil, store, units
 from ..collector import check_variables, manager
 from ..plugins import REGISTRY
 from . import common, dbquery
@@ -77,6 +77,8 @@ def var_data(v: VariableIn, update: bool = False) -> dict:
 def check_var(conn_type: str, params: dict, write: dict | None = None):
     """Plugin-eigene Prüfung der Variablen-Parameter (z. B. Formel-Syntax), dazu die Aufzeichnungs-Bedingung."""
     cls = REGISTRY.get(conn_type)
+    if secretutil.has_masked(params):   # Platzhalter ohne gespeicherten Wert, z. B. beim Kopieren einer Variable
+        raise ValueError("Bitte die Zugangsdaten in den Parametern der Variable neu eingeben")
     if cls:
         cls.validate_variable(params or {})
     common.check_write(write)
@@ -143,6 +145,7 @@ def update_var(vid: int, v: VariableIn, request: Request):
     ctype = common.conn_or_404(old["connection_id"])["type"]
     common.sql_guard(request, ctype)
     try:
+        v.params = secretutil.merge_var(v.params, old["params"])
         check_var(ctype, v.params, v.write)
         data = var_data(v, update=True)
         if "unit" in data and "meter" not in data and (old.get("meter") or {}).get("kind"):
@@ -214,7 +217,8 @@ def bulk_update_vars(cid: int, b: BulkUpdate, request: Request):
     if not b.delete and b.set.get("params"):  # erst alle prüfen, damit nicht nur ein Teil geändert wird
         for vid in ids:
             try:
-                check_var(c_type, {**(own[vid].get("params") or {}), **b.set["params"]})
+                own[vid]["neu"] = {**(own[vid].get("params") or {}), **secretutil.merge_var(b.set["params"], own[vid].get("params"))}
+                check_var(c_type, own[vid]["neu"])
             except ValueError as e:
                 raise HTTPException(400, f"{own[vid]['name']}: {e}")
     for vid in ids:
@@ -245,7 +249,7 @@ def bulk_update_vars(cid: int, b: BulkUpdate, request: Request):
                     w[k] = x
             data["write"] = w
         if s_.get("params"):
-            data["params"] = {**(v.get("params") or {}), **s_["params"]}
+            data["params"] = v["neu"]
         if data:
             store.update_variable(vid, data)
     manager.restart_if_running(cid)
@@ -320,7 +324,7 @@ def export_vars_csv(cid: int):
                     {"immer": "immer", "aenderung": "aenderung"}.get(wr.get("mode"), ""),
                     str(wr.get("deadband", "")).replace(".", ","), wr.get("heartbeat_s", ""), dbquery.unit_of(v),
                     str(v.get("interval_s") or "").replace(".", ","), wr.get("condition", "")]
-                   + [v["params"].get(k, "") for k in keys]])
+                   + [secretutil.mask_text(v["params"].get(k, "")) for k in keys]])
     name = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in c["name"])
     return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": f'attachment; filename="variablen_{name}.csv"'})
@@ -392,8 +396,8 @@ async def import_vars_csv(cid: int, request: Request):
             missing = [f.label for f in fields.values() if f.required and f.key not in params]
             if missing:
                 raise ValueError("fehlt: " + ", ".join(missing))
-            if c["type"] in REGISTRY:
-                REGISTRY[c["type"]].validate_variable(params)
+            params = secretutil.merge_var(params, (existing.get(name) or {}).get("params"))
+            check_var(c["type"], params)
             data = {"name": name, "enabled": str(r.get("enabled", "1")).strip().lower() not in ("0", "nein", "false", "no"),
                     "scale": _num(r.get("scale"), 1.0), "offset": _num(r.get("offset"), 0.0),
                     "measurement": (r.get("measurement") or "").strip(), "tags": tags, "params": params, "write": wr}

@@ -332,3 +332,53 @@ def test_benachrichtigung_ist_text(monkeypatch):
     monkeypatch.setattr(apprise.Apprise, "notify", lambda self, **kw: seen.update(kw) or True)
     notify.send([{"name": "x", "type": "apprise", "params": {"url": "json://127.0.0.1"}}], "t", "<b>x</b>")
     assert seen["body_format"] == "text"
+
+
+# ---------------------------------------------------------------- Prüfung vor v0.33.0
+def test_notfall_admin_aus_alter_version(db, monkeypatch):
+    """Datensätze aus v0.32 haben keinen Merker. Er wird beim Start nachgetragen, solange das Passwort noch stimmt."""
+    monkeypatch.setattr(auth, "ENV_USER", "admin")
+    monkeypatch.setattr(auth, "ENV_PASS", "altes-passwort")
+    uid = auth.create_user({"username": "admin", "pw_hash": auth.hash_pw("altes-passwort"), "role": "admin"})
+    auth.create_user({"username": "chef", "pw_hash": auth.hash_pw("x"), "role": "admin"})
+    auth.sync_env_admin()
+    monkeypatch.setattr(auth, "ENV_PASS", "neues-passwort")
+    auth.sync_env_admin()
+    h = auth.get_user(uid)["pw_hash"]
+    assert auth.check_pw("neues-passwort", h) and not auth.check_pw("altes-passwort", h)
+
+
+def test_zugangsdaten_in_variablen(db):
+    from fastapi.testclient import TestClient
+
+    from app import main, mcp_server
+    uid = auth.create_user({"username": "b", "pw_hash": "", "role": "admin"})
+    c = TestClient(main.app, cookies={"dc_session": auth.new_session(uid)}, headers={"X-DC": "1"})
+    cid = store.create_connection({"name": "h", "type": "http_json", "enabled": 0, "params": {"base_url": "http://a/"}})
+    par = {"path": "x?token=GEHEIM&y=1", "json_path": "v"}
+    url = f"/api/connections/{cid}/variables"
+    vid = c.post(url, json={"name": "v", "params": par}).json()["id"]
+
+    def gespeichert():
+        return store.get_variable(vid)["params"]["path"]
+    liste = c.get("/api/connections").json()
+    maskiert = liste[0]["variables"][0]["params"]
+    csv = c.get(url + ".csv").content
+    assert "GEHEIM" not in str(liste) and b"GEHEIM" not in csv and maskiert["path"] == "x?token=********&y=1"
+    # unverändert zurückgeschickt bleibt der gespeicherte Wert, auf allen Wegen
+    assert c.put(f"/api/variables/{vid}", json={"name": "v", "params": maskiert, "scale": 2}).status_code == 200
+    assert c.post(url + ".csv", content=csv).json()["updated"] == 1
+    assert c.post(url + "/bulk-update", json={"ids": [vid], "set": {"params": maskiert}}).status_code == 200
+    assert gespeichert() == par["path"]
+    # umgebogen oder kopiert: neu eingeben
+    fremd = {**maskiert, "path": "http://fremd/?token=********"}
+    assert c.put(f"/api/variables/{vid}", json={"name": "v", "params": fremd}).status_code == 400
+    assert c.post(url + "/bulk-update", json={"ids": [vid], "set": {"params": fremd}}).status_code == 400
+    assert c.post(url, json={"name": "kopie", "params": maskiert}).status_code == 400
+    # andere Adresse der Verbindung nähme das Token aus der Variable mit
+    neu = {"name": "h", "type": "http_json", "enabled": False, "params": {"base_url": "http://fremd/"}}
+    r = c.put(f"/api/connections/{cid}", json=neu)
+    assert r.status_code == 400 and "GEHEIM" not in r.text and "„v“" in r.json()["detail"]
+    assert c.post(f"/api/connections/{cid}/diagnose", json={"params": neu["params"]}).status_code == 400
+    assert c.put(f"/api/connections/{cid}", json={**neu, "params": {"base_url": "http://a/"}}).status_code == 200
+    assert gespeichert() == par["path"] and mcp_server.secretutil.mask_var(par) == maskiert

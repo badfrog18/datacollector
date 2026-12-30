@@ -53,7 +53,7 @@ _NO_CSS = re.compile(r"id|class|(data|aria)-.*")   # hier steht freier Text, kei
 _DATA_IMG = re.compile(r"data:image/(png|jpeg|jpg|gif|webp);base64,", re.I)
 # Backslash: CSS-Escapes könnten jede andere Prüfung umgehen (\75rl = url)
 _CSS_BAD = re.compile(r"\\|@import|expression\s*\(|image\s*\(|image-set\s*\(|src\s*\(|url\s*\((?!\s*['\"]?(#|data:image/(png|jpeg|jpg|gif|webp);))", re.I)
-_LEN = re.compile(r"^\s*([0-9]*\.?[0-9]+)\s*(px)?\s*$")
+_LEN = re.compile(r"[0-9]+(?:\.[0-9]+)?|\.[0-9]+")
 
 
 MAX_ELEMENTS = 100_000   # gezeichnete Elemente, Verweise (<use>, Muster, Filter) mehrfach gezählt
@@ -95,9 +95,8 @@ class _Builder(ET.TreeBuilder):
 
 def _length(s) -> float | None:
     """„120“ oder „120px“ in eine Zahl; andere Einheiten ergeben None."""
-    s = str(s or "")
-    m = _LEN.match(s) if len(s) <= 40 else None   # lange Ziffernfolgen kosten im Muster quadratisch Zeit
-    return float(m.group(1)) if m else None
+    s = str(s or "").strip().removesuffix("px").rstrip()
+    return float(s) if len(s) <= 40 and _LEN.fullmatch(s) else None
 
 
 def _drawn(root) -> int:

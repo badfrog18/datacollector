@@ -5,6 +5,7 @@ die von ConnectionPlugin erbt. Sie wird beim Start automatisch gefunden.
 """
 from __future__ import annotations
 
+import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field, asdict
 from typing import Any
@@ -138,6 +139,21 @@ class ConnectionPlugin(ABC):
             "supports_browse": cls.supports_browse,
             "supports_reload": cls.supports_reload,
         }
+
+
+# Windows: COM3, auch \\.\COM12. Linux/macOS: Gerätedatei unter /dev samt Unterordnern (/dev/serial/by-id/...).
+_SERIAL_DEV = re.compile(r"(?:\\\\\.\\)?COM[0-9]{1,3}|/dev/[A-Za-z0-9_.+:@=#,\-]+(?:/[A-Za-z0-9_.+:@=#,\-]+)*", re.I)
+
+
+def serial_device(name) -> str:
+    """Name einer seriellen Schnittstelle prüfen; leer bleibt leer.
+
+    pyserial nimmt statt eines Geräts auch URLs an. spy://...?file=<Pfad> überschreibt dabei eine beliebige Datei,
+    socket:// und rfc2217:// öffnen Netzverbindungen. Zugelassen sind deshalb nur Gerätenamen."""
+    s = str(name or "").strip()
+    if s and (not _SERIAL_DEV.fullmatch(s) or ".." in s.split("/")):
+        raise ValueError("Schnittstelle ungültig: nur Gerätenamen wie /dev/ttyUSB0 oder COM3, keine Adressen (URL)")
+    return s
 
 
 def safe_path(path: str) -> str:

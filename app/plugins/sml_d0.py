@@ -9,7 +9,7 @@ import re
 import time
 
 from .. import meter
-from .base import ConnectionPlugin, Field
+from .base import ConnectionPlugin, Field, serial_device
 
 SML, D0 = "SML (binär)", "D0 / IEC 62056-21 (Text)"
 SERIAL, TCP = "Seriell (USB-Lesekopf)", "TCP (ser2net, WLAN-Lesekopf)"
@@ -107,7 +107,7 @@ class SmlD0Plugin(ConnectionPlugin):
 
     def endpoint(self):
         if (self.params.get("mode") or SERIAL) == SERIAL:
-            return {"serial": str(self.params.get("serial_port") or "").strip()}
+            return {"serial": serial_device(self.params.get("serial_port"))}
         return super().endpoint()
 
     def connect(self):
@@ -120,7 +120,7 @@ class SmlD0Plugin(ConnectionPlugin):
                 raise ValueError("IP fehlt")
             url = f"socket://{p['host'].strip()}:{int(p.get('port') or 8888)}"
         else:
-            url = (p.get("serial_port") or "").strip()
+            url = serial_device(p.get("serial_port"))
             if not url:
                 raise ValueError("Schnittstelle fehlt (z. B. /dev/ttyUSB0 oder COM4)")
         self.ser = serial.serial_for_url(url, baudrate=int(p.get("baudrate") or 9600), bytesize=fmt[0],

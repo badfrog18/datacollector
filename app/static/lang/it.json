@@ -1268,6 +1268,7 @@
  "Schnittstelle fehlt (z. B. /dev/ttyUSB0 oder COM3)": "Porta mancante (es. /dev/ttyUSB0 o COM3)",
  "Schnittstelle fehlt (z. B. /dev/ttyUSB0 oder COM4)": "Porta mancante (es. /dev/ttyUSB0 o COM4)",
  "Schnittstelle nicht gefunden oder belegt: Gerät angesteckt? Docker: Gerät an den Container durchreichen (z. B. --device=/dev/ttyUSB0). Nur ein Programm kann die Schnittstelle gleichzeitig nutzen.": "Interfaccia non trovata o occupata: dispositivo collegato? Docker: passare il dispositivo al container (es. --device=/dev/ttyUSB0). Solo un programma alla volta può usare l'interfaccia.",
+ "Schnittstelle ungültig: nur Gerätenamen wie /dev/ttyUSB0 oder COM3, keine Adressen (URL)": "Interfaccia non valida: solo nomi di dispositivo come /dev/ttyUSB0 o COM3, nessun indirizzo (URL)",
  "Schreibdauer ms (letzte / Ø / max)": "Durata scrittura ms (ultima / Ø / max)",
  "Schreiben": "Scrittura",
  "Schreiben abgelehnt ({0}): {1}. Token braucht Schreibrecht.": "Scrittura rifiutata ({0}): {1}. Il token necessita del diritto di scrittura.",

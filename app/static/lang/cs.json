@@ -1268,6 +1268,7 @@
  "Schnittstelle fehlt (z. B. /dev/ttyUSB0 oder COM3)": "Chybí port (např. /dev/ttyUSB0 nebo COM3)",
  "Schnittstelle fehlt (z. B. /dev/ttyUSB0 oder COM4)": "Chybí port (např. /dev/ttyUSB0 nebo COM4)",
  "Schnittstelle nicht gefunden oder belegt: Gerät angesteckt? Docker: Gerät an den Container durchreichen (z. B. --device=/dev/ttyUSB0). Nur ein Programm kann die Schnittstelle gleichzeitig nutzen.": "Rozhraní nenalezeno nebo obsazeno: je zařízení připojeno? Docker: předejte zařízení kontejneru (např. --device=/dev/ttyUSB0). Rozhraní může současně používat jen jeden program.",
+ "Schnittstelle ungültig: nur Gerätenamen wie /dev/ttyUSB0 oder COM3, keine Adressen (URL)": "Neplatné rozhraní: pouze názvy zařízení jako /dev/ttyUSB0 nebo COM3, žádné adresy (URL)",
  "Schreibdauer ms (letzte / Ø / max)": "Doba zápisu ms (poslední / Ø / max.)",
  "Schreiben": "Zápis",
  "Schreiben abgelehnt ({0}): {1}. Token braucht Schreibrecht.": "Zápis odmítnut ({0}): {1}. Token potřebuje právo zápisu.",

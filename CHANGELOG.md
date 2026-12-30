@@ -11,6 +11,8 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
   - REST-API und MCP sind unverändert.
 
 ### Sicherheit
+- **Modbus RTU und SML/D0, Dateien überschreiben (hoch):** Das Feld *Schnittstelle* nimmt nur noch Gerätenamen an (`/dev/...`, `COM3`). Bisher waren auch Adressen der seriellen Bibliothek möglich; mit `spy://...?file=<Pfad>` konnte ein Bearbeiter oder ein Schreib-Token beliebige Dateien des Dienstes leeren, z. B. `collector.db`. Der Verbindungstest verrät auch nicht mehr, ob ein beliebiger Pfad auf dem Server existiert. Wer dort `socket://` oder `rfc2217://` eingetragen hatte, stellt *Anschluss* auf TCP bzw. Gateway um (RFC 2217 wird nicht mehr unterstützt, im Gerät auf reines TCP umstellen).
+
 Befunde aus einem Scan vom 30.12.2026, gegen v0.32.0 nachgeprüft (kein kritischer oder hoher, 3 × mittel, 3 × niedrig behoben). REST-API und MCP behalten ihre Aufrufe und Formate; die Korrekturen gelten dort mit.
 - **Gespeicherte Passwörter beim Wechsel des Typs (mittel):** Wer den Typ einer Verbindung oder Datenbank ändert, muss das Passwort neu eingeben. Bisher konnte ein Bearbeiter z. B. MQTT auf Modbus TCP umstellen und bekam das gespeicherte Passwort im Klartext angezeigt. Passwörter, die von einem früheren Typ übrig sind, werden jetzt ebenfalls maskiert.
 - **Einzelne ungültige Textzeichen blockierten die Datenbank (mittel):** Ein halbes Unicode-Zeichen (`"\ud800"`, z. B. per MQTT) hielt InfluxDB 2.x und die interne Datenbank dauerhaft an, auch für alle anderen Verbindungen. Es wird jetzt durch `�` ersetzt, wie schon bei den übrigen Datenbanken.

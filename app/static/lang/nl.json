@@ -1268,6 +1268,7 @@
  "Schnittstelle fehlt (z. B. /dev/ttyUSB0 oder COM3)": "Poort ontbreekt (bijv. /dev/ttyUSB0 of COM3)",
  "Schnittstelle fehlt (z. B. /dev/ttyUSB0 oder COM4)": "Poort ontbreekt (bijv. /dev/ttyUSB0 of COM4)",
  "Schnittstelle nicht gefunden oder belegt: Gerät angesteckt? Docker: Gerät an den Container durchreichen (z. B. --device=/dev/ttyUSB0). Nur ein Programm kann die Schnittstelle gleichzeitig nutzen.": "Interface niet gevonden of bezet: apparaat aangesloten? Docker: apparaat aan de container doorgeven (bijv. --device=/dev/ttyUSB0). Slechts één programma tegelijk kan de interface gebruiken.",
+ "Schnittstelle ungültig: nur Gerätenamen wie /dev/ttyUSB0 oder COM3, keine Adressen (URL)": "Ongeldige interface: alleen apparaatnamen zoals /dev/ttyUSB0 of COM3, geen adressen (URL)",
  "Schreibdauer ms (letzte / Ø / max)": "Schrijfduur ms (laatste / Ø / max)",
  "Schreiben": "Schrijven",
  "Schreiben abgelehnt ({0}): {1}. Token braucht Schreibrecht.": "Schrijven geweigerd ({0}): {1}. Token heeft schrijfrecht nodig.",

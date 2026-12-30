@@ -119,6 +119,7 @@ SELECT zeit, leistung, energie_heute FROM pv ORDER BY zeit DESC LIMIT 10;
 
 * *Authentication:* SQL Server login, Windows user (`COMPANY\user` + password) or **Windows (account of the program/service)** – then the collector logs in with the account it runs under (service account, gMSA or, with LocalSystem, the computer account `COMPANY\SERVER$`).
 * Named instance via *instance name* (SQL Browser must be running) or directly with a port.
+* *SSL:* without `require` often only the login is encrypted, not the data. Only `verify-full` protects against an attacker posing as the server (with your own CA, set *CA certificate (file)*).
 * Data is written via **bulk copy** (BCP, one batch per round trip instead of one row per round trip, much faster with many values). The `INSERT` permission is enough, the table's triggers and constraints apply as with a normal INSERT, the table is not locked. Rows over ~8 KB (e.g. very long tags) and empty texts go via INSERT. If the server rejects bulk copy, the collector writes that batch via INSERT, logs it once and tries BCP again after 10 minutes.
 
 <!-- AUTO:target:mssql -->
@@ -135,6 +136,8 @@ SELECT zeit, leistung, energie_heute FROM pv ORDER BY zeit DESC LIMIT 10;
 | Password (for SQL login) |  | 🔒 never shown or exported |
 | Instance name |  | Only for a named instance without fixed port |
 | Login | `SQL Server login` | Windows: only if the collector runs on Windows. 'Account of the service' = integrated login without password. · Options: `SQL Server login`, `Windows (account of the program/service)`, `Windows user (DOMAIN\user)` |
+| SSL | `prefer` | prefer = encrypted as far as the server offers it by itself; require = encrypted only; verify-full = also check certificate and server name (recommended) · Options: `prefer`, `require`, `verify-full` |
+| CA certificate (file) |  | PEM file in the data folder, only for verify-full with your own CA |
 | Tables | `One table for all values` | “Own table per measurement”: table name = measurement of the connection or variable (e.g. measurement “pv” → table pv). This way values can be spread over several tables. · Options: `One table for all values`, `Own table per measurement` |
 | Table | `messwerte` | With “One table for all values”: its name. Created automatically if it does not exist. |
 | Prefix for table names |  | Only with “Own table per measurement”, e.g. dc_ → dc_pv, dc_wallbox |
@@ -148,6 +151,9 @@ SELECT zeit, leistung, energie_heute FROM pv ORDER BY zeit DESC LIMIT 10;
 
 ### MariaDB / MySQL
 
+* *SSL* `verify-full` checks certificate and server name.
+* Users with `sha256_password`, `mysql_clear_password` or PAM (`dialog`), e.g. with LDAP logins, transmit the password itself: the collector then only connects with `verify-full`. `mysql_native_password`, `caching_sha2_password` and `ed25519` work with any setting. However, only `verify-full` protects against a machine on the network posing as the database.
+
 <!-- AUTO:target:mariadb -->
 **MariaDB / MySQL** – Row format (one row per value) or column format (one column per variable), in one table or one table per measurement. Missing tables/columns are created automatically.
 
@@ -160,6 +166,8 @@ SELECT zeit, leistung, energie_heute FROM pv ORDER BY zeit DESC LIMIT 10;
 | Database (required) |  |  |
 | Users (required) |  |  |
 | Password |  | 🔒 never shown or exported |
+| SSL | `prefer` | prefer = encrypted as far as the server offers it by itself; require = encrypted only; verify-full = also check certificate and server name (recommended) · Options: `prefer`, `require`, `verify-full` |
+| CA certificate (file) |  | PEM file in the data folder, only for verify-full with your own CA |
 | Tables | `One table for all values` | “Own table per measurement”: table name = measurement of the connection or variable (e.g. measurement “pv” → table pv). This way values can be spread over several tables. · Options: `One table for all values`, `Own table per measurement` |
 | Table | `messwerte` | With “One table for all values”: its name. Created automatically if it does not exist. |
 | Prefix for table names |  | Only with “Own table per measurement”, e.g. dc_ → dc_pv, dc_wallbox |

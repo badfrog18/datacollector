@@ -160,11 +160,13 @@ async def dashboards_spark(did: str, request: Request):
             if hit is None or time.monotonic() >= hit[0]:
                 data = await _spark(d)
                 body = await run_in_threadpool(fastjson.Body, data)
+                viewer = _for_viewer(data)
+                viewer = body if viewer is data else await run_in_threadpool(fastjson.Body, viewer)
                 now = time.monotonic()
                 for k in [k for k, h in _spark_cache.items() if now >= h[0]]:
                     del _spark_cache[k]
-                hit = _spark_cache[key] = (now + (SPARK_ERR_TTL_S if data.get("error") else SPARK_TTL_S), body)
-        return hit[1].response(request)
+                hit = _spark_cache[key] = (now + (SPARK_ERR_TTL_S if data.get("error") else SPARK_TTL_S), body, viewer)
+        return hit[2 if guard.user_of(request)["role"] == "betrachter" else 1].response(request)
     finally:
         if not lock.locked():
             _spark_locks.pop(lk, None)
@@ -172,8 +174,16 @@ async def dashboards_spark(did: str, request: Request):
 
 SPARK_TTL_S = 30       # die Oberfläche fragt alle 60 s
 SPARK_ERR_TTL_S = 10   # Fehler kurz merken, sonst wartet bei gestörter Datenbank jeder Betrachter einzeln auf die Frist
-_spark_cache: dict = {}   # (Konfiguration, Dashboard, Inhalt) -> (gültig bis, Body)
+_spark_cache: dict = {}   # (Konfiguration, Dashboard, Inhalt) -> (gültig bis, Body, Body für Betrachter)
 _spark_locks: dict = {}
+
+
+def _for_viewer(data: dict) -> dict:
+    """Antwort ohne Meldungen des Datenbanktreibers (Serveradresse, Benutzer). Ohne Fehler dieselbe Antwort."""
+    if not data.get("error"):
+        return data
+    extra = {k: {**x, "error": dbquery.viewer_text(x["error"])} if x.get("error") else x for k, x in data["extra"].items()}
+    return {**data, "extra": extra, "error": dbquery.viewer_text(data["error"])}
 
 
 async def _spark(d: dict) -> dict:

@@ -122,11 +122,11 @@ def send(channels: list[dict], title: str, body: str, attach: list[str] | None =
     results = {}
     for ch in channels:
         a = apprise.Apprise()
-        try:
+        try:   # body_format: Namen und Gerätetexte sind Text, E-Mail und Telegram würden sie sonst als HTML lesen
             if not a.add(build_url(ch)):
                 results[ch["name"]] = "ungültige Einstellungen"
                 continue
-            ok = a.notify(title=title, body=body, attach=attach or None)
+            ok = a.notify(title=title, body=body, attach=attach or None, body_format=apprise.NotifyFormat.TEXT)
             results[ch["name"]] = "ok" if ok else "Senden fehlgeschlagen (Details im Log)"
         except Exception as e:
             results[ch["name"]] = f"Fehler: {e}"

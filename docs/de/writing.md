@@ -57,6 +57,7 @@ Fällt eine Datenbank aus, puffert der Collector für genau diese Datenbank und 
 * **Mehrere Verbindungen:** *Mehrere auswählen* → Verbindungen anhaken → **Starten**, **Stoppen**, **Löschen** oder **Bearbeiten …** (Intervall, Measurement, Tags, Schreibmodus, Ziel-Datenbanken). Nur ausgefüllte Felder werden geändert.
 * **Mehrere Variablen:** links anhaken → **Aktivieren**, **Deaktivieren**, **Löschen** oder **Gemeinsam bearbeiten …** (Faktor, Offset, Measurement, Tags, Schreibmodus, Abfrageintervall, Aufzeichnen-Bedingung, Datentyp …).
 * **CSV exportieren / importieren:** Variablenliste als CSV (`;`, öffnet in Excel). Vorhandene Namen werden aktualisiert, neue angelegt. Spalten: `name`, `enabled`, `scale`, `offset`, `measurement`, `tags`, `schreiben`, `totzone`, `spaetestens_s`, `einheit`, `intervall_s`, `bedingung` und die Parameter des Verbindungstyps. So lassen sich Variablen auch zwischen Verbindungen kopieren.
+* Vor Texten, die ein Tabellenprogramm als Formel ausführen würde, setzt der Export ein Hochkomma; der Import entfernt es wieder. Eigene Skripte, die das CSV lesen, müssen das beachten.
 
 ## Sicherung
 

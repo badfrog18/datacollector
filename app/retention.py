@@ -238,7 +238,7 @@ class InfluxBackend:
         self.tid = tid
         self.bucket = tgt.params["bucket"].strip()
         self.org = (tgt.params.get("org") or "").strip()
-        self.client = tgt._client(timeout=120_000)
+        self.client = tgt._client(timeout=120_000 if tgt.deadline is None else 30_000)
 
     def close(self):
         try:
@@ -259,6 +259,7 @@ class InfluxBackend:
                 f'  |> filter(fn: (r) => exists r.connection and r._measurement != "{SELFTEST}")\n')
 
     def _query(self, q):
+        self.t.check_deadline()
         return self.client.query_api().query(q, org=self.org)
 
     def units(self):
@@ -420,9 +421,11 @@ class SqlBackend:
 
     def _cur(self):
         """Verbindung und Cursor mit den nötigen Sitzungseinstellungen."""
+        self.t.check_deadline()
         c = self.t._conn()
         cur = c.cursor()
-        self.t._prepare_session(cur)
+        # Vorschau: mit der Zeitgrenze für Leseabfragen; die Verdichtung selbst darf länger dauern
+        (self.t._prepare_session if self.t.deadline is None else self.t._read_session)(cur)
         return c, cur
 
     def units(self):
@@ -592,6 +595,7 @@ class SqlBackend:
                 mn, total = cur.fetchone()
                 items = []
                 for label, ts in cutoffs.items():
+                    self.t.check_deadline()
                     cur.execute(f"SELECT COUNT(*) FROM {self.t.q(u)} WHERE zeit < {self.t.paramstyle}", (self._p(ts),))
                     items.append({"what": label, "before": ts, "values": int(cur.fetchone()[0] or 0)})
                 out.append({"unit": u, "oldest": self._epoch(mn), "rows": int(total or 0), "items": items})
@@ -601,10 +605,11 @@ class SqlBackend:
         return out
 
 
-def backend(t: dict):
-    """Passende Umsetzung für den Datenbanktyp."""
+def backend(t: dict, deadline: float | None = None):
+    """Passende Umsetzung für den Datenbanktyp. deadline: Gesamtfrist der Vorschau, die Verdichtung läuft ohne."""
     from .targets import TARGET_TYPES, InfluxTarget
     tgt = TARGET_TYPES[t["type"]](t["params"])
+    tgt.deadline = deadline
     if not tgt.supports_retention:   # InfluxDB 3 kann einzelne Werte nicht löschen
         raise RetentionError("Verdichtung ist mit diesem Datenbanktyp nicht möglich")
     if hasattr(tgt, "retention_backend"):   # interne Datenbank (app/internal_db.py)
@@ -613,7 +618,7 @@ def backend(t: dict):
 
 
 # =================================================================== Ablauf
-def preview(t: dict) -> dict:
+def preview(t: dict, deadline: float | None = None) -> dict:
     c = cfg(t["params"])
     if not c["enabled"]:
         raise RetentionError("Aufbewahrung ist bei diesem Ziel nicht eingeschaltet (erst speichern)")
@@ -624,7 +629,7 @@ def preview(t: dict) -> dict:
         cut[label] = _floor(now - age * 86400, CHUNK_S)
     if c["delete_days"]:
         cut["Löschen"] = now - c["delete_days"] * 86400
-    b = backend(t)
+    b = backend(t, deadline)
     try:
         units = b.preview(cut)
     finally:

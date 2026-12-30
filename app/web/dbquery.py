@@ -8,7 +8,9 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import math
+import re
 import time
+import types
 
 from fastapi import HTTPException
 from fastapi.concurrency import run_in_threadpool
@@ -69,10 +71,13 @@ async def consumption(target_id, connection, measurement, fields, start, end, pe
         raise HTTPException(400, "Zu viele Balken – größeren Zeitraum je Balken wählen")
     q0 = min(b[0] for b in bnds.values()) - (7 * 86400 if period != "stunde" else 86400)   # Stand davor
     q1 = max(b[-1] for b in bnds.values())
+    q1 = min(q1, time.time() + 60)
+    if q0 >= q1:   # Zeitraum in der Zukunft: Die Datenbank würde ihn ablehnen
+        return {f: [] for f in fields}
     bucket = meter_mod.bucket_for(period, q0, q1)
     tgt = TARGET_TYPES[t["type"]](t["params"])
     try:
-        data = await run(tgt, tgt.history, measurement, connection, fields, q0, min(q1, time.time() + 60), bucket, "max")
+        data = await run(tgt, tgt.history, measurement, connection, fields, q0, q1, bucket, "max")
     except Exception as e:
         raise http_error(e) from None
     finally:
@@ -124,6 +129,13 @@ async def run(tgt, fn, *args):
                 _db_busy.pop(key, None)
 
 
+async def run_job(fn, *args):
+    """Wie run(), für Aufrufe, die ihre Datenbank selbst öffnen (Bericht, Vorschau der Aufbewahrung). fn bekommt die
+    Gesamtfrist als deadline."""
+    holder = types.SimpleNamespace(deadline=None)
+    return await run(holder, lambda: fn(*args, deadline=holder.deadline))
+
+
 def http_error(e: Exception) -> HTTPException:
     """Fehler einer Abfrage in die passende HTTP-Antwort übersetzen (504 bei Fristüberschreitung, sonst 400)."""
     if isinstance(e, HTTPException):
@@ -131,6 +143,12 @@ def http_error(e: Exception) -> HTTPException:
     if isinstance(e, TimeoutError):
         return HTTPException(504, "Abfrage dauert zu lange (Gesamtfrist 60 s) – Zeitraum oder Variablen eingrenzen")
     return HTTPException(400, _db_err(e))
+
+
+def viewer_text(text: str) -> str:
+    """Fehlertext für Betrachter: Meldungen des Datenbanktreibers („OperationalError: …“) nennen Server, Port und
+    Benutzer, dafür steht ein allgemeiner Satz. Eigene Meldungen bleiben."""
+    return "Datenbank-Abfrage fehlgeschlagen (Einzelheiten sehen Admin und Bearbeiter)" if re.match(r"\w+: ", text) else text
 
 
 def _db_err(e: Exception) -> str:

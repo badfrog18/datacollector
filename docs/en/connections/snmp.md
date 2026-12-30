@@ -3,7 +3,7 @@
 Tested on real hardware with a UniFi UDM Pro SE.
 
 * v1, v2c (community) and v3 (user, SHA/SHA-256/SHA-512/MD5, AES/DES).
-* Variable = **OID**, e.g. `1.3.6.1.2.1.1.3.0` (uptime), `1.3.6.1.2.1.2.2.1.10.1` (bytes received port 1), UPS: `1.3.6.1.2.1.33.1.2.4.0` (battery charge %).
+* Variable = **OID**, numbers only (names such as `sysUpTime.0` are rejected), e.g. `1.3.6.1.2.1.1.3.0` (uptime), `1.3.6.1.2.1.2.2.1.10.1` (bytes received port 1), UPS: `1.3.6.1.2.1.33.1.2.4.0` (battery charge %).
 * **Search variables** ("detected measurements") shows only useful values, grouped:
   * **System:** uptime, name; on Linux devices (UniFi, NAS, Pi) system load, CPU idle, RAM.
   * **Ports** with names (e.g. "eth8 (WAN)"), connected ones first: received/sent as **data rate in bit/s**, status, speed, errors.

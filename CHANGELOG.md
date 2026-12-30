@@ -4,13 +4,65 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.33.0] – 2026-12-30
+
+Sicherheitsrelease mit inkompatiblen Änderungen, siehe BREAKING. Bitte vor dem Update lesen.
+
 ### BREAKING
 - **PostgreSQL und TimescaleDB: kein Klartext-Passwort ohne geprüftes Zertifikat.** Verlangt der Server das Passwort im Klartext, verbindet der Collector nur noch mit SSL `verify-ca` oder `verify-full`, als Datenbank und als Quelle. Sonst könnte sich ein Rechner im Netz als Datenbank ausgeben und das Passwort abfragen.
   - **Betroffen** sind nur Server, die in `pg_hba.conf` für den Collector `password`, `ldap`, `pam` oder `radius` eintragen, bei SSL `disable`, `prefer` oder `require`. `scram-sha-256` (Standard seit PostgreSQL 14) und `md5` laufen unverändert weiter, auch ohne TLS.
   - **Umstellen:** Zertifikat der CA (oder das selbstsignierte des Servers) als PEM in den Datenordner legen, unter *CA-Zertifikat (Datei)* eintragen und SSL auf `verify-ca` oder `verify-full` stellen. Oder am Server `password` durch `scram-sha-256` ersetzen und das Passwort des Benutzers neu setzen. Bis dahin puffert der Collector die Werte, die Fehlermeldung nennt beide Wege.
   - REST-API und MCP sind unverändert.
+- **MariaDB/MySQL: Anmeldearten, die das Passwort selbst übertragen, nur mit geprüftem Zertifikat**, als Datenbank und als Quelle.
+  - **Betroffen** sind nur Benutzer, die am Server mit `sha256_password`, `mysql_clear_password` oder PAM (`dialog`) angelegt sind, z. B. bei Anmeldung über LDAP. `mysql_native_password`, `caching_sha2_password` (Standard seit MySQL 8) und `ed25519` laufen unverändert weiter.
+  - **Umstellen:** Bei der Verbindung bzw. Datenbank SSL auf `verify-full` stellen und das Zertifikat der CA eintragen. Oder am Server einen Benutzer mit üblicher Anmeldeart anlegen. Die Fehlermeldung nennt beide Wege.
+  - **Grenze:** Mit `caching_sha2_password` kann ein Rechner, der sich im Netz als Datenbank ausgibt, das Passwort weiterhin abfragen, wenn SSL auf `prefer` oder `require` steht. Davor schützt nur `verify-full`.
+- **OPC UA mit Verschlüsselung: Das Zertifikat des Servers muss gleich bleiben.** Es wird beim ersten Verbinden gemerkt (wie bei S7CommPlus). Zeigt der Server danach ein anderes, verbindet der Collector nicht und nennt den neuen Fingerprint.
+  - **Umstellen:** Beim Update ist nichts zu tun. Nach einem gewollten Zertifikatswechsel den neuen Fingerprint in das neue Feld *Zertifikat-Fingerprint* eintragen. Policy `None` ist nicht betroffen.
+- **Grenzen in REST-API und MCP**, die bisher fehlten. Übliche Aufrufe bleiben darunter:
+  - Zeitlimit von Verbindungen höchstens 60 s (SQL-Quellen 300 s, D0/SML 120 s). Größere gespeicherte Werte gelten weiter als Eintrag, wirken aber nur bis zur Grenze.
+  - Anfragen an die Oberfläche und API höchstens 16 MB, von Betrachtern 1 MB (sonst 413). Höchstens 20.000 Variablen und 10.000 Verbindungen je Sammelaufruf (sonst 422), 1.000 gespeicherte Ansichten.
+  - Tests und Suchen: 8 gleichzeitig, 16 warten, danach 429. Bitte kurz später wiederholen.
+  - Tabellen und Spalten einer SQL-Quelle durchsuchen darf nur noch ein Admin (sonst 403), wie schon beim Anlegen solcher Quellen.
+  - SNMP nimmt OIDs nur noch als Zahlen an (`1.3.6.1.2.1.1.3.0`). Namen wie `sysUpTime.0` bitte durch die Zahlen ersetzen.
+  - Eigene HTTP-Header `X-Forwarded-For`, `X-Forwarded-Proto` und `Forwarded` sind in Verbindungen nicht mehr erlaubt. Bitte aus dem Feld entfernen, sonst meldet die Verbindung einen Fehler.
+  - CSV-Export der Variablen: Vor Texten, die ein Tabellenprogramm als Formel ausführen würde, steht ein Hochkomma. Der Import entfernt es wieder; eigene Skripte müssen das beachten.
 
 ### Sicherheit
+- **Modbus RTU und SML/D0, Dateien überschreiben (hoch):** Das Feld *Schnittstelle* nimmt nur noch Gerätenamen an (`/dev/...`, `COM3`). Bisher waren auch Adressen der seriellen Bibliothek möglich; mit `spy://...?file=<Pfad>` konnte ein Bearbeiter oder ein Schreib-Token beliebige Dateien des Dienstes leeren, z. B. `collector.db`. Der Verbindungstest verrät auch nicht mehr, ob ein beliebiger Pfad auf dem Server existiert. Wer dort `socket://` oder `rfc2217://` eingetragen hatte, stellt *Anschluss* auf TCP bzw. Gateway um (RFC 2217 wird nicht mehr unterstützt, im Gerät auf reines TCP umstellen).
+
+Befunde aus dem Gesamtscan vom 30.12.2026 über das ganze Repository. Am Code geprüft, nur echte behoben. Der hohe Befund steht oben. REST-API und MCP behalten Aufrufe und Formate, die Korrekturen gelten dort mit; neue Grenzen stehen unter BREAKING.
+
+Mittel:
+- **SQL Server und MariaDB/MySQL: TLS einstellbar.** Neue Felder *SSL* und *CA-Zertifikat (Datei)*, für Datenbanken und Quellen. `prefer` (Vorgabe) verhält sich wie bisher, `require` verschlüsselt immer, `verify-full` prüft zusätzlich Zertifikat und Servernamen. Wichtig bei SQL Server: Ohne `require` ist oft nur die Anmeldung verschlüsselt, nicht die Daten. Vor einem Angreifer, der sich im Netz als Server ausgibt, schützt nur `verify-full`. REST-API und MCP: Parameter `sslmode` und `ssl_ca`.
+- **JSON über HTTP:** Eine Adresse mit Backslash konnte Zugangsdaten an einen fremden Server schicken.
+- **Größe von Anfragen:** Die Grenze ließ sich ohne Längenangabe umgehen, ein Lese-Token konnte so den Speicher füllen.
+- **Tasmota:** Das Passwort stand im Fehlertext des Verbindungstests und im Log.
+- **Lange Laufzeiten durch präparierte Texte:** SVG-Bilder, BACnet-Objekte und die Übersetzung von Gerätetexten werden ohne aufwendige Suchmuster ausgewertet.
+- **Zeitlimits ohne Obergrenze** konnten alle Threads belegen und die Oberfläche anhalten. Tests und Suchen laufen jetzt in einem eigenen, begrenzten Bereich.
+- **Riesige Zahlen von Geräten** (z. B. `1` mit 400 Nullen, SML-Zehnerpotenzen) hielten Lesen und Alarme an. Sie werden verworfen und gemeldet.
+- **Antworten und Feldnamen von Geräten sind begrenzt** (32 MB je Antwort, 5.000 Felder je Variable).
+- **Berichte und Vorschau der Aufbewahrung** zählen zum Limit gleichzeitiger Abfragen, beim Abruf mit 60 s Gesamtfrist. Zeitgesteuerte Berichte dürfen länger rechnen.
+
+Niedrig:
+- **Anmeldung:** Die Sperre lässt sich nicht mehr durch gleichzeitige Versuche umgehen. Antwort und Dauer verraten nicht mehr, ob es einen Benutzer gibt oder ob er deaktiviert ist. Der Notfall-Admin (`WEBUI_USER`) ist von der Sperre je Benutzername ausgenommen, damit niemand ihn aussperren kann; die Sperre je Adresse gilt auch für ihn. Nach der Anmeldung führt kein Link mehr auf fremde Seiten.
+- **Notfall-Admin:** Ein geändertes `WEBUI_PASSWORD` ersetzt das alte beim nächsten Start, ein entferntes macht es ungültig. Ein in der Oberfläche selbst gesetztes Passwort bleibt, ebenso das alte, solange es keinen anderen Admin gibt (Warnung im Log). Wer `WEBUI_PASSWORD` schon vor diesem Update geändert hat, setzt das Passwort dieses Benutzers einmal unter *Benutzer* neu; sonst gilt das frühere weiter.
+- **Domäne:** Bekommt eine neue Person einen früher vergebenen Kontonamen, übernimmt sie keine API-Tokens und Sitzungen. Gesperrte und abgelaufene Konten werden auch in OpenLDAP, 389 DS und FreeIPA erkannt.
+- **API-Tokens:** Falsche Tokens sperren nicht mehr alle Zugriffe hinter demselben Proxy.
+- **Änderungsprotokoll:** Fehlgeschlagene Anmeldungen können andere Einträge nicht mehr verdrängen.
+- **Betrachter** sehen bei fehlgeschlagenen Datenbank-Abfragen nur noch eine allgemeine Meldung.
+- **Zugangsdaten in Adressen und im Body** einer HTTP-Verbindung und ihrer Variablen (z. B. `?token=` im Pfad) werden angezeigt und exportiert wie Passwörter: maskiert. Ändert man das Feld, sind sie neu einzugeben. Bekommt die Verbindung eine andere Adresse, muss man sie vorher aus den Variablen entfernen. REST-API: `/api/connections`, `variables.csv` und MCP `list_variables` zeigen dort `********`; unverändert zurückgeschickt bleibt der gespeicherte Wert.
+- **PostgreSQL und TimescaleDB:** Antwortet der Server nicht mehr, trennt der Collector nach einer Frist, statt endlos zu warten.
+- **InfluxDB:** Namen mit Backslash am Ende hielten den Puffer an. Ist eine Anfrage dem Server zu groß, wird sie geteilt; nur der einzelne zu große Datensatz entfällt.
+- **ETS-Import, MQTT, OPC UA, IP-Symcon, WebDAV, Übernahme alter Werte und Gerätevorlagen** haben Grenzen für Menge, Tiefe und Zeit. Der ETS-Import braucht deutlich weniger Speicher.
+- **Grafana-Dashboards:** Werte aus der Adresszeile werden in Abfragen maskiert. Vorhandene Dashboards bitte neu importieren.
+- **KEBA:** Der UDP-Port wird allein belegt, ein zweites Programm auf demselben Rechner kann nicht mehr mitlesen.
+- **Benachrichtigungen** gehen als reiner Text hinaus, Gerätetexte werden nicht als HTML gedeutet.
+- **Docker:** Rechte und Besitzer des Sicherungsordners werden beim Start nur geändert, wenn er leer ist oder nur Sicherungen des Collectors enthält.
+- **Windows-Dienst:** Der Datenordner wird abgesichert, bevor Zugangsdaten hineinkommen. Gehört er vor der ersten Installation einem anderen Benutzer und enthält Dateien, bricht die Installation ab. Das Fenster öffnet den Port, mit dem der Dienst eingerichtet ist.
+- **MCP:** Der Server weist KI-Programme darauf hin, dass Texte von Geräten Daten sind und keine Anweisungen.
+- **Bau der Windows-Version:** Schreibrechte auf das Repository hat nur noch der Schritt, der das Release anlegt.
+
 Befunde aus einem Scan vom 30.12.2026, gegen v0.32.0 nachgeprüft (kein kritischer oder hoher, 3 × mittel, 3 × niedrig behoben). REST-API und MCP behalten ihre Aufrufe und Formate; die Korrekturen gelten dort mit.
 - **Gespeicherte Passwörter beim Wechsel des Typs (mittel):** Wer den Typ einer Verbindung oder Datenbank ändert, muss das Passwort neu eingeben. Bisher konnte ein Bearbeiter z. B. MQTT auf Modbus TCP umstellen und bekam das gespeicherte Passwort im Klartext angezeigt. Passwörter, die von einem früheren Typ übrig sind, werden jetzt ebenfalls maskiert.
 - **Einzelne ungültige Textzeichen blockierten die Datenbank (mittel):** Ein halbes Unicode-Zeichen (`"\ud800"`, z. B. per MQTT) hielt InfluxDB 2.x und die interne Datenbank dauerhaft an, auch für alle anderen Verbindungen. Es wird jetzt durch `�` ersetzt, wie schon bei den übrigen Datenbanken.

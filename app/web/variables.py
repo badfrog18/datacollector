@@ -7,14 +7,15 @@ from __future__ import annotations
 import csv
 import io
 import logging
-from typing import Any
+import re
+from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from pydantic import BaseModel, Field as PField
 
-from .. import diag, meter as meter_mod, store, units
+from .. import diag, meter as meter_mod, secretutil, store, units
 from ..collector import check_variables, manager
 from ..plugins import REGISTRY
 from . import common, dbquery
@@ -22,6 +23,8 @@ from . import common, dbquery
 log = logging.getLogger("datacollector")
 
 router = APIRouter()
+
+MAX_BULK = 20_000   # Variablen je Aufruf
 
 
 class MeterIn(BaseModel):
@@ -74,6 +77,8 @@ def var_data(v: VariableIn, update: bool = False) -> dict:
 def check_var(conn_type: str, params: dict, write: dict | None = None):
     """Plugin-eigene Prüfung der Variablen-Parameter (z. B. Formel-Syntax), dazu die Aufzeichnungs-Bedingung."""
     cls = REGISTRY.get(conn_type)
+    if secretutil.has_masked(params):   # Platzhalter ohne gespeicherten Wert, z. B. beim Kopieren einer Variable
+        raise ValueError("Bitte die Zugangsdaten in den Parametern der Variable neu eingeben")
     if cls:
         cls.validate_variable(params or {})
     common.check_write(write)
@@ -94,7 +99,7 @@ async def check_addresses(cid: int, b: AddrCheck, request: Request):
     if any(len(str(p.get("address") or "")) > 500 for p in b.params):
         raise HTTPException(400, "Adresse zu lang (max. 500 Zeichen)")
     try:
-        r = await run_in_threadpool(check_variables, c, b.params)
+        r = await common.run_probe(check_variables, c, b.params)
     except Exception as e:  # noqa: BLE001
         return {"checked": False, "errors": {}, "error": diag.redact(f"{type(e).__name__}: {e}")[:300]}
     return {"checked": r is not None, "errors": {str(i): diag.redact(str(m))[:300] for i, m in (r or {}).items()}}
@@ -115,7 +120,7 @@ def create_var(cid: int, v: VariableIn, request: Request):
 
 
 @router.post("/api/connections/{cid}/variables/bulk")
-def create_vars_bulk(cid: int, items: list[VariableIn], request: Request):
+def create_vars_bulk(cid: int, items: Annotated[list[VariableIn], PField(max_length=MAX_BULK)], request: Request):
     """Mehrere Variablen anlegen (z. B. aus der Suche). Fehlerhafte werden übersprungen und gemeldet."""
     ctype = common.conn_or_404(cid)["type"]
     common.sql_guard(request, ctype)
@@ -140,6 +145,7 @@ def update_var(vid: int, v: VariableIn, request: Request):
     ctype = common.conn_or_404(old["connection_id"])["type"]
     common.sql_guard(request, ctype)
     try:
+        v.params = secretutil.merge_var(v.params, old["params"])
         check_var(ctype, v.params, v.write)
         data = var_data(v, update=True)
         if "unit" in data and "meter" not in data and (old.get("meter") or {}).get("kind"):
@@ -167,7 +173,7 @@ def meter_reset(vid: int, request: Request):
 
 
 class BulkUpdate(BaseModel):
-    ids: list[int]
+    ids: list[int] = PField(max_length=MAX_BULK)
     set: dict[str, Any] = {}      # enabled, scale, offset, measurement, tags, write, params (teilweise), interval_s
     delete: bool = False
 
@@ -178,7 +184,7 @@ def bulk_update_vars(cid: int, b: BulkUpdate, request: Request):
     c_type = common.conn_or_404(cid)["type"]
     common.sql_guard(request, c_type)
     own = {v["id"]: v for v in store.list_variables(cid)}
-    ids = [i for i in b.ids if i in own]
+    ids = [i for i in dict.fromkeys(b.ids) if i in own]
     try:
         unit_set = units.clean(b.set["unit"]) if "unit" in b.set and not b.delete else ""
     except ValueError as e:
@@ -211,7 +217,8 @@ def bulk_update_vars(cid: int, b: BulkUpdate, request: Request):
     if not b.delete and b.set.get("params"):  # erst alle prüfen, damit nicht nur ein Teil geändert wird
         for vid in ids:
             try:
-                check_var(c_type, {**(own[vid].get("params") or {}), **b.set["params"]})
+                own[vid]["neu"] = {**(own[vid].get("params") or {}), **secretutil.merge_var(b.set["params"], own[vid].get("params"))}
+                check_var(c_type, own[vid]["neu"])
             except ValueError as e:
                 raise HTTPException(400, f"{own[vid]['name']}: {e}")
     for vid in ids:
@@ -242,7 +249,7 @@ def bulk_update_vars(cid: int, b: BulkUpdate, request: Request):
                     w[k] = x
             data["write"] = w
         if s_.get("params"):
-            data["params"] = {**(v.get("params") or {}), **s_["params"]}
+            data["params"] = v["neu"]
         if data:
             store.update_variable(vid, data)
     manager.restart_if_running(cid)
@@ -270,7 +277,7 @@ async def ets_import(cid: int, request: Request, filename: str = ""):
             raise HTTPException(413, "Datei zu groß (max. 60 MB)")
     pw = request.headers.get("x-ets-password", "")
     try:
-        entries = await run_in_threadpool(_ets.parse, bytes(raw), filename[:200], pw)
+        entries = await common.run_probe(_ets.parse, bytes(raw), filename[:200], pw)
     except _ets.PasswordNeeded as e:
         return {"ok": False, "password_needed": True, "error": str(e)}
     except _ets.EtsError as e:
@@ -283,6 +290,23 @@ async def ets_import(cid: int, request: Request, filename: str = ""):
     return {"ok": True, "items": units.fill(ets_items(entries))}
 
 
+# Zellen, die ein Tabellenprogramm als Formel ausführen würde (Zahlen mit Vorzeichen sind keine). Der Export stellt ein
+# Hochkomma davor, der Import entfernt es wieder.
+_CSV_FORMULA = re.compile(r"'*[=+\-@\t\r]")
+_CSV_NUMBER = re.compile(r"[+-]?[\d.,]+([eE][+-]?\d+)?")
+
+
+def _csv_cell(x):
+    """Zelle für den Export, ohne Wirkung als Formel."""
+    s = str(x)
+    return "'" + s if _CSV_FORMULA.match(s) and not _CSV_NUMBER.fullmatch(s) else x
+
+
+def _csv_text(x):
+    """Zelle aus dem Import, ohne das Hochkomma aus _csv_cell()."""
+    return x[1:] if isinstance(x, str) and x[:1] == "'" and _CSV_FORMULA.match(x) else x
+
+
 @router.get("/api/connections/{cid}/variables.csv")
 def export_vars_csv(cid: int):
     """Variablen als CSV für Excel: Semikolon, Dezimalkomma und BOM, damit Umlaute stimmen."""
@@ -292,15 +316,15 @@ def export_vars_csv(cid: int):
         keys += [k for k in v["params"] if k not in keys]
     buf = io.StringIO()
     w = csv.writer(buf, delimiter=";")
-    w.writerow(CSV_BASE + keys)
+    w.writerow([_csv_cell(k) for k in CSV_BASE + keys])
     for v in store.list_variables(cid):
         wr = v.get("write") or {}
-        w.writerow([v["name"], 1 if v["enabled"] else 0, str(v["scale"]).replace(".", ","), str(v["offset"]).replace(".", ","),
+        w.writerow([_csv_cell(x) for x in [v["name"], 1 if v["enabled"] else 0, str(v["scale"]).replace(".", ","), str(v["offset"]).replace(".", ","),
                     v["measurement"], ",".join(f"{k}={x}" for k, x in (v.get("tags") or {}).items()),
                     {"immer": "immer", "aenderung": "aenderung"}.get(wr.get("mode"), ""),
                     str(wr.get("deadband", "")).replace(".", ","), wr.get("heartbeat_s", ""), dbquery.unit_of(v),
                     str(v.get("interval_s") or "").replace(".", ","), wr.get("condition", "")]
-                   + [v["params"].get(k, "") for k in keys])
+                   + [secretutil.mask_text(v["params"].get(k, "")) for k in keys]])
     name = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in c["name"])
     return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": f'attachment; filename="variablen_{name}.csv"'})
@@ -334,6 +358,7 @@ async def import_vars_csv(cid: int, request: Request):
     created = updated = 0
     errors = []
     for n, r in enumerate(rows, start=2):
+        r = {_csv_text(k): _csv_text(x) for k, x in r.items()}
         name = (r.get("name") or "").strip()
         if not name:
             continue
@@ -371,8 +396,8 @@ async def import_vars_csv(cid: int, request: Request):
             missing = [f.label for f in fields.values() if f.required and f.key not in params]
             if missing:
                 raise ValueError("fehlt: " + ", ".join(missing))
-            if c["type"] in REGISTRY:
-                REGISTRY[c["type"]].validate_variable(params)
+            params = secretutil.merge_var(params, (existing.get(name) or {}).get("params"))
+            check_var(c["type"], params)
             data = {"name": name, "enabled": str(r.get("enabled", "1")).strip().lower() not in ("0", "nein", "false", "no"),
                     "scale": _num(r.get("scale"), 1.0), "offset": _num(r.get("offset"), 0.0),
                     "measurement": (r.get("measurement") or "").strip(), "tags": tags, "params": params, "write": wr}

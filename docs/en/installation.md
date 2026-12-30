@@ -24,6 +24,7 @@ Then **Docker → Add Container → template "Datencollector"**, check the port 
 * **Update:** Docker tab → *Check for updates* → *Apply update*. Then reload the web UI with Ctrl+F5.
 * **USB devices** (RS485 adapter, IR head): in the template *Add another Path, Port, Variable, Label or Device* → *Device* → e.g. `/dev/serial/by-id/usb-…`.
 * **Backups on another share:** change **Backup folder** under *Show more settings*, see [Configuration backup](backup.md).
+  Startup only changes permissions and owner of this folder if it is empty or contains only collector backups.
 * **KNX routing, KEBA (UDP 7090):** use network type *Host* (see [KNX](connections/knx.md), [Energy](connections/energy.md)).
 
 ## Docker / Docker Compose
@@ -42,7 +43,7 @@ A compose example is in the repository (`docker-compose.yml`). Images are availa
 |---|---|---|
 | `TZ` | `Europe/Berlin` | Time zone (matters for day/month boundaries of meters) |
 | `HTTPS` | `0` | `1` = HTTPS with a self-signed certificate, or `TLS_CERT`/`TLS_KEY` |
-| `WEBUI_USER` / `WEBUI_PASSWORD` | – | Emergency admin, always works. Leave empty if not needed |
+| `WEBUI_USER` / `WEBUI_PASSWORD` | – | Emergency admin, always works. When changed or removed, the old password stops working at the next start ([Users](users.md#emergency-access-and-forgotten-password)). Leave empty if not needed |
 | `SESSION_HOURS` | `12` | Log out after this many idle hours |
 | `BUFFER_MAX_MB` | `3072` | Buffer per database during outages |
 | `INTERNAL_DB` | `1` | `0` = do not create the [internal database](databases.md#internal-database-sqlite) on a fresh install |
@@ -64,6 +65,7 @@ A compose example is in the repository (`docker-compose.yml`). Images are availa
 
 * Data and log: `%LOCALAPPDATA%\Datencollector`, as a service `%ProgramData%\Datencollector`.
 * **Windows service / server without login:** tray menu or `Datencollector.exe --service-install` (as administrator). With a domain account: `--service-user COMPANY\svc-collector` (password is prompted) or gMSA `--service-user COMPANY\gmsa-collector$`. Remove with `--service-remove`.
+* If `%ProgramData%\Datencollector` belongs to another user and contains files before the first service installation, the installation aborts.
 * If the service exits with an error during startup, Windows restarts it after 5 seconds; the reason is in `datacollector.log`. Services installed earlier get this only after running `--service-install` again.
 * **Network access** (e.g. for viewers): *Users → Web access on the network*, choose a port, restart the program/service, add the firewall rule shown.
 * More options: `--minimized`, `--no-window`, `--data <folder>`, `--port <no>`, `--set-password <user> <password>`.

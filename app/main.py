@@ -30,7 +30,7 @@ log = logging.getLogger("datacollector")
 diag.install_log_handler()
 # Einzige Stelle für die Versionsnummer. Die GitHub Actions und der Android-Build lesen genau diese Zeile aus
 # app/main.py, deshalb nicht verschieben. Die Module in app/web holen sie über request.app.version.
-VERSION = "0.32.0"
+VERSION = "0.33.0"
 
 
 @asynccontextmanager
@@ -49,6 +49,7 @@ async def lifespan(app):
     manager.start_all()
     watch.monitor.start()
     store.secure_files()
+    auth.sync_env_admin()
     auth.announce_setup()
     updates.start(VERSION)
     backup.start(VERSION)
@@ -75,6 +76,7 @@ async def lifespan(app):
 
 app = FastAPI(title="Datencollector", version=VERSION, lifespan=lifespan, docs_url=None, redoc_url=None)
 app.middleware("http")(guard.auth_mw)   # Anmeldung, Rechte und Sicherheits-Header für jede Anfrage
+app.add_middleware(guard.BodyLimit)     # zuletzt = ganz außen: begrenzt, was die anderen Schichten lesen können
 
 
 def _json_safe(x):
@@ -88,11 +90,19 @@ def _json_safe(x):
     return x
 
 
+def _short(x) -> bool:
+    """Einzelner kurzer Wert, der in die Fehlermeldung darf?"""
+    return isinstance(x, (bool, float)) or isinstance(x, int) and x.bit_length() < 64 or isinstance(x, str) and len(x) <= 200
+
+
 @app.exception_handler(RequestValidationError)
 async def _validation_error(request: Request, exc: RequestValidationError):
     """Ungültige Eingaben als 422 melden."""
     # Standard-Handler gibt die abgelehnte Eingabe zurück; bei NaN/Infinity scheitert dessen JSON -> HTTP 500
-    return JSONResponse(status_code=422, content={"detail": _json_safe(jsonable_encoder(exc.errors()))})
+    # Große Eingaben nicht zurückgeben: Kopieren und Ausgeben kostete ein Mehrfaches der Anfrage an Speicher
+    errs = [{**{k: v for k, v in e.items() if k != "input"}, **({"input": e["input"]} if _short(e.get("input")) else {})}
+            for e in list(exc.errors())[:50]]
+    return JSONResponse(status_code=422, content={"detail": _json_safe(jsonable_encoder(errs))})
 
 
 # ---------- Endpunkte ----------

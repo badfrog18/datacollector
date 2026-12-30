@@ -5,6 +5,9 @@ MSSQL, MariaDB und PostgreSQL können auch als **Verbindung** (Quelle) angelegt 
 * Erlaubt ist nur eine einzelne Leseabfrage (`SELECT`/`WITH`, kein `;`, keine Befehle wie `EXEC`, `INTO`, `DELETE`). PostgreSQL und MariaDB werden zusätzlich im Nur-Lese-Modus verbunden, die Transaktion wird immer zurückgerollt.
 * Trotzdem **einen Datenbank-Benutzer nur mit Leserechten** verwenden (MSSQL z. B. `db_datareader`) – die Prüfung ist nur eine Hilfe gegen Versehen.
 * SQL-Quellen kann nur ein **Admin** anlegen und ändern.
+* Auch **Variablen suchen** (zeigt alle Tabellen und Spalten) ist Admins vorbehalten.
+* Nicht eindeutig lesbare Abfragen werden abgelehnt, z. B. `\'` in Texten bei MariaDB/MySQL (stattdessen `''` schreiben).
+* **TLS:** *SSL* `verify-full` prüft Zertifikat und Servernamen. Verlangt der Server das Passwort im Klartext, verbindet der Collector nur mit geprüftem Zertifikat (PostgreSQL: `verify-ca`/`verify-full`, MariaDB/MySQL: `verify-full`).
 
 Beispiel: `SELECT TOP 1 temperatur, druck FROM anlage ORDER BY zeit DESC` liefert die Felder `<name>.temperatur` und `<name>.druck`.
 
@@ -26,6 +29,8 @@ Beispiel: `SELECT TOP 1 temperatur, druck FROM anlage ORDER BY zeit DESC` liefer
 | Passwort |  | 🔒 wird nie angezeigt oder exportiert |
 | Instanzname |  | Nur bei benannter Instanz ohne festen Port, z. B. SQLEXPRESS |
 | Anmeldung | `SQL-Server-Login` | Windows: nur wenn der Collector unter Windows läuft. 'Konto des Dienstes' = integrierte Anmeldung ohne Passwort. · Auswahl: `SQL-Server-Login`, `Windows (Konto des Programms/Dienstes)`, `Windows-Benutzer (DOMÄNE\Benutzer)` |
+| SSL | `prefer` | prefer = verschlüsselt, soweit der Server es von sich aus anbietet; require = nur verschlüsselt; verify-full = zusätzlich Zertifikat und Servername prüfen (empfohlen) · Auswahl: `prefer`, `require`, `verify-full` |
+| CA-Zertifikat (Datei) |  | PEM-Datei im Datenordner, nur für verify-full mit eigener CA |
 | Timeout (s) | `10` |  |
 
 *Einstellungen je Variable*
@@ -49,6 +54,8 @@ Beispiel: `SELECT TOP 1 temperatur, druck FROM anlage ORDER BY zeit DESC` liefer
 | Datenbank (Pflichtfeld) |  |  |
 | Benutzer (Pflichtfeld) |  |  |
 | Passwort |  | 🔒 wird nie angezeigt oder exportiert |
+| SSL | `prefer` | prefer = verschlüsselt, soweit der Server es von sich aus anbietet; require = nur verschlüsselt; verify-full = zusätzlich Zertifikat und Servername prüfen (empfohlen) · Auswahl: `prefer`, `require`, `verify-full` |
+| CA-Zertifikat (Datei) |  | PEM-Datei im Datenordner, nur für verify-full mit eigener CA |
 | Timeout (s) | `10` |  |
 
 *Einstellungen je Variable*

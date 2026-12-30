@@ -17,6 +17,7 @@ import logging
 import os
 import secrets
 import sys
+import threading
 import time
 
 from . import eventlog, store
@@ -62,6 +63,11 @@ def check_pw(pw: str, stored: str) -> bool:
         return hmac.compare_digest(calc.hex(), dk)
     except Exception:
         return False
+
+
+# Hash zu keinem Passwort. Wird gerechnet, wenn es den Benutzer nicht gibt: Sonst verriete die Antwortzeit, welche
+# Namen es gibt.
+_NO_HASH = f"pbkdf2_sha256${PBKDF2_ITER}${'00' * 16}${'00' * 32}"
 
 
 def pw_outdated(stored: str) -> bool:
@@ -269,6 +275,49 @@ def env_admin():
             "source": "umgebung", "enabled": True, "views": [], "last_login": None}
 
 
+def env_admin_user(password: str) -> dict:
+    """Datensatz zum Notfall-Admin nach seiner Anmeldung: anlegen, wieder freischalten, Passwort nachziehen."""
+    u = get_user(username=ENV_USER)
+    if u is None:
+        h = hash_pw(password)
+        uid = create_user({"username": ENV_USER, "display": "Admin", "pw_hash": h, "role": "admin"})
+        store.set_setting("env_admin", {"uid": uid, "hash": h})
+        return get_user(uid)
+    update_user(u["id"], {"role": "admin", "enabled": True})
+    _mark_env_admin(u, password)
+    return get_user(u["id"])
+
+
+def _mark_env_admin(u: dict, password: str):
+    """Merker für sync_env_admin() nachtragen: Datensätze aus v0.32 und früher haben keinen."""
+    if not store.get_setting("env_admin", None) and u["source"] != "ad" and u["pw_hash"] and check_pw(password, u["pw_hash"]):
+        store.set_setting("env_admin", {"uid": u["id"], "hash": u["pw_hash"]})
+
+
+def sync_env_admin():
+    """Beim Start: Der Datensatz des Notfall-Admins trägt das Passwort aus WEBUI_PASSWORD. Wurde es geändert oder
+    entfernt, darf das alte nicht weiter gelten, außer es hat jemand in der Oberfläche ein eigenes gesetzt. Gibt es keinen
+    anderen Admin, bleibt es, sonst käme niemand mehr hinein."""
+    if ENV_USER and ENV_PASS and (own := get_user(username=ENV_USER)):
+        _mark_env_admin(own, ENV_PASS)
+    ref = store.get_setting("env_admin", None) or {}
+    u = get_user(ref["uid"]) if ref.get("uid") else None
+    if not u or u["pw_hash"] != ref.get("hash") or (ENV_PASS and check_pw(ENV_PASS, u["pw_hash"])):
+        return
+    if ENV_PASS and u["username"].lower() == ENV_USER.strip().lower():
+        h = hash_pw(ENV_PASS)
+        store.set_setting("env_admin", {"uid": u["id"], "hash": h})
+        update_user(u["id"], {"pw_hash": h})
+    elif ENV_PASS or any(x["role"] == "admin" and x["enabled"] and x["id"] != u["id"] and (x["pw_hash"] or x["source"] == "ad")
+                         for x in list_users()):
+        update_user(u["id"], {"pw_hash": ""})
+        store.set_setting("env_admin", None)
+        audit("System", "Passwort des Notfall-Admins entfernt", u["username"])
+    else:
+        log.warning("WEBUI_PASSWORD ist entfernt, das alte Passwort von „%s“ gilt weiter, weil es keinen anderen Admin gibt. "
+                    "Bitte in der Oberfläche ändern.", u["username"])
+
+
 # ---------- Ersteinrichtung ----------
 _SETUP_CODE = ""
 
@@ -328,6 +377,7 @@ def local_window_admin():
 # ---------- Schutz gegen Passwort-Raten ----------
 _FAILS: dict[str, list[float]] = {}
 FAIL_MAX, FAIL_WINDOW, LOCK_S = 5, 300, 300
+_FAIL_LOCK = threading.Lock()
 FAIL_KEYS_MAX = 5000      # mehr Schlüssel (IPs/Namen) -> abgelaufene entfernen, notfalls die ältesten
 
 
@@ -340,7 +390,7 @@ def locked(key) -> float:
     else:
         _FAILS.pop(key, None)
         return 0
-    limit = FAIL_MAX * 4 if key.startswith(("ip:", "basic:", "token:")) else FAIL_MAX
+    limit = FAIL_MAX * 4 if key.startswith(("ip:", "basic:")) else FAIL_MAX
     return (lst[-1] + LOCK_S - now) if len(lst) >= limit else 0
 
 
@@ -382,9 +432,58 @@ def user_lock_key(username: str) -> str:
 
 # ---------- Anmeldung ----------
 class LoginError(Exception):
-    """Anmeldung abgelehnt; der Text wird dem Benutzer angezeigt."""
+    """Anmeldung abgelehnt; der Text wird dem Benutzer angezeigt. public ersetzt ihn auf der Anmeldeseite, wenn er
+    Einzelheiten zum Server enthält (die stehen nur im Änderungsprotokoll)."""
 
-    pass
+    def __init__(self, text, public=None):
+        super().__init__(text)
+        self.public = public or text
+
+
+class LoginLocked(Exception):
+    """Zu viele Fehlversuche; wait = Restzeit in s."""
+
+    def __init__(self, wait):
+        super().__init__("Zu viele Fehlversuche")
+        self.wait = wait
+
+
+def is_env_admin(username: str, password: str) -> bool:
+    """Notfall-Admin mit richtigem Passwort?"""
+    return bool(ENV_PASS) and same(str(username).strip(), ENV_USER) and same(password, ENV_PASS)
+
+
+def login_limited(username: str, password: str, ip_key: str):
+    """login() mit Zählung der Fehlversuche je IP-Adresse und je Benutzer.
+
+    Nach dem Rechnen wird die Sperre noch einmal geprüft: Viele gleichzeitige Versuche kamen sonst alle durch, bevor
+    der erste gezählt war. Die Antwort ist dann für richtige und falsche Passwörter dieselbe.
+    Der Notfall-Admin ist von der Sperre je Benutzername ausgenommen, sonst könnte jeder im Netz ihn mit falschen
+    Passwörtern aussperren. Raten begrenzt bei ihm die Sperre je IP-Adresse."""
+    ukey = user_lock_key(username)
+    keys = (ip_key,) if is_env_admin(username, password) else (ip_key, ukey)
+
+    def check():
+        wait = max(locked(k) for k in keys)
+        if wait:
+            raise LoginLocked(wait)
+    with _FAIL_LOCK:
+        check()
+    u = err = None
+    try:
+        u = login(username, password)
+    except LoginError as e:
+        err = e
+    with _FAIL_LOCK:
+        check()
+        if err:
+            failed(ip_key)
+            failed(ukey)
+        elif ukey in keys:   # der IP-Zähler bleibt stehen: ein gültiges Zweitkonto hebt die Sperre nicht auf
+            cleared(ukey)
+    if err:
+        raise err
+    return u
 
 
 def _norm_name(username: str) -> str:
@@ -403,13 +502,13 @@ def login(username: str, password: str):
         (username + password).encode("utf-8")
     except UnicodeEncodeError:   # einzelnes Surrogat aus JSON, damit scheiterte sonst die Datenbank-Abfrage
         raise LoginError("Benutzername oder Passwort falsch") from None
-    if ENV_PASS and same(username.strip(), ENV_USER) and same(password, ENV_PASS):
+    if is_env_admin(username, password):
         return env_admin()   # Notfall-Zugang hat Vorrang (z. B. Passwort vergessen)
     u = get_user(username=username.strip())
     if u and u["source"] == "lokal":
-        if not u["enabled"]:
-            raise LoginError("Benutzer ist gesperrt")
-        if u["pw_hash"] and check_pw(password, u["pw_hash"]):
+        if check_pw(password, u["pw_hash"] or _NO_HASH):
+            if not u["enabled"]:   # erst nach dem Passwort, sonst erfährt jeder, dass es das Konto gibt
+                raise LoginError("Benutzer ist gesperrt")
             upd = {"last_login": time.time()}
             if pw_outdated(u["pw_hash"]):
                 upd["pw_hash"] = hash_pw(password)
@@ -427,12 +526,15 @@ def login(username: str, password: str):
             raise LoginError("Benutzer ist gesperrt")
         now = time.time()
         if u:
+            check_identity(u["id"], name, info.get("guid", ""))
             update_user(u["id"], {"role": info["role"], "display": info["display"], "last_login": now,
                                   "ad_checked": now, "ad_block": "", "ad_login": info.get("login") or ""})
         else:
             uid = create_user({"username": name, "display": info["display"], "role": info["role"], "source": "ad"})
+            check_identity(uid, name, info.get("guid", ""))
             update_user(uid, {"last_login": now, "ad_checked": now, "ad_login": info.get("login") or ""})
         return get_user(username=name)
+    check_pw(password, _NO_HASH)
     raise LoginError("Benutzername oder Passwort falsch")
 
 
@@ -500,13 +602,14 @@ def _bind(cfg, user, password):
         if "CERTIFICATE_VERIFY_FAILED" in str(e):
             raise LoginError("Zertifikat des Domänencontrollers wird nicht vertraut. Firmen-CA als LDAP_CA_FILE angeben "
                              "oder (nur im internen Netz) „Zertifikat prüfen“ abschalten.") from e
-        raise LoginError(f"Domänencontroller nicht erreichbar: {e}") from e
+        raise LoginError(f"Domänencontroller nicht erreichbar: {e}", "Domänencontroller nicht erreichbar") from e
     if not ok:
         res = conn.result or {}
         conn.unbind()
         if res.get("result") == 49:   # invalidCredentials
             raise LoginError("Benutzername oder Passwort falsch")
-        raise LoginError(f"Anmeldung an der Domäne fehlgeschlagen: {res.get('description', '')} {res.get('message', '')}".strip())
+        raise LoginError(f"Anmeldung an der Domäne fehlgeschlagen: {res.get('description', '')} {res.get('message', '')}".strip(),
+                         "Anmeldung an der Domäne fehlgeschlagen")
     return conn
 
 
@@ -587,7 +690,9 @@ def ldap_authenticate(cfg, username, password, detail=False):
     return out
 
 
-ATTRS = ["cn", "displayName", "sAMAccountName", "uid", "userAccountControl", "accountExpires", "pwdLastSet"]
+ATTRS = ["cn", "displayName", "sAMAccountName", "uid", "userAccountControl", "accountExpires", "pwdLastSet",
+         "pwdAccountLockedTime", "nsAccountLock", "shadowExpire",   # OpenLDAP (ppolicy), 389 DS/FreeIPA, posixAccount
+         "objectGUID", "entryUUID"]   # eindeutige Kennung des Kontos
 _FILETIME_NEVER = (0, 0x7FFFFFFFFFFFFFFF)
 
 
@@ -618,6 +723,42 @@ def _zero_time(v) -> bool:
         return v is not None and v != "" and int(v) == 0
     except (TypeError, ValueError):
         return False
+
+
+def _locked(raw) -> bool:
+    """Vom Admin gesperrtes Konto in anderen Verzeichnissen als AD. Die ppolicy-Sperre zählt nur mit dem festen Wert für
+    „dauerhaft“: Eine zeitweise Sperre nach falschen Passwörtern könnte sonst jeder auslösen."""
+    return str(raw("nsAccountLock") or "").lower() == "true" or str(raw("pwdAccountLockedTime") or "").startswith("000001010000")
+
+
+def _shadow_expired(v) -> bool:
+    """shadowExpire: Ablaufdatum in Tagen seit 1970, -1 = nie."""
+    try:
+        return 0 <= int(v) <= time.time() // 86400
+    except (TypeError, ValueError):
+        return False
+
+
+def _guid(v) -> str:
+    return v.hex() if isinstance(v, (bytes, bytearray)) else str(v or "")
+
+
+def check_identity(uid: int, name: str, guid: str) -> None:
+    """Hat inzwischen ein anderes Konto diesen Namen (altes gelöscht, Name neu vergeben), dürfen dessen API-Tokens und
+    Sitzungen nicht wieder gelten. Verglichen wird die Kennung des Verzeichnisses, beim ersten Mal wird sie gemerkt."""
+    if not guid:
+        return
+    known = store.get_setting("ad_ids", {}) or {}
+    old = known.get(str(uid))
+    if old == guid:
+        return
+    if old:
+        with store._lock:
+            n = store.db().execute("DELETE FROM api_tokens WHERE user_id=?", (uid,)).rowcount
+            store.db().commit()
+        end_sessions(uid)
+        audit("System", "API-Tokens gelöscht", f"{name}: anderes Domänenkonto mit gleichem Namen ({n})")
+    store.set_setting("ad_ids", {**known, str(uid): guid})
 
 
 def _account_name(entry) -> str:
@@ -655,8 +796,9 @@ def _evaluate(conn, cfg, entry, username, resolved=None):
         return str(v) if v is not None else ""
     return {"username": val("sAMAccountName") or val("uid") or username, "display": val("displayName") or val("cn"),
             "login": username,   # so wurde der Eintrag über den Benutzerfilter gefunden (für die Neuprüfung)
-            "role": role, "dn": entry.entry_dn, "disabled": bool(uac & 2),
-            "expired": bool(exp and exp < time.time()), "pwd_last_set": _filetime(raw("pwdLastSet")),
+            "role": role, "dn": entry.entry_dn, "disabled": bool(uac & 2) or _locked(raw),
+            "expired": bool(exp and exp < time.time()) or _shadow_expired(raw("shadowExpire")),
+            "guid": _guid(raw("objectGUID") or raw("entryUUID")), "pwd_last_set": _filetime(raw("pwdLastSet")),
             "pwd_must_change": _zero_time(raw("pwdLastSet")),
             "groups": sorted(groups), "group_dns": dict(resolved)}
 
@@ -747,13 +889,31 @@ def _storable(s) -> str:
     return str(s).encode("utf-8", "replace").decode("utf-8")
 
 
+# Einträge, die jeder ohne Anmeldung bzw. jeder Betrachter beliebig oft auslösen kann. Jede Gruppe bekommt nur einen
+# Teil des Protokolls, sonst ließen sich damit die Einträge über Änderungen verdrängen.
+_AUDIT_GROUPS = (("Anmeldung fehlgeschlagen", "Basic-Auth gesperrt (zu viele Fehlversuche)"),
+                 ("Sprache geändert", "eigenes Passwort geändert"))
+_AUDIT_SHARE = 4   # höchstens ein Viertel je Gruppe
+
+
+def _trim_audit(keep: int, action: str | None = None):
+    """Älteste Einträge über der Höchstzahl löschen (Aufrufer hält die Sperre). Gezählt werden Einträge, nicht
+    Nummern: Durch die Gruppen haben die Nummern Lücken."""
+    for grp in _AUDIT_GROUPS:
+        if action is None or action in grp:
+            q = ",".join("?" * len(grp))
+            store.db().execute(f"DELETE FROM audit WHERE action IN ({q}) AND id <= (SELECT id FROM audit WHERE action IN ({q}) "
+                               "ORDER BY id DESC LIMIT 1 OFFSET ?)", (*grp, *grp, max(1, keep // _AUDIT_SHARE)))
+    store.db().execute("DELETE FROM audit WHERE id <= (SELECT id FROM audit ORDER BY id DESC LIMIT 1 OFFSET ?)", (keep,))
+
+
 def audit(username, action, detail=""):
     """Eintrag im Änderungsprotokoll. Ein Fehler hier darf die eigentliche Aktion nicht verhindern."""
     try:
         with store._lock:
             store.db().execute("INSERT INTO audit(ts,username,action,detail) VALUES(?,?,?,?)",
                                (time.time(), _storable(username), action, _storable(detail[:500])))
-            store.db().execute("DELETE FROM audit WHERE id <= (SELECT MAX(id) FROM audit) - ?", (eventlog.keep()["audit_max"],))
+            _trim_audit(eventlog.keep()["audit_max"], action)
             store.db().commit()
     except Exception:
         log.exception("Änderungsprotokoll")
@@ -765,7 +925,7 @@ def prune_audit():
     with store._lock:
         if k["audit_days"]:
             store.db().execute("DELETE FROM audit WHERE ts < ?", (time.time() - k["audit_days"] * 86400,))
-        store.db().execute("DELETE FROM audit WHERE id <= (SELECT MAX(id) FROM audit) - ?", (k["audit_max"],))
+        _trim_audit(k["audit_max"])
         store.db().commit()
 
 

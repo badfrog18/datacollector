@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field as PField
 
 from .. import alarms as alarms_mod, anomaly as anomaly_mod, diag, notify, secretutil, store
 from ..targets import TARGET_TYPES
-from . import dbquery, watch
+from . import common, dbquery, watch
 
 router = APIRouter()
 
@@ -40,7 +40,7 @@ class NotifySettings(BaseModel):
 
 
 class ChannelIn(BaseModel):
-    id: str | None = None
+    id: str | None = PField(None, max_length=32, pattern=r"^[0-9A-Za-z_-]*$")
     name: str
     type: str
     enabled: bool = True
@@ -259,7 +259,7 @@ async def test_channel(ch: ChannelIn):
         full = notify.merge_channel(ch.model_dump(), old)
     except secretutil.SecretReuseError as e:
         raise HTTPException(400, str(e))
-    res = await run_in_threadpool(notify.send, [full], "Datencollector: Testnachricht",
+    res = await common.run_probe(notify.send, [full], "Datencollector: Testnachricht",
                                   "Wenn du das liest, funktioniert die Benachrichtigung. 👍")
     r = res.get(full["name"], "?")
     return {"ok": r == "ok", "result": r}

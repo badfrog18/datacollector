@@ -71,6 +71,7 @@ def _check_user(conn, cfg, u, resolved, now):
     info = auth.ldap_lookup(conn, cfg, u["username"], resolved, login=u.get("ad_login"))
     if info is None:
         return _block(u, "Domänenkonto nicht mehr vorhanden")
+    auth.check_identity(u["id"], u["username"], info.get("guid", ""))
     if info["disabled"]:
         return _block(u, "Domänenkonto deaktiviert")
     if info["expired"]:

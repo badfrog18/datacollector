@@ -303,17 +303,14 @@ def test_login_stores_login_name(ad):
     assert adcheck.run_once()["blocked"] == 0
 
 
-def test_blocked_token_does_not_count_as_guess(ad):
-    """Echtes Token eines gesperrten Domänenbenutzers sperrt nicht die Adresse für andere Tokens."""
+def test_invalid_tokens_do_not_lock_valid_ones(ad):
+    """Erfundene Tokens und solche gesperrter Benutzer sperren gültige von derselben Adresse nicht aus."""
     from fastapi.testclient import TestClient
     from app import main
     d, uid, sess, tok = ad
-    auth.update_user(uid, {"ad_block": "Domänenkonto deaktiviert"})
     c = TestClient(main.app)
-    for _ in range(25):
-        assert c.get("/api/status", headers={"Authorization": "Bearer " + tok}).status_code == 401
-    assert not auth.locked("token:testclient")
-    for _ in range(25):
-        c.get("/api/status", headers={"Authorization": "Bearer dct_" + "x" * 40})
-    assert auth.locked("token:testclient")
-    auth._FAILS.clear()   # Sperre nicht in andere Tests mitnehmen
+    for _ in range(30):
+        assert c.get("/api/status", headers={"Authorization": "Bearer dct_" + "x" * 40}).status_code == 401
+    assert c.get("/api/status", headers={"Authorization": "Bearer " + tok}).status_code == 200
+    auth.update_user(uid, {"ad_block": "Domänenkonto deaktiviert"})
+    assert c.get("/api/status", headers={"Authorization": "Bearer " + tok}).status_code == 401

@@ -4,7 +4,6 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field as PField
 
@@ -72,7 +71,7 @@ def _connections() -> list[dict]:
     out = []
     for c in store.list_connections():
         c = common.mask_conn(c)
-        c["variables"] = store.list_variables(c["id"])
+        c["variables"] = [{**v, "params": secretutil.mask_var(v["params"])} for v in store.list_variables(c["id"])]
         out.append(c)
     return out
 
@@ -104,6 +103,7 @@ def update_conn(cid: int, c: ConnectionIn, request: Request):
     if "write" not in c.model_fields_set:
         data.pop("write")
     data["params"] = common.merge_secrets(data["params"], old["params"], c.type, old["type"])
+    common.check_var_secrets(cid, data["params"], old["params"], c.type != old["type"])
     try:
         store.update_connection(cid, data)
     except Exception as e:
@@ -124,7 +124,7 @@ def delete_conn(cid: int, request: Request):
 
 
 class ConnBulk(BaseModel):
-    ids: list[int]
+    ids: list[int] = PField(max_length=10_000)
     action: str = "update"           # update | start | stop | delete
     set: dict[str, Any] = {}         # interval_s, targets, tags (+tags_merge), measurement, write_patch
 
@@ -133,7 +133,7 @@ class ConnBulk(BaseModel):
 def bulk_update_conns(b: ConnBulk, request: Request):
     """Mehrere Verbindungen gemeinsam ändern, starten, stoppen oder löschen. Rechte werden vorab für alle geprüft."""
     known = {c["id"]: c for c in store.list_connections()}
-    ids = [i for i in b.ids if i in known]
+    ids = [i for i in dict.fromkeys(b.ids) if i in known]   # jede Verbindung nur einmal
     for cid in ids:
         common.sql_guard(request, known[cid]["type"])
     if b.action == "update":
@@ -220,15 +220,16 @@ async def test_conn(cid: int):
     """Verbindung testen. Ein Fehlschlag ist ein normales Ergebnis und kommt deshalb mit Status 200."""
     c = common.conn_or_404(cid)
     try:
-        return await run_in_threadpool(test_connection, c, store.list_variables(cid))
+        return await common.run_probe(test_connection, c, store.list_variables(cid))
     except Exception as e:
-        return JSONResponse({"ok": False, "error": f"{type(e).__name__}: {e}"}, status_code=200)
+        return JSONResponse({"ok": False, "error": diag.redact(f"{type(e).__name__}: {e}")[:500]}, status_code=200)
 
 
 @router.post("/api/connections/{cid}/browse")
-async def browse_conn(cid: int):
+async def browse_conn(cid: int, request: Request):
     """Variablen am Gerät suchen. Eigene Modbus-Vorlagen beantwortet der Collector selbst, ohne das Gerät zu fragen."""
     c = common.conn_or_404(cid)
+    common.sql_guard(request, c["type"])   # zeigt alle Tabellen und Spalten der Datenbank
     if not _plugin_of(c).supports_browse:
         raise HTTPException(400, "Dieser Verbindungstyp kann nicht durchsuchen")
     tname = str(c["params"].get("template") or "")
@@ -238,7 +239,7 @@ async def browse_conn(cid: int):
             return {"ok": False, "error": f"Eigene Vorlage {tname[len(devtemplates.PREFIX):]} gibt es nicht mehr"}
         return {"ok": True, "items": devtemplates.items_for(t, c)}
     try:
-        return {"ok": True, "items": await run_in_threadpool(browse_connection, c)}
+        return {"ok": True, "items": await common.run_probe(browse_connection, c)}
     except Exception as e:
         return {"ok": False, "error": diag.redact(f"{type(e).__name__}: {e}")[:500]}
 

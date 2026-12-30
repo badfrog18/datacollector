@@ -57,7 +57,7 @@ T = {
 SQL = {
     "postgres": {
         "plugin": "grafana-postgresql-datasource", "label": "PostgreSQL", "tz": "Europe/Vienna",
-        "day": "date_trunc('day', zeit AT TIME ZONE '${tz}') AT TIME ZONE '${tz}'",
+        "day": "date_trunc('day', zeit AT TIME ZONE ${tz:sqlstring}) AT TIME ZONE ${tz:sqlstring}",
         "from_1d": "$__timeFrom()::timestamptz - INTERVAL '1 day'",
         # $__timeGroup bringt bei PostgreSQL seinen Alias mit und ist in GROUP BY ungültig
         "grp": "1",
@@ -65,14 +65,14 @@ SQL = {
     "mariadb": {
         "plugin": "mysql", "label": "MariaDB/MySQL", "tz": "Europe/Vienna",
         # CONVERT_TZ liefert NULL, wenn die Zeitzonentabellen fehlen -> dann UTC-Tage
-        "day": "COALESCE(CONVERT_TZ(DATE(CONVERT_TZ(zeit, '+00:00', '${tz}')), '${tz}', '+00:00'), DATE(zeit))",
+        "day": "COALESCE(CONVERT_TZ(DATE(CONVERT_TZ(zeit, '+00:00', ${tz:sqlstring})), ${tz:sqlstring}, '+00:00'), DATE(zeit))",
         "from_1d": "$__timeFrom() - INTERVAL 1 DAY",
         "grp": "1",
     },
     "mssql": {
         "plugin": "mssql", "label": "MSSQL", "tz": "W. Europe Standard Time",
-        "day": "CAST(CAST(CAST(zeit AT TIME ZONE 'UTC' AT TIME ZONE '${tz}' AS date) AS datetime2) "
-               "AT TIME ZONE '${tz}' AT TIME ZONE 'UTC' AS datetime2)",
+        "day": "CAST(CAST(CAST(zeit AT TIME ZONE 'UTC' AT TIME ZONE ${tz:sqlstring} AS date) AS datetime2) "
+               "AT TIME ZONE ${tz:sqlstring} AT TIME ZONE 'UTC' AS datetime2)",
         "from_1d": "DATEADD(day, -1, $__timeFrom())",
         "grp": "$__timeGroup(zeit, $__interval)",  # MSSQL kennt GROUP BY 1 nicht
     },
@@ -84,7 +84,9 @@ SEL_SQL = ("measurement IN (${measurement}) AND verbindung IN (${verbindung})")
 
 
 def sql_queries(d):
-    t = "${tabelle}"
+    # percentencode: lässt Buchstaben, Ziffern, _ und . stehen (mehr hat kein Tabellenname des Collectors), ein über den
+    # Link untergeschobener Text ergibt nur einen Syntaxfehler. Einen eigenen Filter für Bezeichner hat Grafana nicht.
+    t = "${tabelle:percentencode}"
     return {
         "measurement": f"SELECT DISTINCT measurement FROM {t} WHERE $__timeFilter(zeit)",
         "verbindung": f"SELECT DISTINCT verbindung FROM {t} WHERE $__timeFilter(zeit) AND measurement IN (${{measurement}})",
@@ -120,23 +122,23 @@ NUM_FLUX = ('  |> filter(fn: (r) => types.isNumeric(v: r._value) or types.isType
 
 
 def flux_queries():
-    b = 'from(bucket: "${bucket}")\n'
+    b = 'from(bucket: ${bucket:doublequote})\n'
     rng = "  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n"
     fld = '  |> filter(fn: (r) => contains(value: r._field, set: ${field:json}))\n'
     return {
-        "measurement": 'import "influxdata/influxdb/schema"\nschema.measurements(bucket: "${bucket}", start: -30d)',
+        "measurement": 'import "influxdata/influxdb/schema"\nschema.measurements(bucket: ${bucket:doublequote}, start: -30d)',
         # „exists r.connection“ zuerst: InfluxDB 2.7 panict („index out of range [0]“), wenn contains() mehrere
         # Measurements enthält und eines davon den Tag connection nicht hat (fremde Daten im selben Bucket).
-        "connection": ('import "influxdata/influxdb/schema"\nschema.tagValues(bucket: "${bucket}", tag: "connection", start: -30d,\n'
+        "connection": ('import "influxdata/influxdb/schema"\nschema.tagValues(bucket: ${bucket:doublequote}, tag: "connection", start: -30d,\n'
                        '  predicate: (r) => exists r.connection and contains(value: r._measurement, set: ${measurement:json}))'),
-        "field": ('import "influxdata/influxdb/schema"\nschema.fieldKeys(bucket: "${bucket}", start: -30d,\n'
+        "field": ('import "influxdata/influxdb/schema"\nschema.fieldKeys(bucket: ${bucket:doublequote}, start: -30d,\n'
                   '  predicate: (r) => contains(value: r._measurement, set: ${measurement:json})'
                   ' and contains(value: r.connection, set: ${connection:json}))'),
         "bucket": 'buckets()\n  |> filter(fn: (r) => r.name !~ /^_/)\n  |> rename(columns: {name: "_value"})\n  |> keep(columns: ["_value"])',
         "hist": ('import "types"\n' + b + rng + SEL_FLUX + fld + NUM_FLUX +
                  '  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n'
                  '  |> keep(columns: ["_time", "_value", "_field", "connection", "unit"])'),
-        "day": ('import "date"\nimport "timezone"\nimport "types"\noption location = timezone.location(name: "${tz}")\n' + b +
+        "day": ('import "date"\nimport "timezone"\nimport "types"\noption location = timezone.location(name: ${tz:doublequote})\n' + b +
                 '  |> range(start: date.sub(d: 1d, from: v.timeRangeStart), stop: v.timeRangeStop)\n' + SEL_FLUX +
                 # doublequote statt json: Grafana 10.4 setzt einen Einzelwert bei :json ohne Anführungszeichen ein
                 '  |> filter(fn: (r) => contains(value: r._field, set: [${zaehler:doublequote}]))\n' + NUM_FLUX +
@@ -176,7 +178,9 @@ def var_query(name, label, plugin, query, multi=True, all_=True):
 
 
 def var_text(name, label, value, desc=""):
-    return {"name": name, "label": label, "type": "textbox", "query": value, "description": desc, "hide": 0,
+    # skipUrlSync: der Text landet in der Abfrage und soll nicht über einen fremden Link kommen. Grafana 11.6 beachtet das
+    # bei Textfeldern nicht, deshalb maskieren die Abfragen ihn zusätzlich
+    return {"skipUrlSync": True, "name": name, "label": label, "type": "textbox", "query": value, "description": desc, "hide": 0,
             "current": {"selected": False, "text": value, "value": value},
             "options": [{"selected": True, "text": value, "value": value}]}
 

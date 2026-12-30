@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 import re
+import time
 from urllib.parse import quote, urljoin
 
 from .. import meter
-from .base import ConnectionPlugin, Field
+from .base import ConnectionPlugin, Field, timeout_s
 from ._http import anon_session, extract, get_json, leaves_items, same_origin, session
 
 DTYPES = ["auto", "zahl", "bool", "text"]
@@ -23,7 +24,7 @@ class _HttpBase(ConnectionPlugin):
 
     @property
     def timeout(self):
-        return float(self.params.get("timeout") or 5)
+        return timeout_s(self.params, 5)
 
     def disconnect(self):
         if self.s is not None:
@@ -123,7 +124,9 @@ class ShellyPlugin(_HttpBase):
                    "Variablen suchen listet alle Messwerte, z. B. switch:0.apower oder emeters[0].power.")
     connection_fields = [
         Field("host", "IP-Adresse", required=True),
-        Field("generation", "Generation", "select", "automatisch", options=["automatisch", "Gen1", "Gen2+"]),
+        Field("generation", "Generation", "select", "automatisch", options=["automatisch", "Gen1", "Gen2+"],
+              help="Mit Passwort am besten fest wählen: Sonst bestimmt die Antwort des Geräts, wie es gesendet wird "
+                   "(Gen1 lesbar, Gen2+ nur als Prüfsumme)."),
         Field("username", "Benutzer", help="Gen2+: immer 'admin'. Leer = kein Passwortschutz"),
         Field("password", "Passwort", "password"),
         Field("timeout", "Timeout (s)", "number", 5),
@@ -139,8 +142,8 @@ class ShellyPlugin(_HttpBase):
         gen = p.get("generation") or "automatisch"
         base = f"http://{p['host'].strip()}"
         if gen == "automatisch":
-            import requests
-            info = requests.get(base + "/shelly", timeout=self.timeout).json()
+            with anon_session(p) as s:
+                info = s.get(base + "/shelly", timeout=self.timeout).json()
             gen = "Gen2+" if info.get("gen", 1) >= 2 else "Gen1"
         self.gen = gen
         self.url = base + ("/rpc/Shelly.GetStatus" if gen == "Gen2+" else "/status")
@@ -194,8 +197,7 @@ class TasmotaPlugin(_HttpBase):
         if p.get("password"):
             q = f"user={quote(p.get('username') or 'admin')}&password={quote(p['password'])}&" + q
         self.url = f"http://{p['host'].strip()}/cm?{q}"
-        import requests
-        self.s = requests.Session()
+        self.s = anon_session(self.params)
         doc = get_json(self.s, self.url, self.timeout)
         if isinstance(doc, dict) and doc.get("WARNING"):
             raise PermissionError(f"Tasmota: {doc['WARNING']}")
@@ -356,7 +358,7 @@ class IpSymconPlugin(_HttpBase):
         root = int(self.params.get("browse_root") or 0)
         ids = self.rpc("IPS_GetVariableList") or []
         if root:
-            below = set(self._children(root))
+            below = self._children(root)
             ids = [i for i in ids if i in below]
         ids = ids[:2000]
         locs = self.rpc_batch([("IPS_GetLocation", [i]) for i in ids])
@@ -368,15 +370,18 @@ class IpSymconPlugin(_HttpBase):
                           "info": str(val.get("result"))[:40], "params": {"var_id": i, "datatype": "auto"}})
         return sorted(items, key=lambda x: x["label"])
 
-    def _children(self, oid, depth=0):
-        """Alle Objekte unterhalb einer ID, höchstens zehn Ebenen tief."""
-        if depth > 10:
-            return []
-        out = []
-        for c in self.rpc("IPS_GetChildrenIDs", oid) or []:
-            out.append(c)
-            out.extend(self._children(c, depth + 1))
-        return out
+    def _children(self, oid):
+        """Alle Objekte unterhalb einer ID. Begrenzt in Anzahl und Dauer, weil je Objekt eine Anfrage nötig ist und der
+        Server die Liste bestimmt."""
+        seen, todo, end = {oid}, [oid], time.monotonic() + 120
+        while todo and len(seen) < 20_000:
+            if time.monotonic() > end:
+                raise TimeoutError("Suchen dauert zu lange – Start-ID enger wählen")
+            for c in self.rpc("IPS_GetChildrenIDs", todo.pop()) or []:
+                if c not in seen:
+                    seen.add(c)
+                    todo.append(c)
+        return seen - {oid}
 
 
 # ----------------------------------------------------- WLAN-Lesekopf (Tasmota)
@@ -519,10 +524,9 @@ class FroniusSolarApiPlugin(_HttpBase):
     ]
 
     def connect(self):
-        import requests
         host = self.params["host"].strip()
         self.base = (host if host.startswith("http") else f"http://{host}").rstrip("/")
-        self.s = requests.Session()
+        self.s = anon_session(self.params)
         doc = self._fetch("powerflow")
         if not isinstance(doc, dict):
             raise ConnectionError("Keine Fronius Solar API unter dieser Adresse")
@@ -606,9 +610,8 @@ class EvccPlugin(_HttpBase):
     OPTIONAL = re.compile(r"loadpoints\[\d+\]\.chargeVoltages\[[0-2]\]")
 
     def connect(self):
-        import requests
         self.url = self.params["url"].strip().rstrip("/") + "/api/state"
-        self.s = requests.Session()
+        self.s = anon_session(self.params)
         self._state()
 
     def _state(self):
@@ -697,10 +700,9 @@ class GoePlugin(_HttpBase):
 
     def connect(self):
         """API-Version erkennen: v2 muss in der App erst eingeschaltet werden."""
-        import requests
         host = self.params["host"].strip()
         self.base = (host if host.startswith("http") else f"http://{host}").rstrip("/")
-        self.s = requests.Session()
+        self.s = anon_session(self.params)
         try:
             doc = get_json(self.s, self.base + "/api/status", self.timeout)
             self.v2 = isinstance(doc, dict) and "car" in doc

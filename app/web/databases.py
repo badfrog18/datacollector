@@ -4,12 +4,11 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
-from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field as PField
 
 from .. import diag, internal_db, migrate, retention, secretutil, store, targets as targets_mod, usage
 from ..targets import TARGET_TYPES, targets
-from . import common
+from . import common, dbquery
 
 router = APIRouter()
 
@@ -120,9 +119,9 @@ async def test_target(t: TargetIn, id: int | None = None):
             params = common.merge_secrets(params, old["params"], t.type, old["type"])
     tgt = TARGET_TYPES[t.type](params)
     try:
-        return {"ok": True, **(await run_in_threadpool(tgt.test))}
+        return {"ok": True, **(await common.run_probe(tgt.test))}
     except Exception as e:
-        return {"ok": False, "error": f"{type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}"[:600]}
+        return {"ok": False, "error": diag.redact(f"{type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}")[:600]}
     finally:
         tgt.close()
 
@@ -147,9 +146,13 @@ async def retention_preview(tid: int):
     """Vorschau, was die Verdichtung ändern würde. Es wird nichts gelöscht."""
     t = _target_or_404(tid)
     try:
-        return await run_in_threadpool(retention.preview, t)
+        return await dbquery.run_job(retention.preview, t)
+    except HTTPException:   # zu viele gleichzeitige Abfragen
+        raise
     except retention.RetentionError as e:
         raise HTTPException(400, str(e))
+    except TimeoutError as e:
+        raise HTTPException(504, str(e))
     except Exception as e:
         raise HTTPException(502, diag.redact(f"{type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}")[:400])
 
@@ -197,7 +200,7 @@ def migration_state():
 async def migration_preview(m: MigrationIn):
     """Zählt, was übernommen würde. Es wird nichts geschrieben."""
     try:
-        return await run_in_threadpool(migrate.preview, m.source, m.target, m.since)
+        return await common.run_probe(migrate.preview, m.source, m.target, m.since)
     except migrate.MigrationBusy as e:
         raise HTTPException(409, str(e))
     except (migrate.MigrationError, retention.RetentionError) as e:

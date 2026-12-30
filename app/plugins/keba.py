@@ -11,7 +11,7 @@ import socket
 import threading
 import time
 
-from .base import ConnectionPlugin, Field
+from .base import ConnectionPlugin, Field, timeout_s
 
 PORT = 7090
 # Feld: (Bericht, Beschreibung, Faktor)
@@ -65,7 +65,9 @@ class KebaUdpPlugin(ConnectionPlugin):
         with _GLOBAL:
             if _SOCK["sock"] is None:
                 s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                # Kein SO_REUSEADDR: Damit könnte ein anderes Programm denselben Port öffnen und die Antworten abfangen
+                if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):   # Windows erlaubt das sonst auch ohne die Option
+                    s.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
                 try:
                     s.bind(("0.0.0.0", PORT))
                 except OSError as e:
@@ -94,7 +96,7 @@ class KebaUdpPlugin(ConnectionPlugin):
     def _report(self, n: int) -> dict:
         """Bericht n anfordern und auf die passende Antwort warten. Die Sperre hält Antworten verschiedener
         Wallboxen auseinander."""
-        timeout = float(self.params.get("timeout") or 2)
+        timeout = timeout_s(self.params, 2)
         with _SOCK["lock"]:
             s = _SOCK["sock"]
             if s is None:
@@ -120,9 +122,9 @@ class KebaUdpPlugin(ConnectionPlugin):
                     continue
                 try:
                     doc = json.loads(data.decode("utf-8", "replace"))
-                except ValueError:
+                except (ValueError, RecursionError):
                     continue
-                if str(doc.get("ID")) == str(n):
+                if isinstance(doc, dict) and str(doc.get("ID")) == str(n):
                     time.sleep(0.1)  # KEBA: mind. 100 ms zwischen Befehlen
                     return doc
 

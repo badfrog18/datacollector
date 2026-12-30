@@ -24,8 +24,6 @@
     return avail.en ? "en" : SRC;
   }
 
-  function esc(s) { return s.replace(/[.*+?^$()|[\]\\]/g, "\\$&"); }
-
   // Wörterbücher zusammenlegen: Was in der gewählten Sprache fehlt, kommt aus Englisch. Schlüssel mit Platzhaltern
   // werden zu Suchmustern, die längsten zuerst, damit das genaueste gewinnt.
   function build(dicts) {
@@ -34,10 +32,29 @@
     PATS = [];
     for (const [k, v] of Object.entries(D)) {
       if (!k.includes("{0}") || k.replace(/\{\d+\}|[\W\d_]/g, "").length < 3) continue;
-      const src = "^" + esc(k).replace(/\\?\{(\d+)\\?\}/g, "(?<p$1>[\\s\\S]+?)") + "$";
-      try { PATS.push([new RegExp(src), v]); } catch (e) { /* ungültiges Muster überspringen */ }
+      const parts = k.split(/\{(\d+)\}/);   // Text, Nummer, Text, Nummer, …, Text
+      const lits = parts.filter((_, i) => i % 2 === 0), nums = parts.filter((_, i) => i % 2 === 1);
+      if (new Set(nums).size === nums.length) PATS.push([lits, nums, v, k.length]);
     }
-    PATS.sort((a, b) => b[0].source.length - a[0].source.length);
+    PATS.sort((a, b) => b[3] - a[3]);
+  }
+
+  // Passt der Text auf die festen Teile mit beliebigem Text (mindestens ein Zeichen) dazwischen? Ohne regulären
+  // Ausdruck, dessen Aufwand bei langen Gerätetexten quadratisch wuchs (wie _fit in app/i18n.py).
+  function fit(lits, nums, s) {
+    const last = lits.length - 1;
+    if (!s.startsWith(lits[0]) || !s.endsWith(lits[last])) return null;
+    const out = {}, end = s.length - lits[last].length;
+    let pos = lits[0].length;
+    for (let n = 1; n < last; n++) {
+      const i = s.indexOf(lits[n], pos + 1);
+      if (i < 0 || i + lits[n].length > end) return null;
+      out[nums[n - 1]] = s.slice(pos, i);
+      pos = i + lits[n].length;
+    }
+    if (pos >= end) return null;
+    out[nums[last - 1]] = s.slice(pos, end);
+    return out;
   }
 
   const SUFFIX = [" *", " …", "…", ":", " ↗", " ✓", " ▾", " ▸"];
@@ -55,11 +72,11 @@
     }
     if (r == null && core.startsWith("+ ")) { const x = look(core.slice(2), depth); if (x != null) r = "+ " + x; }
     if (r == null && depth < 3 && /[A-Za-zÄÖÜäöüß]{2}/.test(core)) {
-      for (const [rx, tpl] of PATS) {
-        const m = rx.exec(core);
+      for (const [lits, nums, tpl] of PATS) {
+        const m = fit(lits, nums, core);
         if (!m) continue;
         r = tpl.replace(/\{(\d+)\}/g, (all, i) => {
-          const g = m.groups && m.groups["p" + i];
+          const g = m[i];
           if (g == null) return all;
           const t = look(g.trim(), depth + 1);
           return t != null ? g.replace(g.trim(), t) : g;

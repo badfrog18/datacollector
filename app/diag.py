@@ -29,8 +29,10 @@ TCP_TIMEOUT_S = 5.0
 PING_COUNT, PING_TIMEOUT_S = 3, 1.0
 
 # ---------------------------------------------------------------- Geheimnisse aus Meldungen entfernen
-_RX_QUERY = re.compile(r"(?i)\b(password|passwd|pwd|pass|token|apikey|api_key|access_token|secret|auth)=([^&\s'\"]+)")
+_RX_QUERY = re.compile(r"(?i)\b(password|passwd|pwd|pass|token|api[_-]?key|access[_-]?(?:token|key)|client_secret|secret|auth)=([^&\s'\"]+)")
 _RX_USERINFO = re.compile(r"(://[^/\s:@]+):([^@/\s]+)@")
+_RX_AUTH = re.compile(r"(?i)\b(bearer|basic|digest)\s+(?=[^\s'\"]*[0-9=._~+/-])[A-Za-z0-9+/=._~-]{12,}")
+_RX_TOKEN = re.compile(r"\b(dct_|eyJ)[A-Za-z0-9_.-]{12,}")
 
 
 def redact(text) -> str:
@@ -38,7 +40,8 @@ def redact(text) -> str:
     if text is None:
         return text
     s = _RX_QUERY.sub(lambda m: f"{m.group(1)}=***", str(text))
-    return _RX_USERINFO.sub(r"\1:***@", s)
+    s = _RX_USERINFO.sub(r"\1:***@", s)
+    return _RX_TOKEN.sub(r"\1***", _RX_AUTH.sub(r"\1 ***", s))
 
 
 # ---------------------------------------------------------------- Fehler erklären

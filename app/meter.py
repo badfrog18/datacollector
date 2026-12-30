@@ -89,7 +89,12 @@ def process(vid: int, cfg: dict, raw, now: float | None = None):
     """-> (bereinigter_stand | None, ereignis | None). None = diesen Wert nicht schreiben."""
     if isinstance(raw, bool) or not isinstance(raw, (int, float)):
         return raw, None
-    raw = float(raw)
+    try:
+        raw = float(raw)
+    except OverflowError:
+        raw = math.inf
+    if not math.isfinite(raw):   # ein einziges „unendlich“ bliebe sonst für immer der höchste Stand
+        return None, "ungültiger Wert verworfen"
     now = time.time() if now is None else now
     st = state(vid)
     if "raw" not in st:

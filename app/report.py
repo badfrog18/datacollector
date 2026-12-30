@@ -226,7 +226,8 @@ def _var_index() -> dict[int, dict]:
     return out
 
 
-def build(rep: dict, start: datetime, end: datetime, now: float | None = None, target_types=None) -> dict:
+def build(rep: dict, start: datetime, end: datetime, now: float | None = None, target_types=None,
+          deadline: float | None = None) -> dict:
     """Daten des Berichts: Spalten, Zeilen und Zusammenfassung (Zahlen unformatiert)."""
     from .targets import TARGET_TYPES
     target_types = target_types or TARGET_TYPES
@@ -249,9 +250,12 @@ def build(rep: dict, start: datetime, end: datetime, now: float | None = None, t
     for it in items:
         groups.setdefault((it["connection"], it["measurement"]), []).append(it)
     tgt = target_types[t["type"]](t["params"])
+    tgt.deadline = deadline   # Gesamtfrist beim Abruf über die Oberfläche; der Zeitplan darf länger rechnen
     res: dict[int, dict] = {}
     try:
         for (conn, meas), its in groups.items():
+            if deadline is not None and time.monotonic() > deadline:
+                raise ReportError("Bericht dauert zu lange (Gesamtfrist 60 s) – weniger Variablen oder kürzeren Zeitraum wählen")
             meters = [i for i in its if i["meter"]]
             values = [i for i in its if not i["meter"]]
             if meters:

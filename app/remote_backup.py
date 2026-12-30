@@ -338,6 +338,9 @@ class _S3(_Target):
         return f"{self.p['endpoint'].rstrip('/')}/{self.p['bucket']}/{self.prefix}"
 
 
+WEBDAV_ANSWER_MAX = 10 * 1024 * 1024   # die Dateiliste ist die größte Antwort
+
+
 class _WebDAV(_Target):
     """WebDAV, z. B. Nextcloud. Kommt mit wenigen HTTP-Methoden aus, daher ohne eigene Bibliothek."""
 
@@ -355,7 +358,16 @@ class _WebDAV(_Target):
     def _req(self, method, url, ok=(200, 201, 204, 207), **kw):
         """Anfrage mit Zeitgrenze. Weiterleitungen werden nicht verfolgt, damit Zugangsdaten nicht bei einem
         anderen Server landen."""
-        r = self.s.request(method, url, timeout=(CONNECT_TIMEOUT, TIMEOUT), allow_redirects=False, **kw)
+        r = self.s.request(method, url, timeout=(CONNECT_TIMEOUT, TIMEOUT), allow_redirects=False, stream=True, **kw)
+        body, end = bytearray(), time.monotonic() + 300
+        try:   # selbst lesen: Der Server bestimmt sonst Länge und Dauer der Antwort
+            for block in r.iter_content(65536):
+                body += block
+                if len(body) > WEBDAV_ANSWER_MAX or time.monotonic() > end:
+                    raise RemoteError("WebDAV: Antwort zu groß oder zu langsam")
+        finally:
+            r.close()
+        r._content = bytes(body)
         if r.status_code not in ok:
             hint = {301: " (Weiterleitung – Adresse genau so wie im Browser, ggf. mit https://)", 302: " (Weiterleitung – Adresse prüfen)",
                     401: " (Benutzer/Passwort falsch)", 403: " (keine Berechtigung)", 404: " (Ordner nicht gefunden)",
@@ -373,8 +385,6 @@ class _WebDAV(_Target):
         from defusedxml import ElementTree as ET
         r = self._req("PROPFIND", self.base, ok=(207,), headers={"Depth": "1", "Content-Type": "application/xml"},
                       data=b'<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>')
-        if len(r.content) > 10 * 1024 * 1024:
-            raise RemoteError("WebDAV: Antwort zu groß")
         out = []
         for href in ET.fromstring(r.content).iter("{DAV:}href"):
             name = unquote((href.text or "").rstrip("/").rsplit("/", 1)[-1])

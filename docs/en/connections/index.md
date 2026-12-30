@@ -26,6 +26,8 @@ Each type has its own settings. The tables on these pages are generated directly
 * If a value is missing in a cycle (e.g. MQTT without a new message, SMA at night), nothing is written for that variable.
 * Structs, arrays and JSON objects are split into individual fields (`Motor.Status.On`, `values[0]`).
 * The interface never shows passwords or tokens. If the address, port or encryption of a connection changes, the password must be entered again.
+* **Timeout:** at most 60 s, 300 s for SQL as a source, 120 s for the SML/D0 reading head. Larger values only take effect up to the limit.
+* At most 8 connection tests and searches run at once, 16 more wait; beyond that the answer is "try again shortly" (429).
 
 ## Own device templates
 

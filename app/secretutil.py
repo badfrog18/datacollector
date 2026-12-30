@@ -6,6 +6,8 @@ geändert hat. Sonst könnte man die Adresse auf einen eigenen Rechner umstellen
 """
 from __future__ import annotations
 
+import re
+
 SECRET = "********"
 
 # Felder, die bestimmen, wohin bzw. wie ein Passwort gesendet wird
@@ -13,11 +15,32 @@ ADDRESS_KEYS = {
     "host", "port", "url", "base_url", "server", "instance", "webhook", "endpoint", "serial_port",
     "tls", "sslmode", "verify_tls", "tls_ca", "tls_fingerprint", "security", "security_mode", "security_policy",
     "protocol", "mode", "auth", "version", "database", "knxkeys_file", "secure", "ssl_ca",
+    "generation",   # Shelly: entscheidet zwischen Digest und Basic (Passwort lesbar)
 }
 
 
 # Mehrzeiliges Feld „Zusätzliche Header“ (Name: Wert je Zeile): Werte tragen oft API-Schlüssel
 HEADERS_KEY = "headers"
+
+
+# Zugangsdaten mitten in einem Text: „http://benutzer:passwort@…“, „?apikey=…“ und JSON „"password": "…"“ (Feld „Body“)
+_NAME = r"(?:passw|pwd|token|secret|api[_-]?key|access[_-]?key)"
+_IN_TEXT = [re.compile(r"(://[^/\s:@?#]*:)([^/\s@?#]+)(@)"),
+            re.compile(rf"(?i)([?&][^=&#\s]{{0,40}}{_NAME}[^=&#\s]{{0,40}}=)([^&#\s]+)()"),
+            re.compile(rf"(?i)(\"[^\"]{{0,40}}{_NAME}[^\"]{{0,40}}\"\s*:\s*\")((?:[^\"\\]|\\.)+)(\")")]
+
+
+def mask_text(v, by: str = SECRET):
+    """Zugangsdaten innerhalb eines Textes ersetzen, alles andere bleibt."""
+    if isinstance(v, str):
+        for rx in _IN_TEXT:
+            v = rx.sub(lambda m: m.group(1) + by + m.group(3), v)
+    return v
+
+
+def _masked_text(v) -> bool:
+    """Steht an einer solchen Stelle der Platzhalter?"""
+    return isinstance(v, str) and SECRET in v and any(m.group(2) == SECRET for rx in _IN_TEXT for m in rx.finditer(v))
 
 
 class SecretReuseError(ValueError):
@@ -41,7 +64,7 @@ def masked_header_names(text) -> list[str]:
 def has_masked(params: dict | None) -> bool:
     """Enthält maskierte Werte (Passwort-Feld oder Header-Zeile), die nur mit gespeicherten Werten auflösbar sind."""
     p = params or {}
-    return any(v == SECRET for v in p.values()) or bool(masked_header_names(p.get(HEADERS_KEY)))
+    return any(v == SECRET or _masked_text(v) for v in p.values()) or bool(masked_header_names(p.get(HEADERS_KEY)))
 
 
 def _merge_headers(new_text, old_text) -> str:
@@ -86,7 +109,25 @@ def mask_params(params: dict, fields, all_secrets: set[str]) -> dict:
             v = SECRET
         elif v and k == HEADERS_KEY:
             v = mask_headers(v)
+        else:
+            v = mask_text(v)
         out[k] = v
+    return out
+
+
+def mask_var(params: dict | None) -> dict:
+    """Parameter einer Variable für die Ausgabe: Zugangsdaten in Adressen und Texten maskiert."""
+    return {k: mask_text(v) for k, v in (params or {}).items()}
+
+
+def merge_var(new: dict | None, old: dict | None) -> dict:
+    """Gegenstück zu mask_var(): Unveränderte maskierte Texte wieder durch die gespeicherten ersetzen."""
+    out = dict(new or {})
+    for k, v in out.items():
+        if _masked_text(v):
+            if mask_text((old or {}).get(k)) != v:
+                raise SecretReuseError(f"Feld „{k}“ geändert – bitte die Zugangsdaten darin neu eingeben")
+            out[k] = old[k]
     return out
 
 
@@ -97,15 +138,25 @@ def check_type(new_type: str, old_type: str, params: dict | None) -> None:
         raise SecretReuseError("Typ geändert – bitte Passwort/Token aus Sicherheitsgründen neu eingeben")
 
 
+def address_changed(new: dict, old: dict, address_keys=ADDRESS_KEYS) -> list[str]:
+    """Felder, die bestimmen, wohin gesendet wird, und sich geändert haben."""
+    return [k for k in address_keys if (k in new or k in old) and _norm(new.get(k)) != _norm(old.get(k))]
+
+
 def merge(new: dict, old: dict | None, address_keys=ADDRESS_KEYS) -> dict:
     """Eingaben mit den gespeicherten Geheimnissen zusammenführen. Hat sich die Adresse geändert, wird
     abgelehnt: Sonst ließe sich ein gespeichertes Passwort an einen fremden Server schicken und dort
     mitlesen."""
     old = old or {}
     uses = [k for k, v in new.items() if v == SECRET and old.get(k)]
+    for k in [k for k, v in new.items() if k != HEADERS_KEY and v != SECRET and _masked_text(v)]:
+        if mask_text(old.get(k)) != new[k]:
+            raise SecretReuseError(f"Feld „{k}“ geändert – bitte die Zugangsdaten darin neu eingeben")
+        new = {**new, k: old[k]}
+        uses.append(k)
     masked_headers = bool(masked_header_names(new.get(HEADERS_KEY)))
     if uses or masked_headers:
-        changed = [k for k in address_keys if (k in new or k in old) and _norm(new.get(k)) != _norm(old.get(k))]
+        changed = address_changed(new, old, address_keys)
         if changed:
             raise SecretReuseError("Adresse bzw. Verbindungsart geändert (" + ", ".join(sorted(changed)) +
                                    ") – bitte Passwort/Token aus Sicherheitsgründen neu eingeben")

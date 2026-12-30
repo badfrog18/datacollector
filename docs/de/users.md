@@ -9,7 +9,7 @@ Gilt für alle Versionen. Die Oberfläche ist **nie ohne Anmeldung** erreichbar;
 | **Betrachter** | nur freigegebene Ansichten unter `/ansicht` und freigegebene Dashboards, Zeitraum frei wählbar; kein API-Zugriff (nur ein Token für die [Android-App](android.md)) |
 
 * Reiter **Benutzer**: anlegen, sperren, Passwort zurücksetzen, Rolle ändern. Jeder kann sein Passwort ändern (mind. 8 Zeichen). Passwörter nur als Hash (PBKDF2-HMAC-SHA256, 600.000 Runden; ältere Hashes werden bei der nächsten Anmeldung automatisch umgestellt).
-* Nach 5 Fehlversuchen ist der Benutzername 5 Minuten gesperrt (20 Fehlversuche je IP), auf der Anmeldeseite und bei HTTP-Basic gemeinsam. `DOMÄNE\benutzer` und `benutzer@domäne` zählen wie `benutzer`; eine erfolgreiche Anmeldung hebt die IP-Sperre nicht auf. Sitzungen laufen nach 12 h ohne Nutzung ab (`SESSION_HOURS`).
+* Nach 5 Fehlversuchen ist der Benutzername 5 Minuten gesperrt (20 Fehlversuche je IP), auf der Anmeldeseite und bei HTTP-Basic gemeinsam. `DOMÄNE\benutzer` und `benutzer@domäne` zählen wie `benutzer`; eine erfolgreiche Anmeldung hebt die IP-Sperre nicht auf. Der Notfall-Admin ist von der Sperre je Benutzername ausgenommen (die je IP gilt), damit ihn niemand aussperren kann. Sitzungen laufen nach 12 h ohne Nutzung ab (`SESSION_HOURS`).
 * **Änderungsprotokoll:** Anmeldungen, Fehlversuche und jede Änderung mit Benutzer und Zeit (Standard: letzte 5000 Einträge, [einstellbar](diagnostics.md#aufbewahrung-der-logs)). Angezeigt werden die letzten 300; **XML exportieren** und **TXT exportieren** liefern alle gespeicherten (nur Admin, für Skripte mit Admin-Token `GET /api/audit/export?format=xml` oder `txt`). REST-API v1 und MCP geben das Änderungsprotokoll nicht aus.
 * Der letzte aktive Admin kann nicht gelöscht, gesperrt oder herabgestuft werden.
 * **API-Tokens** für Skripte, n8n und KI-Assistenten legt der Admin unter **Benutzer → API-Tokens** an, siehe [REST-API und Tokens](api.md).
@@ -40,11 +40,13 @@ Ohne Zusatzmaßnahmen behielte ein in der Domäne gesperrter Benutzer seine Sitz
 * Die Neuprüfung sucht mit dem Namen der letzten Anmeldung (Spalte `users.ad_login`, wird beim Start angelegt; Benutzer aus v0.25.0 bekommen ihn bei der nächsten Anmeldung). Ein eigener Benutzerfilter auf ein anderes Attribut (z. B. `mail`) funktioniert dadurch auch bei der Neuprüfung. Nach dem Wiederherstellen einer Sicherung läuft sofort eine Neuprüfung.
 * **Ohne Dienstkonto** ist keine Neuprüfung möglich (der Collector kennt das Benutzerpasswort nicht); die Karte weist darauf hin, nur die absolute Sitzungsdauer greift. Ist die Domänen-Anmeldung abgeschaltet, gelten Sitzungen und Tokens von Domänenbenutzern nicht mehr.
 * Lokale Benutzer und der Notfall-Admin (`WEBUI_PASSWORD`) sind nie betroffen.
+* Gesperrte und abgelaufene Konten werden auch in OpenLDAP, 389 DS und FreeIPA erkannt. Wird ein Kontoname neu vergeben, übernimmt die neue Person keine API-Tokens und Sitzungen der alten.
 * **Jetzt prüfen** startet die Prüfung sofort und zeigt den Stand (letzte Prüfung, gesperrte Benutzer). Sperren, Freigeben, Rollenwechsel, beendete Sitzungen sowie Ausfall und Wiederkehr der Domäne stehen im Änderungsprotokoll (Benutzer *Domäne*), ein Ausfall nur einmal je Störung. Die Anmeldung lehnt auch abgelaufene Domänenkonten ab.
 
 ## Notfall-Zugang und Passwort vergessen
 
 * `WEBUI_USER`/`WEBUI_PASSWORD` (Unraid-Vorlage, Compose, `/etc/default/datacollector`) funktionieren immer als Admin. Leer lassen, wenn nicht gebraucht.
+* Ein geändertes `WEBUI_PASSWORD` ersetzt beim nächsten Start das alte, ein entferntes macht es ungültig. Ein in der Oberfläche selbst gesetztes Passwort bleibt; das alte bleibt auch, solange es keinen anderen Admin gibt (Warnung im Log).
 * Docker: `docker exec datacollector python -m app.auth set-password <benutzer> <neues-passwort>`
 * Raspberry Pi: `sudo -u datacollector env COLLECTOR_DB=/var/lib/datacollector/collector.db /opt/datacollector/venv/bin/python -m app.auth set-password <benutzer> <neues-passwort>` (im Ordner `/opt/datacollector`)
 * Windows: `Datencollector.exe --set-password <benutzer> <neues-passwort>` (beim Dienst als Administrator)

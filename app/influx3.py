@@ -30,6 +30,7 @@ SELFTEST = "datacollector_selftest"
 BODY_MAX = 5_000_000        # Bytes je Schreibanfrage; der Server nimmt ab Werk höchstens 10 MB
 TEXT_MAX = 65_000           # längere Texte kürzen (Grenze von InfluxDB 2.x, hält auch BODY_MAX ein)
 ANSWER_MAX = 32 * 1048576   # Antwort auf Schreiben, Anlegen und Ping; beim Schreiben nennt sie jede abgelehnte Zeile
+ROWS_MAX = 1_000_000        # Zeilen je Antwort
 READ_S = 30                 # Zeitgrenze je Leseabfrage …
 CALL_S = 60                 # … und je Aufruf, wenn der Aufrufer keine Gesamtfrist setzt
 FIELDS_PER_QUERY = 100
@@ -238,6 +239,9 @@ class Influx3Target(Target):
                                        params={"db": self._db, "precision": "millisecond", "accept_partial": "true"})
             if code < 300:
                 return
+            if code == 413 and len(part) == 1:   # eine Zeile allein zu groß: erneut senden hilft nie
+                bad[start] = _message(text) or "Zeile zu groß"
+                return
             try:
                 data = json.loads(text).get("data")
             except (ValueError, AttributeError):
@@ -274,9 +278,14 @@ class Influx3Target(Target):
                     raise DataRejected(next(iter(again.values())))
                 if again:
                     lost: set[int] = set()
+                    names: dict[int, set[str]] = {}   # je Datensatz nur einmal umwandeln, er kann Tausende Felder haben
                     for j in again:
                         _, [(k, _v)], _, nums = single[j]
-                        lost.update(n for n in nums if any(_key(_name(f)) == k for f in records[n]["fields"]))
+                        for n in nums:
+                            if n not in names:
+                                names[n] = {_key(_name(f)) for f in records[n]["fields"]}
+                            if k in names[n]:
+                                lost.add(n)
                     self._rejected = [len(lost), next(iter(again.values()))]
         except DataRejected:
             raise
@@ -301,7 +310,12 @@ class Influx3Target(Target):
             with self._request("POST", "/api/v3/query_sql", timeout=limit, stream=True,
                                headers={"Accept-Encoding": "identity"},
                                json={"db": self._db, "q": q, "format": "jsonl", "params": params or {}}) as r:
-                body = [ln for ln in _bounded_lines(r.raw, end, "der Abfrage") if ln.strip()]
+                body = []
+                for ln in _bounded_lines(r.raw, end, "der Abfrage"):
+                    if ln.strip():
+                        body.append(ln)
+                        if len(body) > ROWS_MAX:   # jede Zeile wird ein Objekt, viel größer als ihre Bytes
+                            raise ValueError("Antwort der InfluxDB hat zu viele Zeilen – Zeitraum oder Variablen eingrenzen")
                 if r.status_code != 200:
                     text = b"\n".join(body).decode("utf-8", "replace")
                     if "file limit" in text:

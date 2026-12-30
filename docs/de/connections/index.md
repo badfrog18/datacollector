@@ -26,6 +26,8 @@ Jeder Typ hat eigene Einstellungen. Die Tabellen auf den Seiten werden direkt au
 * Fehlt ein Wert in einem Zyklus (z. B. MQTT ohne neue Nachricht, SMA nachts), wird für diese Variable nichts geschrieben.
 * Structs, Arrays und JSON-Objekte werden in einzelne Felder zerlegt (`Motor.Status.Ein`, `werte[0]`).
 * Passwörter und Tokens zeigt die Oberfläche nie an. Ändert sich Adresse, Port oder Verschlüsselung einer Verbindung, muss das Passwort neu eingegeben werden.
+* **Timeout:** höchstens 60 s, bei SQL als Quelle 300 s, beim SML/D0-Lesekopf 120 s. Größere Eingaben wirken nur bis zur Grenze.
+* Verbindungstests und Suchen laufen höchstens 8 gleichzeitig, 16 weitere warten; darüber kommt „bitte gleich noch einmal“ (429).
 
 ## Eigene Gerätevorlagen
 

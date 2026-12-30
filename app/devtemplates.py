@@ -33,6 +33,7 @@ PREFIX = "Eigene: "            # so erscheinen eigene Vorlagen in der Modbus-Aus
 MAX_BYTES = 1024 * 1024        # Importdatei höchstens 1 MB
 MAX_VARS = 2000
 MAX_TEMPLATES = 200
+MAX_TOTAL = 20 * 1048576         # alle Vorlagen zusammen
 MAX_STR = 1000                 # einzelner Parameterwert
 NAME_MAX, DESC_MAX, LABEL_MAX, VNAME_MAX = 100, 1000, 200, 128
 #: Typen, deren Variablen untereinander austauschbar sind
@@ -310,6 +311,8 @@ def add(tpl: dict) -> dict:
         t = {**tpl, "id": secrets.token_hex(8), "created": int(time.time()),
              "name": _unique(tpl["name"], {x["name"] for x in items})}
         items.append(t)
+        if sum(len(json.dumps(x)) for x in items) > MAX_TOTAL:   # liegen als ein Eintrag in der Konfiguration
+            raise TemplateError(f"Eigene Vorlagen zusammen zu groß (max. {MAX_TOTAL // 1048576} MB) – nicht benötigte löschen")
         _save_all(items)
     return summary(t)
 

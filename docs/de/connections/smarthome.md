@@ -16,7 +16,7 @@
 | Feld | Standard | Hinweis |
 |---|---|---|
 | IP-Adresse (Pflichtfeld) |  |  |
-| Generation | `automatisch` | Auswahl: `automatisch`, `Gen1`, `Gen2+` |
+| Generation | `automatisch` | Mit Passwort am besten fest wählen: Sonst bestimmt die Antwort des Geräts, wie es gesendet wird (Gen1 lesbar, Gen2+ nur als Prüfsumme). · Auswahl: `automatisch`, `Gen1`, `Gen2+` |
 | Benutzer |  | Gen2+: immer 'admin'. Leer = kein Passwortschutz |
 | Passwort |  | 🔒 wird nie angezeigt oder exportiert |
 | Timeout (s) | `5` |  |

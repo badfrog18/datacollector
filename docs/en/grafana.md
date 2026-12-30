@@ -17,6 +17,8 @@ There is no ready-made dashboard for **InfluxDB 3.x** yet.
 
 **Notes**
 
+* **Import again after updating to v0.33.0:** values from the address bar are now escaped in the queries (same UID, overwrite).
+
 * **Re-import from v0.24.0:** the *Connection* selector in the InfluxDB dashboard failed with `panic: runtime error: index out of range` as soon as the bucket contained a measurement without a `connection` tag (bug in InfluxDB 2.7), and *Consumption per day* hit a Flux error on Grafana 10.4. Both are fixed in the files – simply import the dashboard again (same UID, overwrite).
 * **Unit:** series are named "connection · variable W". Flux uses the `unit` tag (option on the target; if missing, the name stays as before), SQL the `einheit` column – the collector creates it itself.
 * SQL only for the table format **rows** (default). With the *columns* format each variable has its own column, no generic template fits that.

@@ -60,28 +60,15 @@ class LoginIn(BaseModel):
 async def api_login(li: LoginIn, request: Request):
     """Anmelden mit Benutzer und Passwort. Fehlversuche zählen je IP-Adresse und je Benutzer."""
     ip = guard.client_ip(request)
-    ukey = auth.user_lock_key(li.username)
-    for key in (f"ip:{ip}", ukey):
-        wait = auth.locked(key)
-        if wait:
-            raise HTTPException(429, f"Zu viele Fehlversuche. Bitte in {int(wait // 60) + 1} min erneut versuchen.")
     try:
-        u = await run_in_threadpool(auth.login, li.username, li.password)
+        u = await run_in_threadpool(auth.login_limited, li.username, li.password, f"ip:{ip}")
+    except auth.LoginLocked as e:
+        raise HTTPException(429, f"Zu viele Fehlversuche. Bitte in {int(e.wait // 60) + 1} min erneut versuchen.")
     except auth.LoginError as e:
-        auth.failed(f"ip:{ip}")
-        auth.failed(ukey)
         await run_in_threadpool(auth.audit, li.username.strip()[:60] or "?", "Anmeldung fehlgeschlagen", f"{ip}: {e}")
-        raise HTTPException(401, str(e))
-    # IP-Zähler bleibt stehen (läuft nach 5 min ab): ein gültiges Zweitkonto hebt die Sperre nicht auf
-    auth.cleared(ukey)
+        raise HTTPException(401, e.public)
     if u["id"] == 0:  # Notfall-Admin aus WEBUI_PASSWORD: Datensatz anlegen bzw. wieder freischalten
-        ex = auth.get_user(username=u["username"])
-        if ex is None:
-            uid = auth.create_user({"username": u["username"], "display": "Admin", "pw_hash": auth.hash_pw(li.password), "role": "admin"})
-            u = auth.get_user(uid)
-        else:
-            auth.update_user(ex["id"], {"role": "admin", "enabled": True})
-            u = auth.get_user(ex["id"])
+        u = await run_in_threadpool(auth.env_admin_user, li.password)
     tok = auth.new_session(u["id"])
     await run_in_threadpool(auth.audit, u["username"], "Anmeldung", ip)
     resp = JSONResponse({"ok": True, "role": u["role"], "home": "/ansicht" if u["role"] == "betrachter" else "/"})
@@ -359,7 +346,7 @@ async def ldap_test(t: LdapTest):
     """Anmeldung an der Domäne probieren, ohne etwas zu speichern."""
     cfg = _ldap_merge(t.settings)
     try:
-        info = await run_in_threadpool(auth.ldap_authenticate, cfg, t.username.split("\\")[-1].strip(), t.password, True)
+        info = await common.run_probe(auth.ldap_authenticate, cfg, t.username.split("\\")[-1].strip(), t.password, True)
     except auth.LoginError as e:
         return {"ok": False, "error": str(e)}
     except Exception as e:

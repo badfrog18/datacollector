@@ -60,15 +60,33 @@ def _patterns(code: str):
     pats = []
     for k, v in _load(code).items():
         if "{0}" in k and len(re.sub(r"\{\d+\}|[\W\d_]", "", k)) >= 3:
-            rx = "^" + re.sub(r"\\\{(\d+)\\\}", r"(?P<p\1>.+?)", re.escape(k)) + "$"
-            try:
-                pats.append((re.compile(rx, re.S), v))
-            except re.error:
-                pass
-    pats.sort(key=lambda p: -len(p[0].pattern))
+            parts = re.split(r"\{(\d+)\}", k)   # Text, Nummer, Text, Nummer, …, Text
+            if len(set(parts[1::2])) == len(parts[1::2]):
+                pats.append((parts[0::2], parts[1::2], v, len(k)))
+    pats.sort(key=lambda p: -p[3])
     with _lock:
         _cache[key] = pats
     return pats
+
+
+def _fit(lits: list[str], nums: list[str], text: str) -> dict | None:
+    """Passt text auf die festen Teile lits mit beliebigem Text (mindestens ein Zeichen) dazwischen? -> {Nummer: Text}.
+
+    Sucht jeden festen Teil an der frühesten Stelle, wie ein Regex mit „.+?“, aber ohne Zurückgehen: Dessen Aufwand
+    wuchs bei langen Gerätetexten quadratisch und hielt den ganzen Prozess an."""
+    if not text.startswith(lits[0]) or not text.endswith(lits[-1]):
+        return None
+    out, pos, end = {}, len(lits[0]), len(text) - len(lits[-1])
+    for num, lit in zip(nums[:-1], lits[1:-1]):
+        i = text.find(lit, pos + 1, end)
+        if i < 0:
+            return None
+        out[num] = text[pos:i]
+        pos = i + len(lit)
+    if pos >= end:
+        return None
+    out[nums[-1]] = text[pos:end]
+    return out
 
 
 def _look(text: str, code: str, depth: int = 0):
@@ -79,11 +97,11 @@ def _look(text: str, code: str, depth: int = 0):
         return d[text]
     if depth > 2:
         return None
-    for rx, tpl in _patterns(code):
-        m = rx.match(text)
+    for lits, nums, tpl, _ in _patterns(code):
+        m = _fit(lits, nums, text)
         if m:
             def sub(mm):
-                g = m.groupdict().get("p" + mm.group(1))
+                g = m.get(mm.group(1))
                 if g is None:
                     return mm.group(0)
                 t = _look(g, code, depth + 1)

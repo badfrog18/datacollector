@@ -12,18 +12,22 @@ Ein Datensatz (Record) ist neutral:
 from __future__ import annotations
 
 import collections
+import contextlib
 import datetime as dt
+import hashlib
 import os
 import json
 import logging
 import math
 import re
+import socket
+import tempfile
 import threading
 import time
 
 from . import diag, eventlog, store
 from .diskqueue import DiskQueue, disk_space
-from .plugins.base import Field, safe_path
+from .plugins.base import Field, safe_path, tls_fields
 
 log = logging.getLogger(__name__)
 MEM_MAX = 20_000          # ab so vielen Datensätzen im Speicher lagert der Schreib-Thread auf die Platte aus
@@ -191,6 +195,12 @@ class Target:
 
 
 # ================================================================== InfluxDB
+def _lp(s) -> str:
+    """Name für Line Protocol: Ein Backslash vor einem Trennzeichen oder am Ende ist dort nicht darstellbar. Die ganze
+    Anfrage würde abgelehnt, mit den Werten aller Verbindungen."""
+    return re.sub(r"\\(?=[,= ]|$)", "/", _clean(str(s)))
+
+
 class InfluxTarget(Target):
     type_id = "influxdb"
     label = "InfluxDB 2.x"
@@ -220,13 +230,13 @@ class InfluxTarget(Target):
         unit_tag = bool(self.params.get("unit_tag"))
         for r in records:
             # _clean: Ein einzelnes Surrogat ließe sich nicht als UTF-8 senden und blockierte den ganzen Puffer
-            p = Point(_clean(str(r["measurement"])))
+            p = Point(_lp(r["measurement"]))
             for k, v in r["tags"].items():
-                p.tag(_clean(str(k)), _clean(v) if isinstance(v, str) else v)
+                p.tag(_lp(k), _lp(v) if isinstance(v, str) else v)
             if unit_tag and r.get("unit") and "unit" not in r["tags"]:   # eigener Tag „unit“ hat Vorrang
-                p.tag("unit", _clean(str(r["unit"])))
+                p.tag("unit", _lp(r["unit"]))
             for k, v in r["fields"].items():
-                p.field(_clean(str(k)), _clean(v) if isinstance(v, str) else v)
+                p.field(_lp(k), _clean(v) if isinstance(v, str) else v)
             pts.append(p.time(r["ts_ms"], WritePrecision.MS))
         try:
             # Client je Ziel wiederverwenden (Keep-Alive statt neuer TCP-Verbindung je Stapel)
@@ -236,7 +246,18 @@ class InfluxTarget(Target):
             self._wapi.write(bucket=self.params["bucket"].strip(), org=(self.params.get("org") or "").strip(),
                              record=pts, write_precision=WritePrecision.MS)
         except ApiException as e:
-            if e.status in (400, 422):
+            if e.status == 413 and len(records) > 1:   # Anfrage zu groß: in Hälften noch einmal
+                mid = len(records) // 2
+                rejected = None
+                for part in (records[:mid], records[mid:]):
+                    try:
+                        self.write(part)
+                    except DataRejected as x:
+                        rejected = x
+                if rejected is not None:
+                    raise rejected from None
+                return
+            if e.status in (400, 413, 422):
                 raise DataRejected(f"({e.status}) {_api_msg(e)}")
             self.close()
             raise RuntimeError(f"({e.status}) {_api_msg(e)}")
@@ -266,10 +287,10 @@ class InfluxTarget(Target):
         Speicher-Engine rechnet (Pushdown, ~100x schneller). Scheitert das an Text- oder Bool-Feldern, fragt
         _typed() diese Felder einzeln mit numeric=True ab (Text fällt weg, Bool wird 0/1)."""
         fs = self._fs
-        flt = " or ".join(f"r._field == {fs(f)}" for f in fields)
+        flt = " or ".join(f"r._field == {fs(_lp(f))}" for f in fields)
         q = f"""from(bucket: {fs(self.params['bucket'].strip())})
   |> range(start: {int(start)}, stop: {int(end) + 1})
-  |> filter(fn: (r) => r._measurement == {fs(measurement)} and r.connection == {fs(connection)} and ({flt}))"""
+  |> filter(fn: (r) => r._measurement == {fs(_lp(measurement))} and r.connection == {fs(_lp(connection))} and ({flt}))"""
         if numeric:
             q += """
   |> filter(fn: (r) => types.isType(v: r._value, type: "float") or types.isType(v: r._value, type: "int") or types.isType(v: r._value, type: "bool"))
@@ -288,6 +309,7 @@ class InfluxTarget(Target):
         known = time.time() - 86400          # nach einem Tag neu probieren (Feldtyp kann sich ändern)
         slow = [f for f in fields if _SLOW_FIELDS.get((*base, f), 0) > known]
         fast = [f for f in fields if f not in slow]
+        new_slow = []
         with self._client(timeout=30000) as c:
             qa = c.query_api()
 
@@ -308,9 +330,7 @@ class InfluxTarget(Target):
                             if e2.status in (401, 403, 404):
                                 raise
                             slow.append(f)
-                            if len(_SLOW_FIELDS) > 10000:
-                                _SLOW_FIELDS.clear()
-                            _SLOW_FIELDS[(*base, f)] = time.time()
+                            new_slow.append(f)
             if slow and bools:
                 self.check_deadline()
                 try:
@@ -322,6 +342,11 @@ class InfluxTarget(Target):
             if slow:
                 self.check_deadline()
                 run(slow, True)
+        # Erst merken, wenn der langsame Weg ging: Sonst lag es an der Abfrage und nicht am Feldtyp
+        if len(_SLOW_FIELDS) > 10000:
+            _SLOW_FIELDS.clear()
+        for f in new_slow:
+            _SLOW_FIELDS[(*base, f)] = time.time()
 
     @staticmethod
     def _series_key(rec):
@@ -1253,6 +1278,114 @@ def mssql_credentials(p: dict) -> dict:
     return {"user": p.get("user") or "", "password": p.get("password") or ""}
 
 
+def tls_mode(p: dict) -> str:
+    mode = p.get("sslmode") or "prefer"
+    if mode not in ("prefer", "require", "verify-full"):
+        raise ValueError(f"SSL: unbekannte Einstellung „{mode}“")
+    return mode
+
+
+_FREETDS = {"lock": threading.Lock(), "sections": {}, "file": None}
+
+
+def _freetds_server(p: dict, server: str) -> str:
+    """Zertifikat und Servernamen prüft FreeTDS nur mit einem Eintrag in freetds.conf, pymssql hat dafür keinen Parameter.
+    Der Eintrag bekommt einen erfundenen Namen: Liest FreeTDS die Datei nicht, schlägt die Verbindung fehl, statt
+    ungeprüft zustande zu kommen."""
+    import certifi
+    ca = safe_path(p["ssl_ca"]) if p.get("ssl_ca") else certifi.where()
+    host, _, instance = server.partition("\\")
+    values = [("host", host), ("instance", instance) if instance else ("port", str(int(p.get("port") or 1433))),
+              ("ca file", ca), ("check certificate hostname", "yes"), ("encryption", "require"), ("tds version", "auto")]
+    if any(ord(c) < 32 for _, v in values for c in v):
+        raise ValueError("Ungültiges Zeichen in Host, Instanzname oder Dateiname")
+    text = "".join(f"\t{k} = {v}\n" for k, v in values)
+    name = "dc" + hashlib.sha256(text.encode()).hexdigest()[:24]
+    if instance:   # sonst hängt pymssql einen Port an, und FreeTDS sucht die Instanz nicht
+        name += "\\" + instance
+    with _FREETDS["lock"]:
+        first = _FREETDS["file"] is None
+        if first:
+            # Einstellungen aus einer eigenen freetds.conf behalten, FreeTDS liest nur eine Datei
+            own = os.environ.get("FREETDSCONF") or ""
+            _FREETDS["base"] = ""
+            if os.path.isfile(own):
+                with open(own, encoding="utf-8", errors="replace") as f:
+                    _FREETDS["base"] = f.read().rstrip("\n") + "\n"
+            _FREETDS["file"] = os.path.join(tempfile.mkdtemp(prefix="dc-freetds-"), "freetds.conf")
+        path = _FREETDS["file"]
+        if name not in _FREETDS["sections"] or not os.path.isfile(path):
+            _FREETDS["sections"][name] = text
+            os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+            with open(path + ".neu", "w", encoding="utf-8") as f:
+                f.write(_FREETDS["base"] + "".join(f"[{n}]\n{t}" for n, t in _FREETDS["sections"].items()))
+            os.replace(path + ".neu", path)
+        if first:
+            os.environ["FREETDSCONF"] = path
+    return name
+
+
+def mssql_connect(p: dict, **kw):
+    """SQL Server verbinden (Ziel und Quelle)."""
+    import pymssql
+    mode = tls_mode(p)
+    server = p["host"] + (f"\\{p['instance']}" if p.get("instance") else "")
+    if not p.get("instance"):
+        kw["port"] = str(int(p.get("port") or 1433))
+    if mode != "prefer":
+        kw["encryption"] = "require"
+    if mode == "verify-full":
+        server = _freetds_server(p, server)
+    try:
+        return pymssql.connect(server=server, database=p["database"], autocommit=False, **mssql_credentials(p), **kw)
+    except pymssql.OperationalError as e:
+        # FreeTDS nennt den Grund nicht, jeder TLS-Fehler heißt dort „connection failed“
+        if mode == "verify-full" and "20002" in str(e) and "18456" not in str(e):
+            raise pymssql.OperationalError(MSSQL_VERIFY.format(host=p["host"])) from e
+        raise
+
+
+MSSQL_VERIFY = ("SQL Server {host} nicht erreichbar oder sein Zertifikat ist nicht gültig: Es muss auf genau diesen Namen "
+                "ausgestellt und von der eingetragenen CA (ohne Eintrag: von einer öffentlichen) unterschrieben sein")
+MYSQL_CLEARTEXT = ("Der Server verlangt das Passwort im Klartext, sein Zertifikat wird aber nicht geprüft. Bitte SSL auf "
+                   "„verify-full“ stellen (bei eigener CA mit CA-Datei) oder am Server eine andere Anmeldeart einstellen")
+
+
+def mysql_connect(p: dict, **kw):
+    """MariaDB/MySQL verbinden (Ziel und Quelle). Anmeldearten, die das Passwort selbst übertragen, gehen nur mit geprüftem
+    Zertifikat, denn die Anmeldeart bestimmt der Server. Ausnahme ist caching_sha2_password: MySQL 8 verlangt damit nach
+    jedem Neustart einmal die volle Anmeldung. Vor einem falschen Server schützt deshalb nur verify-full."""
+    import ssl
+
+    import pymysql
+    mode = tls_mode(p)
+    if mode != "prefer":   # prefer: PyMySQL verschlüsselt, wenn der Server es anbietet
+        ctx = ssl.create_default_context(cafile=safe_path(p["ssl_ca"]) if p.get("ssl_ca") and mode == "verify-full" else None)
+        ctx.verify_flags &= ~getattr(ssl, "VERIFY_X509_STRICT", 0)   # wie PyMySQL: ältere eigene CAs weiter annehmen
+        if mode == "require":
+            ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
+        kw["ssl"] = ctx
+    connect = pymysql.connect
+    if mode != "verify-full":
+        class NoCleartext:
+            def __init__(self, con):
+                pass
+
+            def authenticate(self, pkt):
+                raise pymysql.err.OperationalError(MYSQL_CLEARTEXT)
+
+        class Connection(pymysql.connections.Connection):
+            def _request_authentication(self):
+                # Nennt schon die Begrüßung diese Anmeldeart, schickt PyMySQL das Passwort, ohne auth_plugin_map zu fragen
+                if self._auth_plugin_name in ("sha256_password", "mysql_clear_password", "dialog"):
+                    raise pymysql.err.OperationalError(MYSQL_CLEARTEXT)
+                super()._request_authentication()
+        connect = Connection
+        kw["auth_plugin_map"] = {n: NoCleartext for n in (b"mysql_clear_password", b"dialog", b"sha256_password")}
+    return connect(host=p["host"], port=int(p.get("port") or 3306), user=p["user"], password=p.get("password") or "",
+                           database=p["database"], autocommit=False, charset="utf8mb4", **kw)
+
+
 SQL_DESC = ("Zeilenformat (eine Zeile pro Wert) oder Spaltenformat (eine Spalte pro Variable), "
             "in eine Tabelle oder eine Tabelle je Measurement. Fehlende Tabellen/Spalten werden automatisch angelegt.")
 
@@ -1273,7 +1406,8 @@ class MssqlTarget(SqlTarget):
     fields_extra = [Field("instance", "Instanzname", help="Nur bei benannter Instanz ohne festen Port"),
                     Field("auth", "Anmeldung", "select", "SQL-Server-Login",
               options=["SQL-Server-Login", "Windows (Konto des Programms/Dienstes)", "Windows-Benutzer (DOMÄNE\\Benutzer)"],
-              help="Windows: nur wenn der Collector unter Windows läuft. 'Konto des Dienstes' = integrierte Anmeldung ohne Passwort.")]
+              help="Windows: nur wenn der Collector unter Windows läuft. 'Konto des Dienstes' = integrierte Anmeldung ohne Passwort."),
+                    *tls_fields()]
 
     schema_sql = "SCHEMA_NAME()"
     tags_group_sql = "CAST(tags AS NVARCHAR(4000))"
@@ -1374,14 +1508,7 @@ class MssqlTarget(SqlTarget):
                             bcp_err, BCP_RETRY_S // 60)
 
     def _open(self):
-        import pymssql
-        p = self.params
-        server = p["host"] + (f"\\{p['instance']}" if p.get("instance") else "")
-        kw = dict(server=server, database=p["database"], login_timeout=10, timeout=30, autocommit=False,
-                  **mssql_credentials(p))
-        if not p.get("instance"):
-            kw["port"] = str(int(p.get("port") or 1433))
-        return pymssql.connect(**kw)
+        return mssql_connect(self.params, login_timeout=10, timeout=30)
 
     epoch_sql = "CAST(DATEDIFF_BIG(SECOND, '1970-01-01', zeit) AS FLOAT)"
 
@@ -1444,6 +1571,7 @@ class MariaDbTarget(SqlTarget):
     description = SQL_DESC
     default_port = 3306
     num_type = "DOUBLE"
+    fields_extra = tls_fields()
 
     schema_sql = "DATABASE()"
 
@@ -1451,11 +1579,7 @@ class MariaDbTarget(SqlTarget):
         return "`" + ident.replace("`", "``") + "`"
 
     def _open(self):
-        import pymysql
-        p = self.params
-        return pymysql.connect(host=p["host"], port=int(p.get("port") or 3306), user=p["user"],
-                               password=p.get("password") or "", database=p["database"], connect_timeout=10,
-                               read_timeout=30, write_timeout=30, autocommit=False, charset="utf8mb4")
+        return mysql_connect(self.params, connect_timeout=10, read_timeout=30, write_timeout=30)
 
     epoch_sql = "UNIX_TIMESTAMP(zeit)"
     # zählt die Tabellen, die der Benutzer sehen darf
@@ -1509,9 +1633,42 @@ def pg_connect(p: dict, timeout: int, **kw):
         raise
 
 
+@contextlib.contextmanager
+def pg_limit(conn, seconds: float):
+    """Verbindung nach Ablauf der Frist trennen. psycopg wartet ohne Ende auf einen Server, der nicht mehr antwortet, und
+    statement_timeout setzt nur der Server selbst durch. conn: Funktion, die die aktuelle Verbindung liefert."""
+    lock, done = threading.Lock(), [False]
+
+    def cut():
+        with lock:   # nicht mehr trennen, wenn die Abfrage gerade fertig wurde
+            c = conn()
+            if done[0] or c is None:
+                return
+            try:
+                s = socket.fromfd(c.fileno(), socket.AF_INET, socket.SOCK_STREAM)
+                try:
+                    s.shutdown(socket.SHUT_RDWR)
+                finally:
+                    s.close()
+            except Exception:
+                pass
+    t = threading.Timer(seconds, cut)
+    t.daemon = True
+    t.start()
+    try:
+        yield
+    finally:
+        with lock:
+            done[0] = True
+        t.cancel()
+
+
 PG_CLEARTEXT = ("Der Server verlangt das Passwort im Klartext, sein Zertifikat wird aber nicht geprüft. Bitte SSL auf "
                 "„verify-full“ oder „verify-ca“ stellen (mit CA-Datei) oder die Anmeldung am Server auf SCRAM umstellen "
                 "(pg_hba.conf: scram-sha-256)")
+
+
+PG_WRITE_S = 300   # ein Stapel; Anlegen von Tabellen und Indizes eingeschlossen
 
 
 class PostgresTarget(SqlTarget):
@@ -1537,6 +1694,26 @@ class PostgresTarget(SqlTarget):
 
     def _open(self):
         return pg_connect(self.params, 10)
+
+    def _write_once(self, records):
+        with pg_limit(lambda: self.conn, PG_WRITE_S):
+            super()._write_once(records)
+
+    def history(self, *a, **kw):
+        with pg_limit(lambda: self.conn, self.read_timeout_s + 15):
+            return super().history(*a, **kw)
+
+    def extremes(self, *a, **kw):
+        with pg_limit(lambda: self.conn, self.read_timeout_s + 15):
+            return super().extremes(*a, **kw)
+
+    def stored_fields(self, *a, **kw):
+        with pg_limit(lambda: self.conn, 2 * self.read_timeout_s + 15):
+            return super().stored_fields(*a, **kw)
+
+    def size(self):
+        with pg_limit(lambda: self.conn, self.read_timeout_s + 15):
+            return super().size()
 
     def _ts(self, ts_ms):
         """Zeitpunkt mit Zeitzone, weil die Spalte TIMESTAMPTZ ist."""

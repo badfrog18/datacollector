@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 
-from .base import ConnectionPlugin, Field
+from .base import ConnectionPlugin, Field, timeout_s
 
 AUTH = {"keine": "USM_AUTH_NONE", "MD5": "USM_AUTH_HMAC96_MD5", "SHA": "USM_AUTH_HMAC96_SHA",
         "SHA-256": "USM_AUTH_HMAC192_SHA256", "SHA-512": "USM_AUTH_HMAC384_SHA512"}
@@ -51,6 +52,20 @@ def _convert(val, dtype):
                     raise ValueError(f"Keine Zahl: {txt!r}")
         return txt
     return val.prettyPrint()
+
+
+TXT_MAX = 200
+_OID = re.compile(r"\d+(\.\d+)+")
+
+
+def _oid(text) -> str:
+    """OID aus Zahlen. Bei anderem Text sucht pysnmp ein gleichnamiges MIB-Modul und führt es aus."""
+    oid = str(text or "").strip().lstrip(".")
+    if not oid:
+        raise ValueError("OID fehlt")
+    if len(oid) > 1000 or not _OID.fullmatch(oid):
+        raise ValueError("OID nur als Zahlen, z. B. 1.3.6.1.2.1.1.3.0")
+    return oid
 
 
 class SnmpPlugin(ConnectionPlugin):
@@ -113,7 +128,7 @@ class SnmpPlugin(ConnectionPlugin):
         else:
             self.auth = h.CommunityData(p.get("community") or "public", mpModel=0 if ver == "v1" else 1)
         self.target = self._run(h.UdpTransportTarget.create(
-            (p["host"].strip(), int(p.get("port") or 161)), timeout=float(p.get("timeout") or 2), retries=1))
+            (p["host"].strip(), int(p.get("port") or 161)), timeout=timeout_s(p, 2), retries=1))
         # Verbindungsprobe: sysUpTime
         self._get(["1.3.6.1.2.1.1.3.0"])
 
@@ -153,11 +168,10 @@ class SnmpPlugin(ConnectionPlugin):
         """In Gruppen lesen; schlägt eine wegen einer fehlenden OID fehl, wird diese Gruppe einzeln gelesen."""
         out, todo = {}, []
         for v in variables:
-            oid = str(v.get("oid") or "").strip().lstrip(".")
-            if not oid:
-                out[v["id"]] = ValueError("OID fehlt")
-            else:
-                todo.append((v, oid))
+            try:
+                todo.append((v, _oid(v.get("oid"))))
+            except ValueError as e:
+                out[v["id"]] = e
         for i in range(0, len(todo), CHUNK):
             chunk = todo[i:i + CHUNK]
             try:
@@ -245,7 +259,7 @@ class SnmpPlugin(ConnectionPlugin):
     def _txt(v):
         """Wert als Text, leer wenn er fehlt."""
         try:
-            return str(_convert(v, "text"))
+            return str(_convert(v, "text"))[:TXT_MAX]   # der Text steckt danach in vielen Einträgen
         except Exception:
             return ""
 
@@ -380,7 +394,7 @@ class SnmpPlugin(ConnectionPlugin):
 
     def _browse_raw(self):
         """Alle OIDs unterhalb von browse_root ohne Deutung auflisten."""
-        root = (self.params.get("browse_root") or "1.3.6.1.2.1").strip().lstrip(".")
+        root = _oid(self.params.get("browse_root") or "1.3.6.1.2.1")
         items = []
         for o, val in self._walk(root, MAX_BROWSE * 3).items():
             if o.startswith(SKIP_PREFIXES):

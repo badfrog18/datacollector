@@ -17,6 +17,8 @@ Für **InfluxDB 3.x** gibt es noch kein fertiges Dashboard.
 
 **Hinweise**
 
+* **Nach dem Update auf v0.33.0 neu importieren:** Werte aus der Adresszeile werden jetzt in den Abfragen maskiert (gleiche UID, überschreiben).
+
 * **Ab v0.24.0 neu importieren:** Die Auswahl *Verbindung* im InfluxDB-Dashboard brach mit `panic: runtime error: index out of range` ab, sobald im Bucket ein Measurement ohne Tag `connection` lag (Fehler in InfluxDB 2.7), und *Verbrauch je Tag* lief unter Grafana 10.4 auf einen Flux-Fehler. Beides ist in den Dateien behoben – Dashboard einfach erneut importieren (gleiche UID, überschreiben).
 * **Einheit:** Die Kurven heißen „Verbindung · Variable W“. Flux nutzt dafür den Tag `unit` (Option am Ziel; fehlt er, bleibt der Name wie bisher), SQL die Spalte `einheit` – die legt der Collector selbst an.
 * SQL nur für das Tabellenformat **Zeilen** (Standard). Beim Format *Spalten* hat jede Variable eine eigene Spalte, dafür passt keine allgemeine Vorlage.

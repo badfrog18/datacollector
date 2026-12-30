@@ -366,7 +366,7 @@ def main():
             return 1
         try:
             if args.service_install:
-                target = win_service.service_data_dir()
+                target = win_service.prepare_data_dir()
                 src = os.path.join(args.migrate_from or data_dir(), "collector.db")
                 dst = os.path.join(target, "collector.db")
                 if os.path.exists(src) and not os.path.exists(dst):
@@ -398,7 +398,9 @@ def main():
 
     # Läuft der Dienst? Dann nur das Fenster zur Bedienung öffnen
     if not args.selftest and not args.no_window and win_service.status() == "running":
-        url = f"http://127.0.0.1:{win_service.DEFAULT_PORT}"
+        # Port und Adresse des Dienstes, nicht die Vorgabe: Dort könnte ein fremdes Programm lauschen
+        sport, shost = win_service.installed_port()
+        url = f"http://{'127.0.0.1' if shost in ('0.0.0.0', '::', '') else shost}:{sport}"
         if wait_ready(url, 10):
             if already_running():
                 message_box("Das Fenster ist bereits geöffnet (Symbol im Infobereich).")
@@ -424,7 +426,8 @@ def main():
     os.environ["DATACOLLECTOR_LOCAL_TOKEN"] = local_token
     server, thread = run_server(args.port, "127.0.0.1")
     url = f"http://127.0.0.1:{args.port}"
-    if not wait_ready(url):
+    # started: Antwortet auf dem Port ein anderes Programm, darf es den Schlüssel nicht bekommen
+    if not wait_ready(url) or not server.started or not thread.is_alive():
         message_box("Der Collector ist nicht gestartet. Details im Log:\n" + os.path.join(args.data, "datacollector.log"))
         return 1
     net_server = None if args.selftest else start_network_server(args.port)

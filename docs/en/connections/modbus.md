@@ -12,6 +12,7 @@
 ## Modbus RTU (RS485)
 
 * **Serial:** USB-RS485 adapter, e.g. `/dev/ttyUSB0` (Linux/Pi/Docker) or `COM3` (Windows); baud rate, parity, stop bits as per device.
+* Only device names are allowed as the interface, no addresses such as `socket://` or `rfc2217://`. For network gateways choose *RTU over TCP* (RFC 2217 is not supported; set the gateway to plain TCP).
 * **RTU over TCP:** for gateways (Waveshare, USR …) that pass RTU frames unchanged over TCP. Gateways that translate to Modbus TCP are created as *Modbus TCP*.
 * Several devices on the same bus: one connection, set a **different unit ID** on the variables. Several connections on the same port share it.
 * **Docker/Unraid:** pass the adapter through as a *device*, ideally `/dev/serial/by-id/…`. **Raspberry Pi:** the service user is automatically in the `dialout` group.

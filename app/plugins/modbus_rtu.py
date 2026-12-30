@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import threading
 
-from .base import Field
+from .base import Field, serial_device, timeout_s
 from .modbus_tcp import BASE_FIELD, ORDER_FIELD, TEMPLATE_FIELD, _ModbusBase
 
 SERIAL, GATEWAY = "Seriell (RS485-Adapter)", "RTU über TCP (Gateway)"
@@ -50,24 +50,24 @@ class ModbusRtuPlugin(_ModbusBase):
             return f"tcp://{p['host'].strip()}:{int(p.get('port') or 502)}"
         if not (p.get("serial_port") or "").strip():
             raise ValueError("Schnittstelle fehlt (z. B. /dev/ttyUSB0 oder COM3)")
-        return p["serial_port"].strip()
+        return serial_device(p["serial_port"])
 
     def _make_client(self):
         from pymodbus import FramerType
         from pymodbus.client import ModbusSerialClient, ModbusTcpClient
         p = self.params
-        timeout = float(p.get("timeout") or 1)
+        timeout = timeout_s(p, 1)
         if p.get("mode") == GATEWAY:
             return ModbusTcpClient(p["host"].strip(), port=int(p.get("port") or 502), framer=FramerType.RTU,
                                    timeout=timeout, retries=1, reconnect_delay=0)
-        return ModbusSerialClient(p["serial_port"].strip(), framer=FramerType.RTU,
+        return ModbusSerialClient(serial_device(p["serial_port"]), framer=FramerType.RTU,
                                   baudrate=int(p.get("baudrate") or 9600), bytesize=8,
                                   parity=PARITY.get(p.get("parity") or "keine (N)", "N"),
                                   stopbits=int(p.get("stopbits") or 1), timeout=timeout, retries=1, reconnect_delay=0)
 
     def endpoint(self):
         if (self.params.get("mode") or SERIAL) == SERIAL:
-            return {"serial": str(self.params.get("serial_port") or "").strip()}
+            return {"serial": serial_device(self.params.get("serial_port"))}
         return super().endpoint()
 
     def connect(self):

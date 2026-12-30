@@ -29,7 +29,9 @@ def _strip_conn_secrets(c):
     """Geheimnisse aus einer Verbindung entfernen. Auch ohne geladenes Plugin fallen die üblichen Schlüssel weg."""
     cls = REGISTRY.get(c["type"])
     secret = {f.key for f in (cls.connection_fields if cls else []) if f.type == "password"} | {"password", "token", "headers"}
-    c["params"] = {k: v for k, v in c["params"].items() if k not in secret}
+    c["params"] = {k: secretutil.mask_text(v, "") for k, v in c["params"].items() if k not in secret}
+    for v in c.get("variables") or []:
+        v["params"] = {k: secretutil.mask_text(x, "") for k, x in (v.get("params") or {}).items()}
     return c
 
 
@@ -38,6 +40,8 @@ def export():
     """Konfiguration ohne Passwörter, Tokens und HTTP-Header (die nach dem Import neu eingeben)."""
     data = store.export_all()
     data["connections"] = [_strip_conn_secrets(c) for c in data.get("connections", [])]
+    for t in data.get("targets", []):
+        t["params"] = {k: secretutil.mask_text(v, "") for k, v in t["params"].items()}
     data["note"] = "Ohne Passwörter/Tokens – nach dem Import in den Verbindungen, Datenbanken und Kanälen neu eintragen."
     return JSONResponse(data, headers={"Content-Disposition": "attachment; filename=datacollector-config.json"})
 

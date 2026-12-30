@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import time
 from urllib.parse import quote, urljoin
 
 from .. import meter
@@ -357,7 +358,7 @@ class IpSymconPlugin(_HttpBase):
         root = int(self.params.get("browse_root") or 0)
         ids = self.rpc("IPS_GetVariableList") or []
         if root:
-            below = set(self._children(root))
+            below = self._children(root)
             ids = [i for i in ids if i in below]
         ids = ids[:2000]
         locs = self.rpc_batch([("IPS_GetLocation", [i]) for i in ids])
@@ -369,15 +370,18 @@ class IpSymconPlugin(_HttpBase):
                           "info": str(val.get("result"))[:40], "params": {"var_id": i, "datatype": "auto"}})
         return sorted(items, key=lambda x: x["label"])
 
-    def _children(self, oid, depth=0):
-        """Alle Objekte unterhalb einer ID, höchstens zehn Ebenen tief."""
-        if depth > 10:
-            return []
-        out = []
-        for c in self.rpc("IPS_GetChildrenIDs", oid) or []:
-            out.append(c)
-            out.extend(self._children(c, depth + 1))
-        return out
+    def _children(self, oid):
+        """Alle Objekte unterhalb einer ID. Begrenzt in Anzahl und Dauer, weil je Objekt eine Anfrage nötig ist und der
+        Server die Liste bestimmt."""
+        seen, todo, end = {oid}, [oid], time.monotonic() + 120
+        while todo and len(seen) < 20_000:
+            if time.monotonic() > end:
+                raise TimeoutError("Suchen dauert zu lange – Start-ID enger wählen")
+            for c in self.rpc("IPS_GetChildrenIDs", todo.pop()) or []:
+                if c not in seen:
+                    seen.add(c)
+                    todo.append(c)
+        return seen - {oid}
 
 
 # ----------------------------------------------------- WLAN-Lesekopf (Tasmota)

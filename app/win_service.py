@@ -106,10 +106,10 @@ def _service_class():
     return DatacollectorService
 
 
-def _args_from_cmdline():
+def _args_from_cmdline(a=None):
     """Port und Adresse, mit denen der Dienst eingerichtet wurde."""
     port, host = DEFAULT_PORT, "127.0.0.1"
-    a = sys.argv
+    a = sys.argv if a is None else a
     if "--port" in a:
         port = int(a[a.index("--port") + 1])
     if "--host" in a:
@@ -143,12 +143,62 @@ def _grant_folder(account: str, folder: str):
 
 def _lock_down_folder(folder: str):
     """Datenordner enthält Passwörter: nur SYSTEM und Administratoren (Vererbung von ProgramData entfernen,
-    sonst dürfen alle lokalen Benutzer lesen). SIDs statt Namen, damit es auch auf deutschem Windows klappt."""
+    sonst dürfen alle lokalen Benutzer lesen). SIDs statt Namen, damit es auch auf deutschem Windows klappt.
+
+    Anlegen darf den Ordner unter ProgramData jeder Benutzer, er wäre dann Besitzer und könnte sich eigene Rechte geben.
+    Deshalb Besitzer auf Administratoren setzen und fremde Rechte entfernen: erst am Ordner selbst, danach erben die Dateien.
+    /L: Verknüpfungen nicht folgen."""
+    if os.path.islink(folder) or os.path.isjunction(folder):
+        raise RuntimeError(f"{folder} ist eine Verknüpfung – bitte entfernen und erneut installieren")
+    subprocess.run(["icacls", folder, "/setowner", "*S-1-5-32-544", "/T", "/C", "/L", "/Q"], capture_output=True)
+    subprocess.run(["icacls", folder, "/reset", "/Q"], capture_output=True)
     r = subprocess.run(["icacls", folder, "/inheritance:r", "/grant:r", "*S-1-5-18:(OI)(CI)F",
-                        "*S-1-5-32-544:(OI)(CI)F", "/T", "/Q"], capture_output=True)
+                        "*S-1-5-32-544:(OI)(CI)F", "/Q"], capture_output=True)
+    if r.returncode == 0 and os.listdir(folder):
+        r = subprocess.run(["icacls", os.path.join(folder, "*"), "/reset", "/T", "/L", "/Q"], capture_output=True)
     if r.returncode != 0:
         raise RuntimeError("Rechte für den Datenordner konnten nicht gesetzt werden: "
                            + (r.stdout or r.stderr or b"").decode("cp850", "replace").strip())
+
+
+def _check_owner(folder: str):
+    """Vor der ersten Installation: Liegen im Datenordner schon Dateien und gehört er einem anderen Benutzer, könnte der
+    eine eigene Konfiguration mit eigenem Admin untergeschoben haben."""
+    import win32api
+    import win32security as ws
+    if not os.listdir(folder):
+        return
+    own = ws.GetNamedSecurityInfo(folder, ws.SE_FILE_OBJECT, ws.OWNER_SECURITY_INFORMATION).GetSecurityDescriptorOwner()
+    me = ws.GetTokenInformation(ws.OpenProcessToken(win32api.GetCurrentProcess(), ws.TOKEN_QUERY), ws.TokenUser)[0]
+    if ws.ConvertSidToStringSid(own) not in ("S-1-5-18", "S-1-5-32-544", ws.ConvertSidToStringSid(me)):
+        raise RuntimeError(f"Der Ordner {folder} gehört einem anderen Benutzer und ist nicht leer. Inhalt prüfen, den Ordner "
+                           "umbenennen oder löschen und erneut installieren")
+
+
+def prepare_data_dir() -> str:
+    """Datenordner anlegen und absichern, bevor Zugangsdaten hineinkopiert werden."""
+    d = service_data_dir()
+    if status() is None:
+        _check_owner(d)
+    _lock_down_folder(d)
+    return d
+
+
+def installed_port() -> tuple[int, str]:
+    """Port und Adresse, mit denen der Dienst eingerichtet wurde (aus seiner Befehlszeile)."""
+    try:
+        import win32service as w
+        scm = w.OpenSCManager(None, None, w.SC_MANAGER_CONNECT)
+        try:
+            h = w.OpenService(scm, SERVICE_NAME, w.SERVICE_QUERY_CONFIG)
+            try:
+                return _args_from_cmdline(str(w.QueryServiceConfig(h)[3]).split())
+            finally:
+                w.CloseServiceHandle(h)
+        finally:
+            w.CloseServiceHandle(scm)
+    except Exception:
+        return DEFAULT_PORT, "127.0.0.1"
 
 
 def program_dir() -> str:

@@ -20,6 +20,8 @@ from .base import ConnectionPlugin, Field, safe_path
 log = logging.getLogger(__name__)
 
 # Grenzen je Verbindung, damit ein Broker mit sehr vielen oder großen Nachrichten nicht den Speicher füllt
+# Suchen: Einträge insgesamt, Zeichen je Pfad, Ebenen je Nachricht (die Nachrichten kommen von beliebigen Teilnehmern)
+MAX_ITEMS, MAX_PATH, MAX_LEVELS = 20_000, 500, 50
 MAX_MSG = 4 * 1048576       # größere Nachrichten werden nicht ausgewertet
 MAX_BYTES = 64 * 1048576    # alle gemerkten Nachrichten zusammen
 MAX_TOPICS = 50_000
@@ -303,11 +305,15 @@ class MqttPlugin(ConnectionPlugin):
             text = payload.decode("utf-8", "replace").strip()
             try:
                 obj = json.loads(text)
-            except ValueError:
+            except (ValueError, RecursionError):   # RecursionError: sehr tief verschachtelt
                 obj = None
+            if len(items) >= MAX_ITEMS:
+                break
             if isinstance(obj, (dict, list)):
                 for path, val in _leaves(obj):
-                    if isinstance(val, (int, float, bool)) or isinstance(val, str):
+                    if len(items) >= MAX_ITEMS:
+                        break
+                    if (isinstance(val, (int, float, bool)) or isinstance(val, str)) and len(path) <= MAX_PATH:
                         items.append({"name": f"{topic}.{path}".replace("/", "_"),
                                       "label": f"{topic}  →  {path}", "info": str(val)[:40],
                                       "params": {"topic": topic, "json_path": path, "datatype": "auto"}})
@@ -317,12 +323,15 @@ class MqttPlugin(ConnectionPlugin):
         return items
 
 
-def _leaves(obj, prefix=""):
+def _leaves(obj, prefix="", depth=0):
+    """Einzelwerte eines JSON-Dokuments mit ihrem Pfad, höchstens MAX_LEVELS Ebenen tief."""
+    if isinstance(obj, (dict, list)) and depth >= MAX_LEVELS:
+        return
     if isinstance(obj, dict):
         for k, v in obj.items():
-            yield from _leaves(v, f"{prefix}.{k}" if prefix else str(k))
+            yield from _leaves(v, f"{prefix}.{k}" if prefix else str(k), depth + 1)
     elif isinstance(obj, list):
         for i, v in enumerate(obj):
-            yield from _leaves(v, f"{prefix}[{i}]")
+            yield from _leaves(v, f"{prefix}[{i}]", depth + 1)
     else:
         yield prefix, obj

@@ -275,6 +275,40 @@ def env_admin():
             "source": "umgebung", "enabled": True, "views": [], "last_login": None}
 
 
+def env_admin_user(password: str) -> dict:
+    """Datensatz zum Notfall-Admin nach seiner Anmeldung: anlegen, wieder freischalten, Passwort nachziehen."""
+    u = get_user(username=ENV_USER)
+    if u is None:
+        h = hash_pw(password)
+        uid = create_user({"username": ENV_USER, "display": "Admin", "pw_hash": h, "role": "admin"})
+        store.set_setting("env_admin", {"uid": uid, "hash": h})
+        return get_user(uid)
+    update_user(u["id"], {"role": "admin", "enabled": True})
+    return get_user(u["id"])
+
+
+def sync_env_admin():
+    """Beim Start: Der Datensatz des Notfall-Admins trägt das Passwort aus WEBUI_PASSWORD. Wurde es geändert oder
+    entfernt, darf das alte nicht weiter gelten, außer es hat jemand in der Oberfläche ein eigenes gesetzt. Gibt es keinen
+    anderen Admin, bleibt es, sonst käme niemand mehr hinein."""
+    ref = store.get_setting("env_admin", None) or {}
+    u = get_user(ref["uid"]) if ref.get("uid") else None
+    if not u or u["pw_hash"] != ref.get("hash") or (ENV_PASS and check_pw(ENV_PASS, u["pw_hash"])):
+        return
+    if ENV_PASS and u["username"].lower() == ENV_USER.strip().lower():
+        h = hash_pw(ENV_PASS)
+        store.set_setting("env_admin", {"uid": u["id"], "hash": h})
+        update_user(u["id"], {"pw_hash": h})
+    elif ENV_PASS or any(x["role"] == "admin" and x["enabled"] and x["id"] != u["id"] and (x["pw_hash"] or x["source"] == "ad")
+                         for x in list_users()):
+        update_user(u["id"], {"pw_hash": ""})
+        store.set_setting("env_admin", None)
+        audit("System", "Passwort des Notfall-Admins entfernt", u["username"])
+    else:
+        log.warning("WEBUI_PASSWORD ist entfernt, das alte Passwort von „%s“ gilt weiter, weil es keinen anderen Admin gibt. "
+                    "Bitte in der Oberfläche ändern.", u["username"])
+
+
 # ---------- Ersteinrichtung ----------
 _SETUP_CODE = ""
 
@@ -347,7 +381,7 @@ def locked(key) -> float:
     else:
         _FAILS.pop(key, None)
         return 0
-    limit = FAIL_MAX * 4 if key.startswith(("ip:", "basic:", "token:")) else FAIL_MAX
+    limit = FAIL_MAX * 4 if key.startswith(("ip:", "basic:")) else FAIL_MAX
     return (lst[-1] + LOCK_S - now) if len(lst) >= limit else 0
 
 
@@ -483,10 +517,12 @@ def login(username: str, password: str):
             raise LoginError("Benutzer ist gesperrt")
         now = time.time()
         if u:
+            check_identity(u["id"], name, info.get("guid", ""))
             update_user(u["id"], {"role": info["role"], "display": info["display"], "last_login": now,
                                   "ad_checked": now, "ad_block": "", "ad_login": info.get("login") or ""})
         else:
             uid = create_user({"username": name, "display": info["display"], "role": info["role"], "source": "ad"})
+            check_identity(uid, name, info.get("guid", ""))
             update_user(uid, {"last_login": now, "ad_checked": now, "ad_login": info.get("login") or ""})
         return get_user(username=name)
     check_pw(password, _NO_HASH)
@@ -645,7 +681,9 @@ def ldap_authenticate(cfg, username, password, detail=False):
     return out
 
 
-ATTRS = ["cn", "displayName", "sAMAccountName", "uid", "userAccountControl", "accountExpires", "pwdLastSet"]
+ATTRS = ["cn", "displayName", "sAMAccountName", "uid", "userAccountControl", "accountExpires", "pwdLastSet",
+         "pwdAccountLockedTime", "nsAccountLock", "shadowExpire",   # OpenLDAP (ppolicy), 389 DS/FreeIPA, posixAccount
+         "objectGUID", "entryUUID"]   # eindeutige Kennung des Kontos
 _FILETIME_NEVER = (0, 0x7FFFFFFFFFFFFFFF)
 
 
@@ -676,6 +714,42 @@ def _zero_time(v) -> bool:
         return v is not None and v != "" and int(v) == 0
     except (TypeError, ValueError):
         return False
+
+
+def _locked(raw) -> bool:
+    """Vom Admin gesperrtes Konto in anderen Verzeichnissen als AD. Die ppolicy-Sperre zählt nur mit dem festen Wert für
+    „dauerhaft“: Eine zeitweise Sperre nach falschen Passwörtern könnte sonst jeder auslösen."""
+    return str(raw("nsAccountLock") or "").lower() == "true" or str(raw("pwdAccountLockedTime") or "").startswith("000001010000")
+
+
+def _shadow_expired(v) -> bool:
+    """shadowExpire: Ablaufdatum in Tagen seit 1970, -1 = nie."""
+    try:
+        return 0 <= int(v) <= time.time() // 86400
+    except (TypeError, ValueError):
+        return False
+
+
+def _guid(v) -> str:
+    return v.hex() if isinstance(v, (bytes, bytearray)) else str(v or "")
+
+
+def check_identity(uid: int, name: str, guid: str) -> None:
+    """Hat inzwischen ein anderes Konto diesen Namen (altes gelöscht, Name neu vergeben), dürfen dessen API-Tokens und
+    Sitzungen nicht wieder gelten. Verglichen wird die Kennung des Verzeichnisses, beim ersten Mal wird sie gemerkt."""
+    if not guid:
+        return
+    known = store.get_setting("ad_ids", {}) or {}
+    old = known.get(str(uid))
+    if old == guid:
+        return
+    if old:
+        with store._lock:
+            n = store.db().execute("DELETE FROM api_tokens WHERE user_id=?", (uid,)).rowcount
+            store.db().commit()
+        end_sessions(uid)
+        audit("System", "API-Tokens gelöscht", f"{name}: anderes Domänenkonto mit gleichem Namen ({n})")
+    store.set_setting("ad_ids", {**known, str(uid): guid})
 
 
 def _account_name(entry) -> str:
@@ -713,8 +787,9 @@ def _evaluate(conn, cfg, entry, username, resolved=None):
         return str(v) if v is not None else ""
     return {"username": val("sAMAccountName") or val("uid") or username, "display": val("displayName") or val("cn"),
             "login": username,   # so wurde der Eintrag über den Benutzerfilter gefunden (für die Neuprüfung)
-            "role": role, "dn": entry.entry_dn, "disabled": bool(uac & 2),
-            "expired": bool(exp and exp < time.time()), "pwd_last_set": _filetime(raw("pwdLastSet")),
+            "role": role, "dn": entry.entry_dn, "disabled": bool(uac & 2) or _locked(raw),
+            "expired": bool(exp and exp < time.time()) or _shadow_expired(raw("shadowExpire")),
+            "guid": _guid(raw("objectGUID") or raw("entryUUID")), "pwd_last_set": _filetime(raw("pwdLastSet")),
             "pwd_must_change": _zero_time(raw("pwdLastSet")),
             "groups": sorted(groups), "group_dns": dict(resolved)}
 

@@ -49,3 +49,24 @@ def test_startfehler_steht_im_log_und_wird_gemeldet(service, monkeypatch, caplog
     with pytest.raises(RuntimeError):   # Windows muss den Fehler sehen, sonst gibt es keinen Neustart
         service.SvcDoRun()
     assert "Dienst mit Fehler beendet" in caplog.text and "kaputt" in caplog.text
+
+
+def test_datenordner_wird_uebernommen(monkeypatch, tmp_path):
+    """Anlegen darf den Ordner jeder Benutzer: zuerst Besitzer und Rechte des Ordners, dann erst erben die Dateien."""
+    calls = []
+    monkeypatch.setattr(win_service.subprocess, "run",
+                        lambda a, **kw: calls.append(a) or types.SimpleNamespace(returncode=0, stdout=b"", stderr=b""))
+    monkeypatch.setattr(win_service, "service_data_dir", lambda: str(tmp_path))
+    monkeypatch.setattr(win_service, "status", lambda: "stopped")   # Dienst besteht: Besitzer wird nicht geprüft
+    (tmp_path / "collector.db").write_text("x")
+    assert win_service.prepare_data_dir() == str(tmp_path)
+    assert "/setowner" in calls[0] and "/inheritance:r" in calls[2] and calls[3][1].endswith("*")
+    link = tmp_path / "link"
+    link.symlink_to(tmp_path)
+    with pytest.raises(RuntimeError):
+        win_service._lock_down_folder(str(link))
+
+
+def test_port_des_dienstes():
+    assert win_service._args_from_cmdline(["x.exe", "--service", "--port", "9000", "--host", "0.0.0.0"]) == (9000, "0.0.0.0")
+    assert win_service.installed_port() == (win_service.DEFAULT_PORT, "127.0.0.1")   # ohne Windows die Vorgabe

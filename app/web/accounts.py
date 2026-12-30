@@ -68,13 +68,7 @@ async def api_login(li: LoginIn, request: Request):
         await run_in_threadpool(auth.audit, li.username.strip()[:60] or "?", "Anmeldung fehlgeschlagen", f"{ip}: {e}")
         raise HTTPException(401, e.public)
     if u["id"] == 0:  # Notfall-Admin aus WEBUI_PASSWORD: Datensatz anlegen bzw. wieder freischalten
-        ex = auth.get_user(username=u["username"])
-        if ex is None:
-            uid = auth.create_user({"username": u["username"], "display": "Admin", "pw_hash": auth.hash_pw(li.password), "role": "admin"})
-            u = auth.get_user(uid)
-        else:
-            auth.update_user(ex["id"], {"role": "admin", "enabled": True})
-            u = auth.get_user(ex["id"])
+        u = await run_in_threadpool(auth.env_admin_user, li.password)
     tok = auth.new_session(u["id"])
     await run_in_threadpool(auth.audit, u["username"], "Anmeldung", ip)
     resp = JSONResponse({"ok": True, "role": u["role"], "home": "/ansicht" if u["role"] == "betrachter" else "/"})

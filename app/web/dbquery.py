@@ -71,10 +71,13 @@ async def consumption(target_id, connection, measurement, fields, start, end, pe
         raise HTTPException(400, "Zu viele Balken – größeren Zeitraum je Balken wählen")
     q0 = min(b[0] for b in bnds.values()) - (7 * 86400 if period != "stunde" else 86400)   # Stand davor
     q1 = max(b[-1] for b in bnds.values())
+    q1 = min(q1, time.time() + 60)
+    if q0 >= q1:   # Zeitraum in der Zukunft: Die Datenbank würde ihn ablehnen
+        return {f: [] for f in fields}
     bucket = meter_mod.bucket_for(period, q0, q1)
     tgt = TARGET_TYPES[t["type"]](t["params"])
     try:
-        data = await run(tgt, tgt.history, measurement, connection, fields, q0, min(q1, time.time() + 60), bucket, "max")
+        data = await run(tgt, tgt.history, measurement, connection, fields, q0, q1, bucket, "max")
     except Exception as e:
         raise http_error(e) from None
     finally:

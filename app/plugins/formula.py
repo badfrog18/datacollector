@@ -83,6 +83,9 @@ class FormulaPlugin(ConnectionPlugin):
             return
         from .. import store
         try:
+            if store.get_variable(vid) is None:   # inzwischen gelöscht: der Zustand bliebe für immer liegen
+                self._dirty.discard(vid)
+                return
             store.set_setting(self._skey(vid), self._tstate.get(vid) or {})
             self._saved[vid] = now
             self._dirty.discard(vid)

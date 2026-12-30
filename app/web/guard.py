@@ -144,22 +144,16 @@ APP_COOKIE = "dc_app"
 
 
 def token_user(request: Request, tok: str | None = None, via: str = "bearer"):
-    """Authorization: Bearer dct_… (bzw. App-Cookie) -> Benutzer mit "_token" oder None (Fehlversuche sperren die IP)."""
+    """Authorization: Bearer dct_… (bzw. App-Cookie) -> Benutzer mit "_token" oder None."""
     if tok is None:
         tok = health_mod.bearer(request.headers.get("authorization", ""))
     if not apitokens.looks_like(tok):
         return None
-    key = f"token:{client_ip(request)}"
-    if auth.locked(key):
-        return None
+    # Keine Sperre nach Fehlversuchen: Ein Token ist zu lang zum Raten. Mit einer Sperre je Adresse könnte dagegen jeder
+    # hinter demselben Reverse-Proxy alle Token-Zugriffe mit erfundenen Tokens lahmlegen.
     r = apitokens.check(tok, client_ip(request))
     if not r:
-        # Echtes Token eines gesperrten Benutzers ist kein Rateversuch: sonst sperrt ein Skript mit so einem
-        # Token alle anderen Token-Zugriffe von derselben Adresse (z. B. hinter einem Reverse-Proxy).
-        if not apitokens.known(tok):
-            auth.failed(key)
         return None
-    auth.cleared(key)
     u, info = r
     return {**u, "_token": {**info, "via": via}}
 

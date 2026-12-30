@@ -123,7 +123,7 @@ def delete_conn(cid: int, request: Request):
 
 
 class ConnBulk(BaseModel):
-    ids: list[int]
+    ids: list[int] = PField(max_length=10_000)
     action: str = "update"           # update | start | stop | delete
     set: dict[str, Any] = {}         # interval_s, targets, tags (+tags_merge), measurement, write_patch
 
@@ -132,7 +132,7 @@ class ConnBulk(BaseModel):
 def bulk_update_conns(b: ConnBulk, request: Request):
     """Mehrere Verbindungen gemeinsam ändern, starten, stoppen oder löschen. Rechte werden vorab für alle geprüft."""
     known = {c["id"]: c for c in store.list_connections()}
-    ids = [i for i in b.ids if i in known]
+    ids = [i for i in dict.fromkeys(b.ids) if i in known]   # jede Verbindung nur einmal
     for cid in ids:
         common.sql_guard(request, known[cid]["type"])
     if b.action == "update":

@@ -65,3 +65,28 @@ def test_klartext_nur_mit_geprueftem_zertifikat(pg, cls, monkeypatch):
     with pytest.raises(psycopg.OperationalError) as e:      # falsches Passwort: normale Meldung
         cls({**par, "user": "scram", "password": "x"})._open()
     assert PG_CLEARTEXT not in str(e.value)
+
+
+def test_frist_bei_stummem_server(pg):
+    """Antwortet der Server nicht mehr, trennt pg_limit die Verbindung (statement_timeout käme nie)."""
+    import signal
+    import time
+
+    from app.targets import pg_limit
+    par, _ = pg
+    t = PostgresTarget({**par, "user": "postgres"})
+    c = t._conn()
+    pid = c.info.backend_pid
+    with pg_limit(lambda: t.conn, 0.2):   # rechtzeitig fertig: Verbindung bleibt
+        assert c.execute("SELECT 1").fetchone() == (1,)
+    time.sleep(0.4)
+    c.execute("SELECT 1")
+    os.kill(pid, signal.SIGSTOP)
+    try:
+        t0 = time.monotonic()
+        with pytest.raises(psycopg.OperationalError), pg_limit(lambda: t.conn, 0.5):
+            c.execute("SELECT 1")
+        assert time.monotonic() - t0 < 5
+    finally:
+        os.kill(pid, signal.SIGCONT)
+        t.close()

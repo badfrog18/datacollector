@@ -27,7 +27,7 @@ class MssqlPlugin(SqlPlugin):
               help="Windows: nur wenn der Collector unter Windows läuft. 'Konto des Dienstes' = integrierte Anmeldung ohne Passwort."),
     ])]
     browse_sql = """
-        SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, DATA_TYPE FROM INFORMATION_SCHEMA.COLUMNS
+        SELECT TOP 5000 TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, DATA_TYPE FROM INFORMATION_SCHEMA.COLUMNS
         WHERE DATA_TYPE IN ('int','bigint','smallint','tinyint','bit','decimal','numeric','float','real','money','smallmoney')
         ORDER BY TABLE_SCHEMA, TABLE_NAME, ORDINAL_POSITION"""
 
@@ -61,7 +61,7 @@ class MariaDbPlugin(SqlPlugin):
         SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, DATA_TYPE FROM INFORMATION_SCHEMA.COLUMNS
         WHERE TABLE_SCHEMA = DATABASE()
           AND DATA_TYPE IN ('int','bigint','smallint','tinyint','mediumint','bit','decimal','float','double')
-        ORDER BY TABLE_NAME, ORDINAL_POSITION"""
+        ORDER BY TABLE_NAME, ORDINAL_POSITION LIMIT 5000"""
 
     def _open(self):
         import pymysql
@@ -100,10 +100,21 @@ class PostgresPlugin(SqlPlugin):
         SELECT table_schema, table_name, column_name, data_type FROM information_schema.columns
         WHERE table_schema NOT IN ('pg_catalog','information_schema')
           AND data_type IN ('integer','bigint','smallint','numeric','real','double precision','boolean')
-        ORDER BY table_schema, table_name, ordinal_position"""
+        ORDER BY table_schema, table_name, ordinal_position LIMIT 5000"""
 
     def _open(self):
         from ..targets import pg_connect
         t = _timeout(self.params)
         return pg_connect(self.params, min(t, 60),
                           options=f"-c statement_timeout={t * 1000} -c default_transaction_read_only=on")
+
+    def _run(self, sql):
+        """statement_timeout setzt nur der Server durch, deshalb zusätzlich eine eigene Frist."""
+        from ..targets import pg_limit
+        with pg_limit(lambda: self.conn, _timeout(self.params) + 10):
+            return super()._run(sql)
+
+    def browse(self):
+        from ..targets import pg_limit
+        with pg_limit(lambda: self.conn, _timeout(self.params) + 10):
+            return super().browse()

@@ -9,8 +9,12 @@ als vertrauenswürdig markiert werden.
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import os
+import re
 import socket
+import time
+from urllib.parse import urlsplit
 
 from .base import ConnectionPlugin, Field, timeout_s
 
@@ -18,6 +22,7 @@ APP_URI = "urn:datacollector:client"
 POLICIES = ["None", "Basic256Sha256", "Aes128_Sha256_RsaOaep", "Aes256_Sha256_RsaPss"]
 MODES = ["Sign", "SignAndEncrypt"]
 MAX_BROWSE = 3000
+MAX_NODES, BROWSE_S = 20_000, 120   # besuchte Knoten und Dauer beim Suchen
 
 
 def _cert_dir():
@@ -79,6 +84,13 @@ def _plain(v):
     return str(v)
 
 
+TOFU_KEY = "opcua_tofu"   # Einstellung: gemerkte Server-Zertifikate
+
+
+class CertChanged(ConnectionError):
+    """Der Server meldet sich mit einem anderen Zertifikat als erwartet."""
+
+
 class OpcUaPlugin(ConnectionPlugin):
     """OPC-UA-Client, fragt zyklisch ab (keine Abonnements)."""
 
@@ -92,6 +104,8 @@ class OpcUaPlugin(ConnectionPlugin):
         Field("security_policy", "Security-Policy", "select", "None", options=POLICIES),
         Field("security_mode", "Security-Modus", "select", "SignAndEncrypt", options=MODES,
               help="Nur bei Policy ≠ None. Client-Zertifikat wird automatisch erzeugt."),
+        Field("tls_fingerprint", "Zertifikat-Fingerprint (SHA-256)", help="Optional, nur bei Policy ≠ None. Leer = das "
+              "Zertifikat des Servers wird beim ersten Verbinden gemerkt, danach muss es gleich bleiben."),
         Field("username", "Benutzer", help="Leer = anonym"),
         Field("password", "Passwort", "password"),
         Field("browse_start", "Suchen ab NodeId", help="Leer = Objects-Ordner. z. B. ns=3;s=DataBlocksGlobal"),
@@ -104,6 +118,7 @@ class OpcUaPlugin(ConnectionPlugin):
     def __init__(self, params):
         super().__init__(params)
         self.client = None
+        self._fp = ""   # noch nicht gemerkter Fingerprint des Servers
         self._nodes: dict[str, object] = {}
 
     def connect(self):
@@ -118,13 +133,17 @@ class OpcUaPlugin(ConnectionPlugin):
         if policy != "None":
             cert, key = ensure_client_cert()
             c.set_security_string(f"{policy},{p.get('security_mode') or 'SignAndEncrypt'},{cert},{key}")
+            c.aio_obj.certificate_validator = self._check_cert   # läuft vor der Anmeldung mit dem Passwort
         try:
             c.connect()
+            self._remember_cert()
         except Exception as e:
             try:
                 c.disconnect()
             except Exception:
                 pass
+            if isinstance(e, CertChanged):
+                raise
             hint = ""
             txt = str(e)
             if "BadSecurityChecksFailed" in txt or "BadCertificate" in txt:
@@ -135,6 +154,32 @@ class OpcUaPlugin(ConnectionPlugin):
             raise ConnectionError(f"OPC UA: {type(e).__name__}: {txt}{hint}")
         self.client = c
         self._nodes = {}
+
+    async def _check_cert(self, cert, _app):
+        """Zertifikat des Servers prüfen. Ohne Prüfung könnte sich jeder im Netz als Server ausgeben, die Verschlüsselung
+        schützte dann auch das Passwort nicht."""
+        from cryptography.hazmat.primitives import serialization
+        from .. import store
+        fp = hashlib.sha256(cert.public_bytes(serialization.Encoding.DER)).hexdigest()
+        want = re.sub(r"[^0-9a-f]", "", str(self.params.get("tls_fingerprint") or "").lower())
+        known = want or (store.get_setting(TOFU_KEY, {}) or {}).get(self._cert_key())
+        if known and known != fp:
+            raise CertChanged(f"Das Zertifikat des Servers ist ein anderes als {'eingetragen' if want else 'beim ersten Verbinden'} "
+                              f"(möglicher Angriff oder neues Zertifikat). Erwartet: {known}, jetzt: {fp}. Wenn die Änderung "
+                              "gewollt ist, den neuen Fingerprint im Feld „Zertifikat-Fingerprint“ eintragen.")
+        self._fp = "" if known else fp
+
+    def _cert_key(self) -> str:
+        """Schlüssel des Servers in der Liste der gemerkten Zertifikate."""
+        u = urlsplit(self.params["endpoint"].strip())
+        return f"{(u.hostname or '').lower()}:{u.port or 4840}"
+
+    def _remember_cert(self):
+        """Neues Zertifikat merken, aber erst nach erfolgreicher Anmeldung."""
+        if self._fp:
+            from .. import store
+            store.set_setting(TOFU_KEY, {**(store.get_setting(TOFU_KEY, {}) or {}), self._cert_key(): self._fp})
+            self._fp = ""
 
     def disconnect(self):
         if self.client is not None:
@@ -198,16 +243,21 @@ class OpcUaPlugin(ConnectionPlugin):
         from asyncua import ua
         start = (self.params.get("browse_start") or "").strip()
         root = self.client.get_node(ua.NodeId.from_string(start)) if start else self.client.get_objects_node()
-        items, seen = [], set()
+        items, seen, end = [], set(), time.monotonic() + BROWSE_S
+
+        def full():   # auch Knoten ohne Wert zählen, sonst hält ein Server mit endlosen Ordnern die Suche am Laufen
+            return len(items) >= MAX_BROWSE or len(seen) >= MAX_NODES or time.monotonic() > end
 
         def walk(node, path, depth):
-            if depth > 8 or len(items) >= MAX_BROWSE:
+            if depth > 8 or full():
                 return
             try:
                 refs = node.get_children_descriptions()
             except Exception:
                 return
             for r in refs:
+                if full():
+                    return
                 nid = r.NodeId.to_string()
                 if nid in seen:
                     continue

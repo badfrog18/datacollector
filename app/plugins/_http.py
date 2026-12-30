@@ -6,7 +6,7 @@ import re
 import time
 from urllib.parse import urlsplit
 
-from .mqtt import _leaves, convert, json_path
+from .mqtt import MAX_PATH, _leaves, convert, json_path
 
 MAX_BROWSE = 3000
 MAX_RESPONSE = 32 * 1048576   # größte Antwort, entpackt; Home Assistant liefert alle Zustände auf einmal (einige MB)
@@ -90,6 +90,10 @@ def session(params: dict, auth_mode: str | None = None):
     for line in str(params.get("headers") or "").splitlines():
         if ":" in line:
             k, v = line.split(":", 1)
+            if k.strip().lower() in ("x-forwarded-for", "x-forwarded-proto", "forwarded"):
+                # Der Collector glaubt diesen Angaben von der eigenen Maschine: Über eine Verbindung zu sich selbst
+                # ließe sich sonst die Absenderadresse für Sperren und Protokoll fälschen.
+                raise ValueError(f"Header „{k.strip()}“ ist nicht erlaubt")
             s.headers[k.strip()] = v.strip()
             s.secret_headers += (k.strip(),)
     return s
@@ -169,6 +173,8 @@ def leaves_items(doc, make_params, prefix_label=""):
     items = []
     if isinstance(doc, (dict, list)):
         for path, val in _leaves(doc):
+            if len(path) > MAX_PATH:
+                continue
             if isinstance(val, (int, float, bool)) or (isinstance(val, str) and len(val) < 60):
                 items.append({"name": path.replace("[", "_").replace("]", "").replace(":", "_"),
                               "label": f"{prefix_label}{path}", "info": str(val)[:40], "params": make_params(path)})

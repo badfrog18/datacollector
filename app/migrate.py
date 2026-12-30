@@ -34,6 +34,8 @@ MARKS = "migration_marks"    # Einstellung: {Quelle+Ziel: {"from", "until"}} = f
 DAY = 86400
 MIN_STEP = 60                # kleinster Abschnitt (s)
 MAX_ROWS = 150_000           # so viele Werte je Abschnitt (Arbeitsspeicher)
+MAX_SECTION = 3_000_000      # Obergrenze auch beim kleinsten Abschnitt (50.000 Werte je Sekunde)
+MAX_TEXT = 256 * 1048576     # Zeichen aller Texte eines Abschnitts
 MARGIN_S = 60                # jüngste Werte auslassen: Sie stehen evtl. noch im Speicherpuffer des Ziels
 OVERLAP_S = 3600             # der nächste Lauf prüft die letzte Stunde noch einmal (verspätet geschriebene Werte)
 RETRIES = 8                  # Versuche je Abschnitt, dann bricht der Auftrag mit Fehler ab
@@ -370,6 +372,13 @@ def _copy(source, tgt, names, a: float, b: float, expected: int, most: int) -> d
     def limit(n):   # der Abschnitt liegt im Speicher; die Zahl der Werte bestimmt die Gegenstelle
         if n > 2 * most + MAX_ROWS:
             raise RuntimeError("Die Datenbank liefert viel mehr Werte, als sie gezählt hat")
+        if n > MAX_SECTION or text > MAX_TEXT:
+            raise RuntimeError("Zu viele Daten in einem Abschnitt für die Übernahme")
+
+    def inside(ts):   # Zeitpunkte bestimmt die Gegenstelle; andere als gefragt überschrieben fremde Werte (1 s Rundung)
+        if not a * 1000 - 1000 <= ts <= b * 1000 + 1000:
+            raise RuntimeError("Die Datenbank liefert Werte außerhalb des gefragten Zeitraums")
+    text = 0
     names._live()
     have, types, keys = set(), {}, {}
     for ts, meas, conn, field, val, tags, _ in tgt.values(a, b):
@@ -379,6 +388,7 @@ def _copy(source, tgt, names, a: float, b: float, expected: int, most: int) -> d
             k = keys[sk] = tgt.key(meas, conn, field, tags)
         have.add((ts, k))
         limit(len(have))
+        text += len(val) if isinstance(val, str) else 0
         types.setdefault((meas, field), set()).add(type(val))
     tgt.prepare(types)
     new, read, unfit, why = [], 0, 0, None
@@ -386,6 +396,8 @@ def _copy(source, tgt, names, a: float, b: float, expected: int, most: int) -> d
     for ts, meas, conn, field, val, raw_tags, unit in source.values(a, b):
         read += 1
         limit(read)
+        inside(ts)
+        text += len(val) if isinstance(val, str) else 0
         sk = (meas, conn, field, raw_tags, unit)
         hit = series.get(sk)
         if hit is None:

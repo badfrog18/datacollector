@@ -49,6 +49,7 @@ async def lifespan(app):
     manager.start_all()
     watch.monitor.start()
     store.secure_files()
+    auth.sync_env_admin()
     auth.announce_setup()
     updates.start(VERSION)
     backup.start(VERSION)

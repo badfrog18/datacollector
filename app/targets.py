@@ -12,12 +12,14 @@ Ein Datensatz (Record) ist neutral:
 from __future__ import annotations
 
 import collections
+import contextlib
 import datetime as dt
 import os
 import json
 import logging
 import math
 import re
+import socket
 import threading
 import time
 
@@ -191,6 +193,12 @@ class Target:
 
 
 # ================================================================== InfluxDB
+def _lp(s) -> str:
+    """Name für Line Protocol: Ein Backslash vor einem Trennzeichen oder am Ende ist dort nicht darstellbar. Die ganze
+    Anfrage würde abgelehnt, mit den Werten aller Verbindungen."""
+    return re.sub(r"\\(?=[,= ]|$)", "/", _clean(str(s)))
+
+
 class InfluxTarget(Target):
     type_id = "influxdb"
     label = "InfluxDB 2.x"
@@ -220,13 +228,13 @@ class InfluxTarget(Target):
         unit_tag = bool(self.params.get("unit_tag"))
         for r in records:
             # _clean: Ein einzelnes Surrogat ließe sich nicht als UTF-8 senden und blockierte den ganzen Puffer
-            p = Point(_clean(str(r["measurement"])))
+            p = Point(_lp(r["measurement"]))
             for k, v in r["tags"].items():
-                p.tag(_clean(str(k)), _clean(v) if isinstance(v, str) else v)
+                p.tag(_lp(k), _lp(v) if isinstance(v, str) else v)
             if unit_tag and r.get("unit") and "unit" not in r["tags"]:   # eigener Tag „unit“ hat Vorrang
-                p.tag("unit", _clean(str(r["unit"])))
+                p.tag("unit", _lp(r["unit"]))
             for k, v in r["fields"].items():
-                p.field(_clean(str(k)), _clean(v) if isinstance(v, str) else v)
+                p.field(_lp(k), _clean(v) if isinstance(v, str) else v)
             pts.append(p.time(r["ts_ms"], WritePrecision.MS))
         try:
             # Client je Ziel wiederverwenden (Keep-Alive statt neuer TCP-Verbindung je Stapel)
@@ -236,7 +244,18 @@ class InfluxTarget(Target):
             self._wapi.write(bucket=self.params["bucket"].strip(), org=(self.params.get("org") or "").strip(),
                              record=pts, write_precision=WritePrecision.MS)
         except ApiException as e:
-            if e.status in (400, 422):
+            if e.status == 413 and len(records) > 1:   # Anfrage zu groß: in Hälften noch einmal
+                mid = len(records) // 2
+                rejected = None
+                for part in (records[:mid], records[mid:]):
+                    try:
+                        self.write(part)
+                    except DataRejected as x:
+                        rejected = x
+                if rejected is not None:
+                    raise rejected from None
+                return
+            if e.status in (400, 413, 422):
                 raise DataRejected(f"({e.status}) {_api_msg(e)}")
             self.close()
             raise RuntimeError(f"({e.status}) {_api_msg(e)}")
@@ -266,10 +285,10 @@ class InfluxTarget(Target):
         Speicher-Engine rechnet (Pushdown, ~100x schneller). Scheitert das an Text- oder Bool-Feldern, fragt
         _typed() diese Felder einzeln mit numeric=True ab (Text fällt weg, Bool wird 0/1)."""
         fs = self._fs
-        flt = " or ".join(f"r._field == {fs(f)}" for f in fields)
+        flt = " or ".join(f"r._field == {fs(_lp(f))}" for f in fields)
         q = f"""from(bucket: {fs(self.params['bucket'].strip())})
   |> range(start: {int(start)}, stop: {int(end) + 1})
-  |> filter(fn: (r) => r._measurement == {fs(measurement)} and r.connection == {fs(connection)} and ({flt}))"""
+  |> filter(fn: (r) => r._measurement == {fs(_lp(measurement))} and r.connection == {fs(_lp(connection))} and ({flt}))"""
         if numeric:
             q += """
   |> filter(fn: (r) => types.isType(v: r._value, type: "float") or types.isType(v: r._value, type: "int") or types.isType(v: r._value, type: "bool"))
@@ -288,6 +307,7 @@ class InfluxTarget(Target):
         known = time.time() - 86400          # nach einem Tag neu probieren (Feldtyp kann sich ändern)
         slow = [f for f in fields if _SLOW_FIELDS.get((*base, f), 0) > known]
         fast = [f for f in fields if f not in slow]
+        new_slow = []
         with self._client(timeout=30000) as c:
             qa = c.query_api()
 
@@ -308,9 +328,7 @@ class InfluxTarget(Target):
                             if e2.status in (401, 403, 404):
                                 raise
                             slow.append(f)
-                            if len(_SLOW_FIELDS) > 10000:
-                                _SLOW_FIELDS.clear()
-                            _SLOW_FIELDS[(*base, f)] = time.time()
+                            new_slow.append(f)
             if slow and bools:
                 self.check_deadline()
                 try:
@@ -322,6 +340,11 @@ class InfluxTarget(Target):
             if slow:
                 self.check_deadline()
                 run(slow, True)
+        # Erst merken, wenn der langsame Weg ging: Sonst lag es an der Abfrage und nicht am Feldtyp
+        if len(_SLOW_FIELDS) > 10000:
+            _SLOW_FIELDS.clear()
+        for f in new_slow:
+            _SLOW_FIELDS[(*base, f)] = time.time()
 
     @staticmethod
     def _series_key(rec):
@@ -1509,9 +1532,42 @@ def pg_connect(p: dict, timeout: int, **kw):
         raise
 
 
+@contextlib.contextmanager
+def pg_limit(conn, seconds: float):
+    """Verbindung nach Ablauf der Frist trennen. psycopg wartet ohne Ende auf einen Server, der nicht mehr antwortet, und
+    statement_timeout setzt nur der Server selbst durch. conn: Funktion, die die aktuelle Verbindung liefert."""
+    lock, done = threading.Lock(), [False]
+
+    def cut():
+        with lock:   # nicht mehr trennen, wenn die Abfrage gerade fertig wurde
+            c = conn()
+            if done[0] or c is None:
+                return
+            try:
+                s = socket.fromfd(c.fileno(), socket.AF_INET, socket.SOCK_STREAM)
+                try:
+                    s.shutdown(socket.SHUT_RDWR)
+                finally:
+                    s.close()
+            except Exception:
+                pass
+    t = threading.Timer(seconds, cut)
+    t.daemon = True
+    t.start()
+    try:
+        yield
+    finally:
+        with lock:
+            done[0] = True
+        t.cancel()
+
+
 PG_CLEARTEXT = ("Der Server verlangt das Passwort im Klartext, sein Zertifikat wird aber nicht geprüft. Bitte SSL auf "
                 "„verify-full“ oder „verify-ca“ stellen (mit CA-Datei) oder die Anmeldung am Server auf SCRAM umstellen "
                 "(pg_hba.conf: scram-sha-256)")
+
+
+PG_WRITE_S = 300   # ein Stapel; Anlegen von Tabellen und Indizes eingeschlossen
 
 
 class PostgresTarget(SqlTarget):
@@ -1537,6 +1593,26 @@ class PostgresTarget(SqlTarget):
 
     def _open(self):
         return pg_connect(self.params, 10)
+
+    def _write_once(self, records):
+        with pg_limit(lambda: self.conn, PG_WRITE_S):
+            super()._write_once(records)
+
+    def history(self, *a, **kw):
+        with pg_limit(lambda: self.conn, self.read_timeout_s + 15):
+            return super().history(*a, **kw)
+
+    def extremes(self, *a, **kw):
+        with pg_limit(lambda: self.conn, self.read_timeout_s + 15):
+            return super().extremes(*a, **kw)
+
+    def stored_fields(self, *a, **kw):
+        with pg_limit(lambda: self.conn, 2 * self.read_timeout_s + 15):
+            return super().stored_fields(*a, **kw)
+
+    def size(self):
+        with pg_limit(lambda: self.conn, self.read_timeout_s + 15):
+            return super().size()
 
     def _ts(self, ts_ms):
         """Zeitpunkt mit Zeitzone, weil die Spalte TIMESTAMPTZ ist."""

@@ -8,7 +8,7 @@ import csv
 import io
 import logging
 import re
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
@@ -23,6 +23,8 @@ from . import common, dbquery
 log = logging.getLogger("datacollector")
 
 router = APIRouter()
+
+MAX_BULK = 20_000   # Variablen je Aufruf
 
 
 class MeterIn(BaseModel):
@@ -116,7 +118,7 @@ def create_var(cid: int, v: VariableIn, request: Request):
 
 
 @router.post("/api/connections/{cid}/variables/bulk")
-def create_vars_bulk(cid: int, items: list[VariableIn], request: Request):
+def create_vars_bulk(cid: int, items: Annotated[list[VariableIn], PField(max_length=MAX_BULK)], request: Request):
     """Mehrere Variablen anlegen (z. B. aus der Suche). Fehlerhafte werden übersprungen und gemeldet."""
     ctype = common.conn_or_404(cid)["type"]
     common.sql_guard(request, ctype)
@@ -168,7 +170,7 @@ def meter_reset(vid: int, request: Request):
 
 
 class BulkUpdate(BaseModel):
-    ids: list[int]
+    ids: list[int] = PField(max_length=MAX_BULK)
     set: dict[str, Any] = {}      # enabled, scale, offset, measurement, tags, write, params (teilweise), interval_s
     delete: bool = False
 
@@ -179,7 +181,7 @@ def bulk_update_vars(cid: int, b: BulkUpdate, request: Request):
     c_type = common.conn_or_404(cid)["type"]
     common.sql_guard(request, c_type)
     own = {v["id"]: v for v in store.list_variables(cid)}
-    ids = [i for i in b.ids if i in own]
+    ids = [i for i in dict.fromkeys(b.ids) if i in own]
     try:
         unit_set = units.clean(b.set["unit"]) if "unit" in b.set and not b.delete else ""
     except ValueError as e:
@@ -271,7 +273,7 @@ async def ets_import(cid: int, request: Request, filename: str = ""):
             raise HTTPException(413, "Datei zu groß (max. 60 MB)")
     pw = request.headers.get("x-ets-password", "")
     try:
-        entries = await run_in_threadpool(_ets.parse, bytes(raw), filename[:200], pw)
+        entries = await common.run_probe(_ets.parse, bytes(raw), filename[:200], pw)
     except _ets.PasswordNeeded as e:
         return {"ok": False, "password_needed": True, "error": str(e)}
     except _ets.EtsError as e:

@@ -54,6 +54,7 @@ def _convert(val, dtype):
     return val.prettyPrint()
 
 
+TXT_MAX = 200
 _OID = re.compile(r"\d+(\.\d+)+")
 
 
@@ -258,7 +259,7 @@ class SnmpPlugin(ConnectionPlugin):
     def _txt(v):
         """Wert als Text, leer wenn er fehlt."""
         try:
-            return str(_convert(v, "text"))
+            return str(_convert(v, "text"))[:TXT_MAX]   # der Text steckt danach in vielen Einträgen
         except Exception:
             return ""
 

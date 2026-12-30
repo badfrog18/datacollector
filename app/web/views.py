@@ -11,15 +11,17 @@ from . import dbquery, fastjson, guard
 
 router = APIRouter()
 
+MAX_VIEWS = 1000
+
 
 class ViewItem(BaseModel):
-    c: str          # Verbindung
-    m: str          # Measurement
-    f: str          # Variable (Feld)
+    c: str = PField(max_length=500)   # Verbindung
+    m: str = PField(max_length=500)   # Measurement
+    f: str = PField(max_length=1000)  # Variable (Feld)
 
 
 class ViewIn(BaseModel):
-    name: str
+    name: str = PField(max_length=200)
     target: int
     items: list[ViewItem] = PField(min_length=1, max_length=8)
     range_s: int = PField(86400, ge=60, le=10 * 366 * 86400)
@@ -41,7 +43,10 @@ def _check_view(v: ViewIn, vid=None):
         raise HTTPException(400, "Name eingeben")
     if not store.get_target(v.target):
         raise HTTPException(400, "Datenbank nicht gefunden")
-    for x in auth.list_views():
+    views = auth.list_views()
+    if vid is None and len(views) >= MAX_VIEWS:   # jeder Aufruf der Seite lädt alle
+        raise HTTPException(400, f"Höchstens {MAX_VIEWS} Ansichten")
+    for x in views:
         if x["name"].lower() == v.name.strip().lower() and x["id"] != vid:
             raise HTTPException(400, "Eine Ansicht mit diesem Namen gibt es schon")
 

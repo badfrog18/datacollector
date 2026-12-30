@@ -52,7 +52,8 @@ def save_device_template(cid: int, b: TemplateFromConn):
     c = common.conn_or_404(cid)
     vs = store.list_variables(cid)
     if b.ids:
-        vs = [v for v in vs if v["id"] in set(b.ids)]
+        ids = set(b.ids)
+        vs = [v for v in vs if v["id"] in ids]
     if not vs:
         raise HTTPException(400, "Keine Variablen für die Vorlage")
     try:

@@ -213,12 +213,12 @@ class SqlPlugin(ConnectionPlugin):
         cur = self.conn.cursor()
         try:
             cur.execute(self.browse_sql)
-            rows = cur.fetchall()
+            rows = cur.fetchmany(5000)
         finally:
             cur.close()
             self.conn.rollback()
         items = []
-        for schema, table, col, typ in rows[:5000]:
+        for schema, table, col, typ in rows:
             items.append({
                 "name": f"{table}.{col}",
                 "label": f"{schema}.{table}.{col}",

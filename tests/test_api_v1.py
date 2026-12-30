@@ -180,13 +180,12 @@ def test_rights(env):
     assert c.get("/api/export", headers=bearer(te)).status_code == 403
 
 
-def test_wrong_tokens_lock_ip(env):
+def test_wrong_tokens_do_not_lock_others(env):
+    """Raten ist bei 256 Bit aussichtslos; eine Sperre je Adresse träfe nur die anderen hinter demselben Proxy."""
     c, _, ids = env
     tok, _ = apitokens.create(ids["admin"], "x")
     for _ in range(20):
         assert c.get("/api/v1/info", headers=bearer("dct_falsch")).status_code == 401
-    assert c.get("/api/v1/info", headers=bearer(tok)).status_code == 401              # gesperrt
-    auth._FAILS.clear()
     assert c.get("/api/v1/info", headers=bearer(tok)).status_code == 200
 
 

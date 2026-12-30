@@ -2045,5 +2045,6 @@
  "Typ geändert – bitte Passwort/Token aus Sicherheitsgründen neu eingeben": "Type changed – for security reasons please enter the password/token again",
  "Abfrage nicht eindeutig lesbar (Anführungszeichen, Backslash oder Kommentar prüfen)": "Query cannot be parsed unambiguously (check quotes, backslash or comment)",
  "Nachricht zu groß ({0} Byte, höchstens {1})": "Message too large ({0} bytes, at most {1})",
- "Import abgelehnt, nichts geändert – {0}": "Import rejected, nothing changed – {0}"
+ "Import abgelehnt, nichts geändert – {0}": "Import rejected, nothing changed – {0}",
+ "Der Server verlangt das Passwort im Klartext, sein Zertifikat wird aber nicht geprüft. Bitte SSL auf „verify-full“ oder „verify-ca“ stellen (mit CA-Datei) oder die Anmeldung am Server auf SCRAM umstellen (pg_hba.conf: scram-sha-256)": "The server requests the password in clear text, but its certificate is not verified. Please set SSL to “verify-full” or “verify-ca” (with a CA file) or switch the server to SCRAM authentication (pg_hba.conf: scram-sha-256)"
 }

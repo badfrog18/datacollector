@@ -174,6 +174,7 @@ SELECT zeit, leistung, energie_heute FROM pv ORDER BY zeit DESC LIMIT 10;
 ### PostgreSQL
 
 * *SSL* `verify-full` (with CA file) verifies certificate and server name.
+* If the server requests the password in clear text (`password`, `ldap`, `pam` or `radius` in `pg_hba.conf`), the collector only connects with `verify-ca` or `verify-full`. `scram-sha-256` and `md5` work with any setting.
 
 <!-- AUTO:target:postgres -->
 **PostgreSQL** – Row format (one row per value) or column format (one column per variable), in one table or one table per measurement. Missing tables/columns are created automatically.

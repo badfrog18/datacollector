@@ -4,6 +4,12 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+### BREAKING
+- **PostgreSQL und TimescaleDB: kein Klartext-Passwort ohne geprüftes Zertifikat.** Verlangt der Server das Passwort im Klartext, verbindet der Collector nur noch mit SSL `verify-ca` oder `verify-full`, als Datenbank und als Quelle. Sonst könnte sich ein Rechner im Netz als Datenbank ausgeben und das Passwort abfragen.
+  - **Betroffen** sind nur Server, die in `pg_hba.conf` für den Collector `password`, `ldap`, `pam` oder `radius` eintragen, bei SSL `disable`, `prefer` oder `require`. `scram-sha-256` (Standard seit PostgreSQL 14) und `md5` laufen unverändert weiter, auch ohne TLS.
+  - **Umstellen:** Zertifikat der CA (oder das selbstsignierte des Servers) als PEM in den Datenordner legen, unter *CA-Zertifikat (Datei)* eintragen und SSL auf `verify-ca` oder `verify-full` stellen. Oder am Server `password` durch `scram-sha-256` ersetzen und das Passwort des Benutzers neu setzen. Bis dahin puffert der Collector die Werte, die Fehlermeldung nennt beide Wege.
+  - REST-API und MCP sind unverändert.
+
 ### Sicherheit
 Befunde aus einem Scan vom 30.12.2026, gegen v0.32.0 nachgeprüft (kein kritischer oder hoher, 3 × mittel, 3 × niedrig behoben). REST-API und MCP behalten ihre Aufrufe und Formate; die Korrekturen gelten dort mit.
 - **Gespeicherte Passwörter beim Wechsel des Typs (mittel):** Wer den Typ einer Verbindung oder Datenbank ändert, muss das Passwort neu eingeben. Bisher konnte ein Bearbeiter z. B. MQTT auf Modbus TCP umstellen und bekam das gespeicherte Passwort im Klartext angezeigt. Passwörter, die von einem früheren Typ übrig sind, werden jetzt ebenfalls maskiert.

@@ -1,7 +1,7 @@
 """SQL-Datenquellen: Microsoft SQL Server, MariaDB/MySQL, PostgreSQL."""
 from __future__ import annotations
 
-from .base import Field, safe_path
+from .base import Field
 from ._sql import SqlPlugin, sql_fields
 
 NUMERIC_HINT = "nur Spalten mit Zahlen-/Bool-Typ"
@@ -97,11 +97,7 @@ class PostgresPlugin(SqlPlugin):
         ORDER BY table_schema, table_name, ordinal_position"""
 
     def _open(self):
-        import psycopg
-        p = self.params
-        t = int(p.get("timeout") or 10)
-        return psycopg.connect(host=p["host"], port=int(p.get("port") or 5432), dbname=p["database"],
-                               user=p["user"], password=p.get("password") or "", connect_timeout=t,
-                               sslmode=p.get("sslmode") or "prefer",
-                               **({"sslrootcert": safe_path(p["ssl_ca"])} if p.get("ssl_ca") else {}),
-                               options=f"-c statement_timeout={t * 1000} -c default_transaction_read_only=on")
+        from ..targets import pg_connect
+        t = int(self.params.get("timeout") or 10)
+        return pg_connect(self.params, t,
+                          options=f"-c statement_timeout={t * 1000} -c default_transaction_read_only=on")

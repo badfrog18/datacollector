@@ -172,6 +172,7 @@ SELECT zeit, leistung, energie_heute FROM pv ORDER BY zeit DESC LIMIT 10;
 ### PostgreSQL
 
 * *SSL* `verify-full` (mit CA-Datei) prüft Zertifikat und Servernamen.
+* Verlangt der Server das Passwort im Klartext (`password`, `ldap`, `pam` oder `radius` in `pg_hba.conf`), verbindet der Collector nur mit `verify-ca` oder `verify-full`. `scram-sha-256` und `md5` gehen mit jeder Einstellung.
 
 <!-- AUTO:target:postgres -->
 **PostgreSQL** – Zeilenformat (eine Zeile pro Wert) oder Spaltenformat (eine Spalte pro Variable), in eine Tabelle oder eine Tabelle je Measurement. Fehlende Tabellen/Spalten werden automatisch angelegt.

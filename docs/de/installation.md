@@ -24,6 +24,7 @@ Dann **Docker → Container hinzufügen → Vorlage „Datencollector“**, Port
 * **Update:** Docker-Reiter → *Nach Updates suchen* → *Update anwenden*. Danach die Oberfläche mit Strg+F5 neu laden.
 * **USB-Geräte** (RS485-Adapter, Lesekopf): in der Vorlage *Add another Path, Port, Variable, Label or Device* → *Device* → z. B. `/dev/serial/by-id/usb-…`.
 * **Sicherungen auf eine andere Freigabe:** unter *Show more settings* den **Backup folder** ändern, siehe [Konfig-Sicherung](backup.md).
+  Rechte und Besitzer dieses Ordners passt der Start nur an, wenn er leer ist oder nur Sicherungen des Collectors enthält.
 * **KNX-Routing, KEBA (UDP 7090):** Netzwerktyp *Host* verwenden (siehe [KNX](connections/knx.md), [Energie](connections/energy.md)).
 
 ## Docker / Docker Compose
@@ -42,7 +43,7 @@ Ein Beispiel für Compose liegt im Repository (`docker-compose.yml`). Das Image 
 |---|---|---|
 | `TZ` | `Europe/Berlin` | Zeitzone (wichtig für Tages-/Monatsgrenzen bei Zählern) |
 | `HTTPS` | `0` | `1` = HTTPS mit selbstsigniertem Zertifikat, oder `TLS_CERT`/`TLS_KEY` |
-| `WEBUI_USER` / `WEBUI_PASSWORD` | – | Notfall-Admin, funktioniert immer. Leer lassen, wenn nicht gebraucht |
+| `WEBUI_USER` / `WEBUI_PASSWORD` | – | Notfall-Admin, funktioniert immer. Geändert oder entfernt gilt das alte Passwort ab dem nächsten Start nicht mehr ([Benutzer](users.md#notfall-zugang-und-passwort-vergessen)). Leer lassen, wenn nicht gebraucht |
 | `SESSION_HOURS` | `12` | Abmeldung nach so vielen Stunden ohne Nutzung |
 | `BUFFER_MAX_MB` | `3072` | Puffer je Datenbank bei Ausfall |
 | `INTERNAL_DB` | `1` | `0` = bei Neuinstallation keine [interne Datenbank](databases.md#interne-datenbank-sqlite) anlegen |
@@ -64,6 +65,7 @@ Ein Beispiel für Compose liegt im Repository (`docker-compose.yml`). Das Image 
 
 * Daten und Log: `%LOCALAPPDATA%\Datencollector`, als Dienst `%ProgramData%\Datencollector`.
 * **Windows-Dienst / Server ohne Anmeldung:** Tray-Menü oder `Datencollector.exe --service-install` (als Administrator). Mit Domänenkonto: `--service-user FIRMA\svc-collector` (Passwort wird abgefragt) oder gMSA `--service-user FIRMA\gmsa-collector$`. Entfernen mit `--service-remove`.
+* Gehört `%ProgramData%\Datencollector` vor der ersten Dienst-Installation einem anderen Benutzer und enthält Dateien, bricht die Installation ab.
 * Beendet sich der Dienst beim Start mit einem Fehler, startet Windows ihn nach 5 Sekunden neu; der Grund steht in `datacollector.log`. Bereits installierte Dienste bekommen das erst nach erneutem `--service-install`.
 * **Zugriff aus dem Netzwerk** (z. B. für Betrachter): Reiter *Benutzer → Web-Zugang im Netzwerk* einschalten, Port wählen, Programm/Dienst neu starten, Firewall-Regel laut Hinweis anlegen.
 * Weitere Parameter: `--minimized`, `--no-window`, `--data <Ordner>`, `--port <Nr>`, `--set-password <benutzer> <passwort>`.

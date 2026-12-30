@@ -6,6 +6,8 @@ Universal adapter for anything that delivers values as JSON over HTTP (inverter 
 * Per variable: an optional **path** (appended to the base URL, or a full URL of its own; authentication, extra headers, method and body only apply to the base URL's host – a full URL on another host is fetched via GET without authentication) and a **JSON path** like `data.power` or `sensors[0].value`. If the URL returns only a number, leave the JSON path empty.
 * Each distinct URL is fetched only once per cycle. **Search variables** lists all values of the base URL.
 * HTTPS certificates are verified; this can be turned off with *Verify TLS certificate: no* (only in your own network).
+* The headers `X-Forwarded-For`, `X-Forwarded-Proto` and `Forwarded` are not allowed; the connection reports an error.
+* A response may be at most 32 MB unpacked.
 
 ## Example
 

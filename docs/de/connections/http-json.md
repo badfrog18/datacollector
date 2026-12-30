@@ -6,6 +6,8 @@ Universeller Adapter für alles, was Werte als JSON über HTTP liefert (Wechselr
 * Pro Variable: optionaler **Pfad** (wird an die Basis-URL angehängt oder ist eine eigene volle URL; Anmeldung, zusätzliche Header, Methode und Body gelten nur für den Host der Basis-URL – eine volle URL auf einen anderen Host wird ohne Anmeldung per GET abgefragt) und **JSON-Pfad** wie `data.power` oder `sensors[0].value`. Liefert die URL nur eine Zahl, JSON-Pfad leer lassen.
 * Jede verschiedene URL wird pro Zyklus nur einmal abgerufen. **Variablen suchen** listet alle Werte der Basis-URL.
 * HTTPS-Zertifikate werden geprüft; abschaltbar mit *TLS-Zertifikat prüfen: nein* (nur im eigenen Netz).
+* Die Header `X-Forwarded-For`, `X-Forwarded-Proto` und `Forwarded` sind nicht erlaubt, die Verbindung meldet sonst einen Fehler.
+* Eine Antwort darf entpackt höchstens 32 MB groß sein.
 
 ## Beispiel
 

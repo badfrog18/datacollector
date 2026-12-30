@@ -3,7 +3,7 @@
 Echt getestet mit UniFi UDM Pro SE.
 
 * v1, v2c (Community) und v3 (Benutzer, SHA/SHA-256/SHA-512/MD5, AES/DES).
-* Variable = **OID**, z. B. `1.3.6.1.2.1.1.3.0` (Laufzeit), `1.3.6.1.2.1.2.2.1.10.1` (empfangene Bytes Port 1), USV: `1.3.6.1.2.1.33.1.2.4.0` (Akkuladung %).
+* Variable = **OID**, nur als Zahlen (Namen wie `sysUpTime.0` werden abgelehnt), z. B. `1.3.6.1.2.1.1.3.0` (Laufzeit), `1.3.6.1.2.1.2.2.1.10.1` (empfangene Bytes Port 1), USV: `1.3.6.1.2.1.33.1.2.4.0` (Akkuladung %).
 * **Variablen suchen** („Erkannte Messwerte“) zeigt nur brauchbare Werte, nach Gruppen:
   * **System:** Laufzeit, Name; bei Linux-Geräten (UniFi, NAS, Pi) Systemlast, CPU-Leerlauf, RAM.
   * **Ports** mit Namen (z. B. „eth8 (WAN)“), verbundene zuerst: Empfangen/Gesendet als **Datenrate in bit/s**, Status, Geschwindigkeit, Fehler.

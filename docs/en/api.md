@@ -13,7 +13,7 @@ Tab **Users → API tokens** (admins only):
 * Tokens of domain (AD) users stop working as soon as the account is blocked or removed in the domain ([Users](users.md)).
 * **Blocked** with a token: managing tokens and users, domain login, own password, downloading/uploading/restoring/deleting backups and backup settings.
 * **Read tokens** may only POST to history, consumption, views, dashboard sparklines, report rendering, downsampling preview, preview of copying old values (admins only) and `/mcp`. Tests, browsing and ETS import need a write token.
-* Changes made with a token are recorded in the audit log with the token name. 20 wrong tokens lock the IP for 5 min. Tokens revoked in the meantime stay invalid after restoring a backup.
+* Changes made with a token are recorded in the audit log with the token name. Wrong tokens do not lock an address (a token is too long to guess). Tokens revoked in the meantime stay invalid after restoring a backup.
 
 HTTP Basic (`-u user:password`) for scripts keeps working.
 
@@ -37,6 +37,8 @@ HTTP Basic (`-u user:password`) for scripts keeps working.
 | `GET /api/v1/consumption?connection=…&variable=…&period=tag` | consumption per `stunde`/`tag`/`woche`/`monat`/`jahr` (hour/day/week/month/year) from meter readings (max. 8 meters) |
 
 Database queries (`history`, `summary`, `stored`, `consumption`): at most 120 per token and minute (then 429), at most 3 at the same time per token and 8 in total (above that it waits up to 20 s, then 429 with `Retry-After`); one query may take 60 s at most (then 504). All endpoints are read-only.
+
+**Interface limits:** requests at most 16 MB, 1 MB for viewers, file uploads (backup, import, ETS) 70 MB; above that 413. At most 20,000 variables and 10,000 connections per bulk call (otherwise 422), at most 1,000 saved views. Tests and searches: 8 at once, 16 waiting, then 429 with `Retry-After`.
 
 Web UI (dashboards, not under `/api/v1`): `GET /api/changelog` returns the changes of the running version (editor and admin), `POST /api/dashboards/images` uploads a plant image (write token).
 

@@ -117,9 +117,19 @@ def resolve(var: dict) -> tuple[S7Address, str]:
     return addr, dtype
 
 
+def connection_lost(e: Exception) -> bool:
+    """Bedeutet der Fehler, dass die Verbindung zur SPS weg ist? Die Fehlerklassen von python-snap7 und s7commplus
+    erben nicht von OSError, und beide Bibliotheken bringen eigene gleichen Namens mit, daher der Vergleich am Namen.
+    Nach einem Timeout schließen beide die Sitzung, auch dann hilft nur neu verbinden."""
+    return isinstance(e, OSError) or any(c.__name__ in ("S7ConnectionError", "S7TimeoutError") for c in type(e).__mro__)
+
+
 def read_grouped(variables: list[dict], read_fn, max_span: int = 1024) -> dict:
     """Fasst Variablen je Bereich zu wenigen Blockzugriffen zusammen.
-    read_fn(area, db, start, size) -> bytes"""
+    read_fn(area, db, start, size) -> bytes
+
+    Ist die Verbindung weg, wirft die Funktion ConnectionError, damit der Collector neu verbindet. Als Fehler je
+    Variable bliebe die tote Verbindung sonst für immer stehen („Not connected“)."""
     results: dict = {}
     groups: dict = {}
     for v in variables:
@@ -142,6 +152,8 @@ def read_grouped(variables: list[dict], read_fn, max_span: int = 1024) -> dict:
                 for vid, addr, dtype in chunk:
                     results[vid] = decode(buf, addr.byte - start, dtype, addr.bit)
             except Exception as e:
+                if connection_lost(e):
+                    raise ConnectionError(f"Verbindung zur SPS verloren: {e}") from e
                 for vid, *_ in chunk:
                     results[vid] = e
         for item in items:

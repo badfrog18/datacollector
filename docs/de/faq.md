@@ -36,6 +36,9 @@ Ja, siehe [Alte Werte übernehmen](databases.md#alte-werte-ubernehmen).
 **Wann hatte eine Variable einen Fehler?**
 Unter **Diagnose → Fehler und Warnungen** steht es auch nach einem Neustart, siehe [Log](diagnostics.md#fehler-und-warnungen).
 
+**Im Verlauf ist eine Lücke. War es das Gerät oder die Datenbank?**
+Dafür in der Verbindung [Verbindungsstatus aufzeichnen](writing.md#verbindungsstatus-aufzeichnen) einschalten. Ein Datenbankausfall wird aus dem [Puffer](writing.md#puffer-bei-datenbank-ausfall) nachgeschrieben. Für die Vergangenheit hilft das [Log](diagnostics.md#fehler-und-warnungen).
+
 **Wie viele Variablen schafft der Collector?**
 Tausende; begrenzend sind meist das Gerät und das Abfrageintervall. Benachbarte Modbus-Register und OPC-UA-Knoten werden gebündelt gelesen.
 

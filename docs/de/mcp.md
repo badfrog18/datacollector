@@ -19,7 +19,7 @@ Läuft im selben Prozess (Docker und Windows-EXE), kein eigener Container nötig
 |---|---|
 | `info`, `list_connection_types` | Version, verfügbare Verbindungstypen mit Parametern |
 | `list_connections`, `get_connection` | Verbindungen (Passwörter, Tokens und Header-Werte maskiert) |
-| `list_variables`, `get_current_values` | Variablen und aktuelle Werte |
+| `list_variables`, `get_current_values` | Variablen und aktuelle Werte; `connection_status` kennzeichnet den [Verbindungsstatus](writing.md#verbindungsstatus-aufzeichnen) |
 | `get_summary` | Überblick über **alle** Variablen einer Verbindung in einem Aufruf: exaktes Min/Max mit Zeitpunkt, Mittel, Anzahl, bei Zählern `increase` (Standard 7 Tage, max. 200 Variablen) |
 | `list_stored_variables` | was zur Verbindung wirklich in der Datenbank liegt, auch gelöschte oder umbenannte Variablen (`configured: false`) |
 | `get_history` | Verlauf mit echtem Min/Max (mit Zeitpunkt), Mittel, erstem/letztem Wert und Anzahl (max. 10 Variablen, 1000 Punkte); `min_max=true` liefert `[Zeit, Mittel, Min, Max]`; `measurement` für Werte unter altem Namen |
@@ -27,11 +27,11 @@ Läuft im selben Prozess (Docker und Windows-EXE), kein eigener Container nötig
 | `list_databases`, `get_alarms`, `get_diagnostics` | Datenbanken (mit `usage`: Größe, Grenze, Wachstum, Puffer), Alarme, Diagnose |
 | `get_log` | [Log der Fehler und Warnungen](diagnostics.md#fehler-und-warnungen): welche Verbindung oder Variable wann ausgefallen ist, mit Beginn, Ende und Anzahl |
 | `get_migration` | Stand der [Übernahme alter Werte](databases.md#alte-werte-ubernehmen) (starten und anhalten kann nur ein Admin in der Oberfläche) |
-| `create_connection` ✎ | neue Verbindung (standardmäßig gestoppt) |
-| `update_connection` ✎ | nur angegebene Felder; Adresswechsel verlangt das Passwort neu |
+| `create_connection` ✎ | neue Verbindung (standardmäßig gestoppt), auf Wunsch mit `record_status` (Verbindungsstatus aufzeichnen) |
+| `update_connection` ✎ | nur angegebene Felder, auch `record_status`; Adresswechsel verlangt das Passwort neu |
 | `test_connection`, `browse_connection` ✎ | Verbindungstest, Variablen suchen |
 | `add_variables` ✎ | bis 200 Variablen mit allen Einstellungen der Oberfläche (auch Zähler, Schreibregel, Tags), vorhandene Namen werden übersprungen. Adressen werden vorher am Gerät geprüft (bisher S7CommPlus), unbekannte mit Grund übersprungen; ist das Gerät nicht erreichbar, wird angelegt und gewarnt (`check_addresses=false` schaltet die Prüfung ab) |
-| `update_variables` ✎ | Variablen ein-/ausschalten, umbenennen, Einheit, Faktor, Offset, Intervall, Adresse, Zählerart und -optionen, Schreibregel, Measurement und Tags ändern (kein Löschen; Umbenennen: Verlauf bleibt unter dem alten Namen) |
+| `update_variables` ✎ | Variablen ein-/ausschalten, umbenennen, Einheit, Faktor, Offset, Intervall, Adresse, Zählerart und -optionen, Schreibregel, Measurement und Tags ändern (kein Löschen; Umbenennen: Verlauf bleibt unter dem alten Namen; beim Verbindungsstatus nur Name, ein/aus, Einheit, Measurement und Tags) |
 | `reload_symbols` ✎ | Symboltabelle einer laufenden S7CommPlus-Verbindung neu laden (z. B. nach einem Download), ohne die Verbindung zu stoppen |
 | `list_dashboards`, `save_dashboard` ✎ | Dashboards lesen bzw. anlegen/ersetzen (gleiche Prüfung wie in der Oberfläche), kennen alle Kacheltypen; Kacheln behalten beim Ersetzen ihre `id`. Bilder hochladen geht nicht über MCP |
 

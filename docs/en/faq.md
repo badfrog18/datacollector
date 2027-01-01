@@ -36,6 +36,9 @@ Yes, see [Copying old values](databases.md#copying-old-values).
 **When did a variable have an error?**
 **Diagnostics → Errors and warnings** shows it even after a restart, see [log](diagnostics.md#errors-and-warnings).
 
+**There is a gap in the history. Was it the device or the database?**
+Switch on [Record connection status](writing.md#record-connection-status) in the connection. A database outage is written later from the [buffer](writing.md#buffer-when-a-database-is-down). For the past, the [log](diagnostics.md#errors-and-warnings) helps.
+
 **How many variables can the collector handle?**
 Thousands; the limit is usually the device and the polling interval. Neighbouring Modbus registers and OPC UA nodes are read in batches.
 

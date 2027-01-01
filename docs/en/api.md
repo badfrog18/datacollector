@@ -22,8 +22,8 @@ HTTP Basic (`-u user:password`) for scripts keeps working.
 | Endpoint | Content |
 |---|---|
 | `GET /api/v1/info` | version, authenticated user, token scope |
-| `GET /api/v1/connections` | connections with state |
-| `GET /api/v1/variables?connection=…` | variables (all or of one connection) |
+| `GET /api/v1/connections` | connections with state; `record_status` = the [connection status](writing.md#record-connection-status) is recorded |
+| `GET /api/v1/variables?connection=…` | variables (all or of one connection); `connection_status` = this variable is the connection status |
 | `GET /api/v1/values?connection=…&variable=…` | current values with unit and timestamp (`variable` repeatable) |
 | `GET /api/v1/values/{id}` | current value of one variable |
 | `GET /api/v1/alarms` | open limit alarms, anomalies and faults (connection, database, buffer, database almost full, backup) with stable key and start time; error texts masked |
@@ -39,6 +39,8 @@ HTTP Basic (`-u user:password`) for scripts keeps working.
 Database queries (`history`, `summary`, `stored`, `consumption`): at most 120 per token and minute (then 429), at most 3 at the same time per token and 8 in total (above that it waits up to 20 s, then 429 with `Retry-After`); one query may take 60 s at most (then 504). All endpoints are read-only.
 
 **Interface limits:** requests at most 16 MB, 1 MB for viewers, file uploads (backup, import, ETS) 70 MB; above that 413. At most 20,000 variables and 10,000 connections per bulk call (otherwise 422), at most 1,000 saved views. Tests and searches: 8 at once, 16 waiting, then 429 with `Retry-After`.
+
+Scripts with a write token switch the connection status with the field `record_status` of the internal connection endpoints (`/api/connections`, also in the bulk call); if it is omitted, it stays unchanged.
 
 Web UI (dashboards, not under `/api/v1`): `GET /api/changelog` returns the changes of the running version (editor and admin), `POST /api/dashboards/images` uploads a plant image (write token).
 

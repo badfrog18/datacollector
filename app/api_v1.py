@@ -86,6 +86,8 @@ class Connection(BaseModel):
     last_read: Optional[float] = Field(None, description="Unix time (s) of the last read cycle")
     measurement: str
     variables: int = Field(description="Number of configured variables")
+    record_status: bool = Field(False, description="Connection status is recorded as a variable of its own "
+                                                   "(1 = read in this cycle, 0 = reading not possible)")
 
 
 class Variable(BaseModel):
@@ -97,6 +99,7 @@ class Variable(BaseModel):
     unit: str = Field("", description="Unit, e.g. W, kWh, °C (empty = none)")
     measurement: str
     meter: Optional[str] = Field(None, description="Meter kind if the variable is a meter reading, else null")
+    connection_status: bool = Field(False, description="true = not read from the device, this is the recorded connection status (1/0)")
 
 
 class Value(BaseModel):
@@ -403,7 +406,7 @@ def connections():
                               running=bool(s.get("running")), state=s.get("state"), error=s.get("error"),
                               interval_s=c.get("interval_s"), last_read=s.get("last_read"),
                               measurement=c.get("measurement") or c["name"],
-                              variables=len(store.list_variables(c["id"]))))
+                              variables=len(store.list_variables(c["id"])), record_status=store.records_status(c["id"])))
     return out
 
 
@@ -416,7 +419,8 @@ def variables(connection: Optional[str] = Query(None, description="Connection id
         for v in store.list_variables(c["id"]):
             m = (v.get("meter") or {}).get("kind")
             out.append(Variable(id=v["id"], connection_id=c["id"], connection=c["name"], name=v["name"],
-                                enabled=bool(v["enabled"]), unit=unit_of(v), measurement=_meas(c, v), meter=m or None))
+                                enabled=bool(v["enabled"]), unit=unit_of(v), measurement=_meas(c, v), meter=m or None,
+                                connection_status=store.is_status(v)))
     return out
 
 

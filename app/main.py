@@ -30,7 +30,7 @@ log = logging.getLogger("datacollector")
 diag.install_log_handler()
 # Einzige Stelle für die Versionsnummer. Die GitHub Actions und der Android-Build lesen genau diese Zeile aus
 # app/main.py, deshalb nicht verschieben. Die Module in app/web holen sie über request.app.version.
-VERSION = "0.33.0"
+VERSION = "0.34.0"
 
 
 @asynccontextmanager

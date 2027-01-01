@@ -293,7 +293,7 @@ def _max_gap(conn: dict, var: dict, bucket: int, target: int) -> float | None:
     on_change, _, heartbeat = collector_mod.write_policy(conn, var)
     if on_change and heartbeat <= 0:
         return None
-    gap = max(3 * collector_mod.var_interval(conn, var), 2 * heartbeat if on_change else 0, 2 * bucket, 60)
+    gap = max(3 * collector_mod.record_interval(conn, var), 2 * heartbeat if on_change else 0, 2 * bucket, 60)
     if ((store.get_target(target) or {}).get("params") or {}).get("ret_enabled"):
         gap = max(gap, 2 * 3600)   # verdichtete Werte liegen bis zu einer Stunde auseinander
     return gap

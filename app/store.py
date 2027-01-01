@@ -188,6 +188,8 @@ def db():
                 _migrate_meter_units(_db)
             if "interval_s" not in vcols:  # Abfrageintervall je Variable, seit v0.28 (0 = wie Verbindung)
                 _db.execute("ALTER TABLE variables ADD COLUMN interval_s REAL NOT NULL DEFAULT 0")
+            if "kind" not in vcols:  # '' = vom Gerät gelesen, 'status' = Verbindungsstatus (1/0), seit v0.34
+                _db.execute("ALTER TABLE variables ADD COLUMN kind TEXT NOT NULL DEFAULT ''")
             if "period" not in [r["name"] for r in _db.execute("PRAGMA table_info(views)")]:  # Verbrauchsansicht, seit v0.22
                 _db.execute("ALTER TABLE views ADD COLUMN period TEXT NOT NULL DEFAULT ''")
             if "lang" not in [r["name"] for r in _db.execute("PRAGMA table_info(users)")]:  # Sprache, seit v0.21
@@ -304,7 +306,8 @@ def set_setting(key, value):
 # ---------- connections ----------
 CONN_COLS = ("name", "type", "enabled", "interval_s", "measurement", "tags", "params", "targets", "write")
 TARGET_COLS = ("name", "type", "enabled", "params")
-VAR_COLS = ("name", "enabled", "measurement", "tags", "scale", "offset", "params", "write", "meter", "unit", "interval_s")
+VAR_COLS = ("name", "enabled", "measurement", "tags", "scale", "offset", "params", "write", "meter", "unit", "interval_s",
+            "kind")
 
 
 def _prep(data, cols):
@@ -322,9 +325,15 @@ def _prep(data, cols):
                 v = 1 if v else 0
             elif k == "interval_s" and cols is VAR_COLS:
                 v = var_interval(v)
+            elif k == "kind":   # kommt beim Import aus einer fremden Datei
+                v = STATUS if v == STATUS else ""
             out[k] = v
     return out
 
+
+#: Art der Variable, die den Verbindungsstatus aufzeichnet. Sie wird nicht vom Gerät gelesen (collector.Worker).
+STATUS = "status"
+STATUS_NAME = "Verbindungsstatus"
 
 MAX_INTERVAL_S = 7 * 86400
 
@@ -442,10 +451,21 @@ def delete_target(tid):
 
 # ---------- variables ----------
 def list_variables(cid, only_enabled=False):
-    q = "SELECT * FROM variables WHERE connection_id=?" + (" AND enabled=1" if only_enabled else "") + " ORDER BY name"
+    return _list_variables(cid, " AND enabled=1" if only_enabled else "")
+
+
+def status_variables(cid) -> list[dict]:
+    """Aktive Variablen für den Verbindungsstatus. Eigene Abfrage, weil der Wächter sie bei jeder ausgefallenen Verbindung
+    jede Sekunde braucht: Alle Variablen zu kopieren, würde ihn bei großen Anlagen aufhalten."""
+    return _list_variables(cid, f" AND enabled=1 AND kind='{STATUS}'")
+
+
+def _list_variables(cid, where: str) -> list[dict]:
+    """Variablen einer Verbindung, zwischengespeichert bis zur nächsten Änderung. „where“ nur als fester Text."""
+    q = f"SELECT * FROM variables WHERE connection_id=?{where} ORDER BY name"
     with _lock:
         conn = db()
-        key = (cid, bool(only_enabled))
+        key = (cid, where)
         hit = _var_cache.get(key)
         if hit is None or hit[0] is not conn:
             hit = (conn, [_row(r) for r in conn.execute(q, (cid,)).fetchall()])
@@ -492,6 +512,40 @@ def delete_variable(vid):
         _drop_var_states([vid])
         db().commit()
         _vars_changed()
+
+
+def is_status(v: dict) -> bool:
+    """Zeichnet diese Variable den Verbindungsstatus auf?"""
+    return v.get("kind") == STATUS
+
+
+def device_variables(variables: list[dict]) -> list[dict]:
+    """Nur die Variablen, die vom Gerät kommen, ohne den Verbindungsstatus."""
+    return [v for v in variables if not is_status(v)]
+
+
+def records_status(cid) -> bool:
+    """Wird der Verbindungsstatus aufgezeichnet?"""
+    return bool(status_variables(cid))
+
+
+def set_record_status(cid, on: bool):
+    """Verbindungsstatus ein- oder ausschalten. Die Statusvariable selbst ist die Einstellung. Beim Ausschalten wird sie
+    nur deaktiviert, damit Alarme und Kacheln darauf erhalten bleiben."""
+    with _lock:
+        variables = list_variables(cid)
+        own = [v for v in variables if is_status(v)]
+        if on and not own:
+            names, name, n = {v["name"] for v in variables}, STATUS_NAME, 2
+            while name in names:
+                name, n = f"{STATUS_NAME}_{n}", n + 1
+            create_variable(cid, {"name": name, "enabled": True, "kind": STATUS})
+        elif on and not any(v["enabled"] for v in own):
+            update_variable(own[0]["id"], {"enabled": True})
+        elif not on:
+            for v in own:
+                if v["enabled"]:
+                    update_variable(v["id"], {"enabled": False})
 
 
 # ---------- Export / Import ----------

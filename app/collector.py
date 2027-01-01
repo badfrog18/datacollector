@@ -4,6 +4,7 @@ from __future__ import annotations
 import collections
 import logging
 import math
+import statistics
 import threading
 import time
 from datetime import datetime, timezone
@@ -24,6 +25,19 @@ VALUE_HOOKS: list = []
 # Zeitreihen anlegen. Gezählt werden alle Feldnamen, die eine Variable seit dem Start der Verbindung geliefert hat.
 MAX_FIELDS = 5000
 MAX_FIELD_NAME = 500
+
+
+# Verbindungsstatus (Variable mit kind "status"): höchstens ein Wert je Sekunde, und nach einem langen Timeout höchstens
+# so viele Nullen auf einmal nachtragen.
+STATUS_MIN_S = 1.0
+STATUS_MAX_FILL = 1000
+
+# Ein Lesevorgang ohne Antwort gilt nach HANG_S als hängend, bei langsamen Geräten erst nach dem Dreifachen der üblichen
+# Dauer. Der erste nach dem Verbinden und das Laden der Symboltabelle dürfen länger dauern.
+HANG_S = 5.0
+HANG_FIRST_S = 30.0
+HANG_LOADING_S = 60.0
+WATCH_S = 1.0
 
 
 def _finite(val):
@@ -85,6 +99,10 @@ class Worker:
         self.fields: dict[int, set] = {}  # vid -> bisher gelieferte Feldnamen (nur Structs/Arrays)
         self._fields_warned: set[int] = set()
         self.due: dict[int, float] = {}  # vid -> nächste fällige Abfrage (monotonic), Intervall je Variable
+        self._status: tuple[int, float] | None = None   # zuletzt geschriebener Verbindungsstatus (1/0, Zeitpunkt)
+        self._busy: dict | None = None   # laufendes plugin.read(): Beginn (mono, wall), schon gemeldet (hung)
+        self._first_read = True          # seit dem Verbinden noch nichts gelesen
+        self._watch_lock = threading.RLock()   # _busy und _status: Lese-Thread und Wächter
         self.hist = new_hist()  # Diagnose: Fehlerverlauf, Lesedauern, Neuverbindungen (vom Manager über Neustarts gehalten)
         self.plugin = None
 
@@ -101,6 +119,7 @@ class Worker:
         cls = REGISTRY[self.conn["type"]]
         self.plugin = cls(self.conn["params"])
         self.state["state"] = "verbinde"
+        self._first_read = True
         self.plugin.connect()
         try:
             self.state["info"] = self.plugin.info()
@@ -131,9 +150,12 @@ class Worker:
         interval = max(0.1, float(self.conn.get("interval_s") or 5))
         while not self._stop.is_set():
             if self.plugin is None:
+                started = time.time()
                 try:
                     self._connect()
                     backoff = 2
+                    if self._status and not self._status[0]:
+                        self._status_down(started)   # bis hierher ging das Lesen noch nicht
                 except Exception as e:
                     self._disconnect()
                     self.state.update(state="fehler", error=diag.redact(f"Verbindung: {e}"))
@@ -141,10 +163,11 @@ class Worker:
                     log.warning("[%s] Verbindungsfehler: %s (nächster Versuch in %ss)", self.conn["name"], diag.redact(e), backoff,
                                 extra=diag.IN_LOG)
                     self._problem(self.state["error"])
+                    self._status_down(started)
                     self._stop.wait(backoff)
                     backoff = min(backoff * 2, 60)
                     continue
-            t0 = time.monotonic()
+            t0, started = time.monotonic(), time.time()
             try:
                 did_read = self._cycle()
             except Exception as e:
@@ -155,6 +178,7 @@ class Worker:
                             extra=diag.IN_LOG)
                 self._problem(self.state["error"])
                 self._disconnect()
+                self._status_down(started)
                 # Pause, sonst wird das Gerät bei dauerhaftem Lesefehler im Dauerfeuer abgefragt
                 self._stop.wait(max(interval, read_backoff))
                 read_backoff = min(read_backoff * 2, 60)
@@ -176,6 +200,114 @@ class Worker:
             return
         eventlog.LOG.problem("verbindung", self.cid, self.conn["name"], msg, level="warn" if var else "error",
                              vid=var["id"] if var else None, variable=var["name"] if var else "")
+
+    def _read(self, flat_vars: list[dict]) -> dict:
+        """plugin.read(), vom Wächter beobachtet (watch)."""
+        with self._watch_lock:
+            self._busy = {"mono": time.monotonic(), "wall": time.time(), "hung": False}
+        try:
+            results = self.plugin.read(flat_vars)
+            self._first_read = False
+            return results
+        finally:
+            with self._watch_lock:   # danach ändert der Wächter den Zustand nicht mehr
+                self._busy = None
+
+    def _hang_limit(self) -> float:
+        """Ab wann (s) ein Lesevorgang als hängend gilt."""
+        if getattr(self.plugin, "loading", False):
+            return HANG_LOADING_S
+        ms = list(self.hist["read_ms"])
+        usual = 3 * statistics.median(ms) / 1000 if ms else 0   # Median: ein einzelner Hänger hebt die Grenze nicht
+        return max(HANG_FIRST_S if self._first_read else HANG_S, usual)
+
+    def watch(self):
+        """Jede Sekunde aus dem Wächter-Thread: hängendes Lesen gleich melden, statt auf das Zeitlimit zu warten (manche
+        Geräte antworten danach doch noch, dann gäbe es gar keine Meldung), und während eines Ausfalls den
+        Verbindungsstatus 0 fortschreiben."""
+        with self._watch_lock:
+            if self._stop.is_set():
+                return
+            b = self._busy
+            if b and not b["hung"]:
+                limit = self._hang_limit()
+                if time.monotonic() - b["mono"] > limit:
+                    b["hung"] = True
+                    msg = f"Lesen hängt: seit mehr als {limit:.0f} s keine Antwort"
+                    self.state.update(state="fehler", error=msg)
+                    note_error(self.hist, msg)
+                    log.warning("[%s] %s", self.conn["name"], msg, extra=diag.IN_LOG)
+                    self._problem(msg)
+                    self._status_down(b["wall"])
+                    return
+            if self._status and not self._status[0]:
+                self._status_down(time.time())
+
+    def _status_vars(self) -> list[dict]:
+        """Aktive Variablen für den Verbindungsstatus, leer = wird nicht aufgezeichnet."""
+        return store.status_variables(self.cid)
+
+    def _status_step(self) -> float:
+        """Abstand der Nullen während eines Ausfalls."""
+        return max(STATUS_MIN_S, float(self.conn.get("interval_s") or 5))
+
+    def _status_records(self, val: int, times: list[float]) -> list[dict]:
+        """Verbindungsstatus zu diesen Zeitpunkten als Datensätze. „Nur bei Änderung“ und „Aufzeichnen nur wenn“ gelten
+        hier nicht: Ein fehlender Statuswert soll immer heißen, dass der Collector nicht lief."""
+        variables = self._status_vars()
+        if not variables or not times or self._stop.is_set():   # nach stop() schreibt schon der Nachfolger
+            return []
+        self._status = (val, times[-1])
+        out = []
+        for v in variables:
+            self.values[v["id"]] = {"value": float(val), "error": None, "ts": times[-1]}
+            for ts in times:
+                self._value_hooks(v["id"], float(val), ts)
+                out.append(self._record(v, {v["name"]: float(val)}, int(ts * 1000)))
+        return out
+
+    def _status_zeros(self, since: float, until: float) -> list[dict]:
+        """Status 0 im Abfragetakt, von „since“ (Beginn des gescheiterten Versuchs) bis „until“, ohne schon geschriebene.
+        So stimmen die Zeitpunkte auch, wenn das Gerät erst nach einem Timeout als ausgefallen gilt."""
+        now, step = until, self._status_step()
+        t = self._status[1] + step if self._status and not self._status[0] else since
+        if t > now + step:   # Uhr wurde zurückgestellt
+            t = now
+        t = max(t, now - STATUS_MAX_FILL * step)
+        times = []
+        while t <= now:
+            times.append(t)
+            t += step
+        return self._status_records(0, times)
+
+    def _status_down(self, since: float):
+        """Status 0 von „since“ bis jetzt schreiben."""
+        with self._watch_lock:
+            records = self._status_zeros(since, time.time())
+            if records:
+                targets.dispatch(self.conn.get("targets") or [], records)
+
+    @staticmethod
+    def _value_hooks(vid, val, ts):
+        """Gelesenen Wert an die Überwachung geben. Sie darf das Lesen nie stören."""
+        for hook in VALUE_HOOKS:
+            try:
+                hook(vid, val, ts)
+            except Exception as e:
+                log.debug("Wert-Hook: %s", e)
+
+    def _record(self, v, fields: dict, ts_ms: int) -> dict:
+        """Datensatz für die Datenbanken, Measurement und Tags der Variable vor denen der Verbindung."""
+        tags = {"connection": self.conn["name"], **(self.conn.get("tags") or {}), **(v.get("tags") or {})}
+        rec = {
+            "measurement": v.get("measurement") or self.conn.get("measurement") or self.conn["name"],
+            "tags": {k: str(tv) for k, tv in tags.items()},
+            "fields": fields,
+            "ts_ms": ts_ms,
+        }
+        if v.get("unit"):
+            rec["unit"] = v["unit"]   # Ziele entscheiden selbst, ob/wie sie die Einheit schreiben
+        return rec
 
     def _should_write(self, v, val, now) -> bool:
         """„Nur bei Änderung schreiben“: True, wenn sich der Wert über das Totband hinaus geändert hat oder
@@ -215,23 +347,26 @@ class Worker:
     def _cycle(self):
         """Fällige Variablen lesen und schreiben. False = in diesem Durchlauf war nichts fällig."""
         all_vars = store.list_variables(self.cid, only_enabled=True)
-        if not all_vars:
+        read_vars = store.device_variables(all_vars)
+        if not read_vars:
             self.due.clear()
             self.state.update(state="verbunden", error="Keine aktiven Variablen")
             return
         mono = time.monotonic()
-        variables = due_variables(self.due, all_vars, mono)
+        variables = due_variables(self.due, read_vars, mono)
         if not variables:
+            if self._status and self._status[0]:   # der letzte Status gilt weiter, für Formeln und Bedingungen nicht veraltet
+                for v in all_vars:
+                    if store.is_status(v) and v["id"] in self.values:
+                        self.values[v["id"]]["ts"] = time.time()
             return False
         flat_vars = [{**v["params"], "id": v["id"], "name": v["name"]} for v in variables]
-        results = self.plugin.read(flat_vars)
+        results = self._read(flat_vars)
         schedule(self.due, variables, self.conn, mono)   # erst nach erfolgreichem Lesen, sonst nach Neuverbindung sofort wieder
         ts = time.time_ns() // 1_000_000
         now = time.time()
         records = []
         errors, conn_errs, var_errs = 0, [], []
-        conn_meas = self.conn.get("measurement") or self.conn["name"]
-        conn_tags = {"connection": self.conn["name"], **(self.conn.get("tags") or {})}
         pending = []   # (variable, wert, rohwert) gültig gelesen, Schreiben noch offen
         for v in variables:
             if v["id"] not in results:
@@ -264,11 +399,7 @@ class Worker:
                     entry["raw"] = val
                 val = entry["value"] = clean
             self.values[v["id"]] = entry
-            for hook in VALUE_HOOKS:
-                try:
-                    hook(v["id"], val, now)
-                except Exception as e:   # Überwachung darf das Lesen nie stören
-                    log.debug("Wert-Hook: %s", e)
+            self._value_hooks(v["id"], val, now)
             pending.append((v, val, raw))
         cond_cache: dict[str, tuple[bool, str | None]] = {}
         for v, val, raw in pending:
@@ -293,20 +424,23 @@ class Worker:
                 fields = {v["name"]: _to_field_value(val)} if val is not None else {}
             if not fields:
                 continue
-            rec = {
-                "measurement": v.get("measurement") or conn_meas,
-                "tags": {k: str(tv) for k, tv in {**conn_tags, **(v.get("tags") or {})}.items()},
-                "fields": fields,
-                "ts_ms": ts,
-            }
-            if v.get("unit"):
-                rec["unit"] = v["unit"]   # Ziele entscheiden selbst, ob/wie sie die Einheit schreiben
-            records.append(rec)
+            records.append(self._record(v, fields, ts))
+        lost = bool(conn_errs) and len(conn_errs) == len(variables)
+        bad = sum(1 for v in read_vars if (self.values.get(v["id"]) or {}).get("error"))
+        if not lost:   # sonst schreibt _run die Null, ab dem Beginn dieses Durchlaufs
+            up = int(bad < len(read_vars))   # liefert keine einzige Variable einen Wert, ging das Lesen nicht
+            with self._watch_lock:
+                last = self._status
+                if not up or (last and not last[0]):   # Ausfall dauert an oder ist gerade vorbei: bis hierher auffüllen
+                    records += self._status_zeros(ts / 1000, ts / 1000 - (0.001 if up else 0))
+                if up and not (last and last[0] and 0 <= now - last[1] < 0.9 * STATUS_MIN_S):
+                    # Zeitpunkt wie die Werte dieses Durchlaufs, im SQL-Spaltenformat landen sie so in einer Zeile
+                    records += self._status_records(1, [ts / 1000])
         if records:
             targets.dispatch(self.conn.get("targets") or [], records)
         self.state["cycles"] += 1
         self.state["last_read"] = now
-        if conn_errs and len(conn_errs) == len(variables):
+        if lost:
             # alle Variablen mit Verbindungsfehler -> Verbindung neu aufbauen. Falsche Adressen einzelner
             # Variablen (OID/Register/Topic) sind dagegen nur eine Warnung, die Verbindung läuft weiter.
             for v in variables:
@@ -315,10 +449,9 @@ class Worker:
         # erst hier: fallen alle aus, reicht der eine Eintrag der Verbindung
         for v, e in var_errs:
             self._problem(diag.redact(str(e) or type(e).__name__), v)
-        bad = sum(1 for v in all_vars if (self.values.get(v["id"]) or {}).get("error"))
-        self.state.update(state="verbunden", error=f"{bad} von {len(all_vars)} Variable(n) mit Fehler" if bad else None)
+        self.state.update(state="verbunden", error=f"{bad} von {len(read_vars)} Variable(n) mit Fehler" if bad else None)
         if bad:
-            first = next(x["error"] for x in (self.values.get(v["id"]) or {} for v in all_vars) if x.get("error"))
+            first = next(x["error"] for x in (self.values.get(v["id"]) or {} for v in read_vars) if x.get("error"))
             note_error(self.hist, diag.redact(f"{self.state['error']}, z. B.: {first}"), level="warn")
 
 
@@ -330,6 +463,32 @@ def var_interval(conn: dict, var: dict) -> float:
     """Abfrageintervall einer Variable in s: eigenes (> 0) oder das der Verbindung."""
     own = store.var_interval(var.get("interval_s"))
     return own if own > 0 else max(0.1, float(conn.get("interval_s") or 5))
+
+
+def record_interval(conn: dict, var: dict) -> float:
+    """Abstand in s, in dem eine Variable normalerweise einen Wert bekommt. Der Verbindungsstatus kommt mit jedem
+    Lesen, also im Takt der schnellsten Variable."""
+    if not store.is_status(var):
+        return var_interval(conn, var)
+    own = [var_interval(conn, v) for v in store.device_variables(store.list_variables(conn["id"], only_enabled=True))]
+    return max(STATUS_MIN_S, float(conn.get("interval_s") or 5), min(own, default=0))
+
+
+GAP_MIN_S = 5.0   # kürzere Pausen sind bei schnellen Abfragen normal
+
+
+def gap_s(conn: dict, var: dict) -> float | None:
+    """Ab welchem Abstand (s) zwischen zwei gespeicherten Werten etwas fehlt. None = lässt sich nicht sagen: nur bei
+    Änderung ohne Pflichtwert, mit Bedingung, oder das Gerät sendet von sich aus."""
+    if store.is_status(var):
+        return max(GAP_MIN_S, 3 * record_interval(conn, var))
+    cls = REGISTRY.get(conn["type"])
+    if condition.condition_of(conn, var) or (cls and not cls.fixed_cycle(conn.get("params") or {})):
+        return None
+    on_change, _, heartbeat = write_policy(conn, var)
+    if on_change and heartbeat <= 0:
+        return None
+    return max(GAP_MIN_S, 3 * record_interval(conn, var), 2 * heartbeat if on_change else 0)
 
 
 def due_variables(due: dict, variables: list[dict], mono: float) -> list[dict]:
@@ -375,6 +534,8 @@ def note_error(hist: dict, msg: str, level: str = "error"):
 
 def write_policy(conn: dict, var: dict) -> tuple[bool, float, float]:
     """(nur_bei_aenderung, totzone, pflicht_schreiben_s) – Variable überschreibt Verbindung."""
+    if store.is_status(var):   # wird immer geschrieben
+        return False, 0.0, 0.0
     cw, vw = conn.get("write") or {}, var.get("write") or {}
     mode = vw.get("mode") if vw.get("mode") in ("immer", "aenderung") else cw.get("mode", "immer")
 
@@ -409,6 +570,7 @@ class Manager:
         self._last_written: dict[int, dict] = {}
         self._hist: dict[int, dict] = {}
         self.lock = threading.Lock()
+        self._watch_stop: threading.Event | None = None
         self.gen = 0   # zählt bei jedem Start/Stopp hoch, damit die Oberfläche den neuen Zustand sofort sieht
 
     def start_all(self):
@@ -416,6 +578,19 @@ class Manager:
         for c in store.list_connections():
             if c["enabled"]:
                 self.start(c["id"])
+        if self._watch_stop is None:
+            self._watch_stop = threading.Event()
+            threading.Thread(target=self._watch, args=(self._watch_stop,), name="watch", daemon=True).start()
+
+    def _watch(self, stop: threading.Event):
+        """Wächter über alle Verbindungen und Datenbanken: meldet, was hängt. Eigener Thread, weil der betroffene gerade
+        auf die Gegenstelle wartet."""
+        while not stop.wait(WATCH_S):
+            for w in [*list(self.workers.values()), *list(targets.workers.values())]:
+                try:
+                    w.watch()
+                except Exception as e:  # noqa: BLE001 - der Wächter darf nie enden
+                    log.exception("Wächter: %s", e)
 
     def start(self, cid):
         """Verbindung (neu) starten, mit den aktuell gespeicherten Einstellungen."""
@@ -462,6 +637,9 @@ class Manager:
 
     def stop_all(self):
         """Beim Programmende alles stoppen und Zustände sichern, die sonst verloren wären."""
+        if self._watch_stop is not None:
+            self._watch_stop.set()
+            self._watch_stop = None
         with self.lock:
             stopped = list(self.workers.values())
             for cid in list(self.workers):
@@ -529,6 +707,7 @@ def test_connection(conn: dict, variables: list[dict]) -> dict:
 
 def read_once(plugin, variables: list[dict]) -> dict:
     """Aktive Variablen einmal lesen (ohne Schreiben). Rückgabe {vid: {"value"} oder {"error"}}."""
+    variables = store.device_variables(variables)
     flat = [{**v["params"], "id": v["id"], "name": v["name"]} for v in variables if v["enabled"]]
     res = plugin.read(flat) if flat else {}
     warmup = getattr(plugin, "warmup_s", 0)

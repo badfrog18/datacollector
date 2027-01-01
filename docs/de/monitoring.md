@@ -8,7 +8,7 @@ Für Docker/Unraid, Uptime Kuma, Prometheus oder Grafana Agent.
 
 | Zustand | Wann |
 |---|---|
-| `fail` (Teil) | laufende Verbindung mit Verbindungs-/Lesefehler, aktive Datenbank mit Schreibfehler |
+| `fail` (Teil) | laufende Verbindung mit Verbindungs-/Lesefehler oder [hängendem](diagnostics.md#hangende-verbindungen-und-datenbanken) Lesen, aktive Datenbank mit Schreibfehler oder hängendem Schreiben |
 | `degraded` | Variablen mit Fehler, Puffer ab 80 %, weniger als 200 MB frei |
 | `fail` (gesamt) | alle aktiven Datenbanken oder alle laufenden Verbindungen ausgefallen |
 

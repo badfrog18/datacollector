@@ -304,6 +304,10 @@ class KnxPlugin(ConnectionPlugin):
         return str(GroupAddress(ga.strip()))
 
     # ---------- Lesen ----------
+    @classmethod
+    def fixed_cycle(cls, params):
+        return params.get("values") != "nur neue Telegramme"
+
     def read(self, variables):
         if not self.connected.is_set():
             if not self.connected.wait(5):

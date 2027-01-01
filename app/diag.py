@@ -273,6 +273,7 @@ def _tcp(ip: str, port: int):
 # ---------------------------------------------------------------- Gesamttest
 def run_test(conn: dict, variables: list[dict], running: bool = False) -> dict:
     """Verbindung in Stufen testen. variables = gespeicherte Variablen (für den Testwert)."""
+    from . import store
     from .collector import read_once
     from .plugins import REGISTRY
 
@@ -396,7 +397,7 @@ def run_test(conn: dict, variables: list[dict], running: bool = False) -> dict:
             out["info"] = {str(k): redact(v) for k, v in (plugin.info() or {}).items()}
         except Exception:  # noqa: BLE001
             out["info"] = {}
-        active = [v for v in variables if v.get("enabled")]
+        active = [v for v in store.device_variables(variables) if v.get("enabled")]
         if not active:
             steps.append(_step("read", "Testwert lesen", SKIP, "Keine aktiven Variablen"))
             out["ok"] = True

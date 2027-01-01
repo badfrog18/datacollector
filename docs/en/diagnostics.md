@@ -30,6 +30,17 @@ Tab **Diagnostics** (admin and editor), refreshes every 5 s:
 * **Errors and warnings:** the persistent log, see [below](#errors-and-warnings).
 * **System:** version, uptime, runtime, free space in the data folder.
 
+## Hanging connections and databases
+
+If an answer does not arrive, the collector reports it within seconds in the UI, on the diagnostics page and in the log, even if the answer does arrive later.
+
+| What | Counts as hanging after |
+|---|---|
+| reading from a device | 5 s, for slow devices three times the usual read time |
+| first read after connecting | 30 s |
+| loading the S7 symbol table | 60 s |
+| writing to a database | 10 s, for slow ones five times the usual write time; new values are buffered |
+
 ## Errors and warnings
 
 The log survives restarts and updates. It records which connection, variable or database had which error and when, plus warnings of the program and its starts. Columns: start, end (or *active*), level, source, variable, count, message.

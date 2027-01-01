@@ -241,7 +241,7 @@ def get_connection(connection: Annotated[str, Field(description="Connection name
             "interval_s": c.get("interval_s"), "measurement": c.get("measurement") or c["name"],
             "tags": c.get("tags") or {}, "params": c.get("params") or {}, "write_mode": c.get("write") or {},
             "databases": [{"id": t, "name": tn.get(t, "?")} for t in (c.get("targets") or [])] or "all",
-            "variables": len(store.list_variables(c["id"]))}
+            "variables": len(store.list_variables(c["id"])), "record_status": store.records_status(c["id"])}
 
 
 @_tool(title="List variables")
@@ -250,7 +250,9 @@ def list_variables(connection: Annotated[str, Field(description="Connection name
                    include_params: Annotated[bool, Field(description="Include the address parameters of each variable")] = False,
                    limit: Annotated[int, Field(ge=1, le=MAX_LIST)] = 300) -> Any:
     """List variables with unit, meter kind and (optionally) address parameters. Own interval, measurement, tags,
-    write rule and meter options are only listed where they differ from the default."""
+    write rule and meter options are only listed where they differ from the default. connection_status=true marks the
+    recorded connection status (1 = read in this cycle, 0 = reading not possible; no value = collector or connection
+    was stopped)."""
     conns = [api_v1._conn(connection)] if connection else store.list_connections()
     unit_of = api_v1._ctx["unit_of"]
     out = []
@@ -262,6 +264,8 @@ def list_variables(connection: Annotated[str, Field(description="Connection name
                  "unit": unit_of(v), "meter": (v.get("meter") or {}).get("kind") or None}
             if v.get("scale", 1) != 1 or v.get("offset", 0):
                 e.update(scale=v.get("scale"), offset=v.get("offset"))
+            if store.is_status(v):
+                e["connection_status"] = True
             for k in ("interval_s", "measurement", "tags", "write"):
                 if v.get(k):
                     e[k] = v[k]
@@ -505,6 +509,10 @@ def _audit(u, action, detail):
     auth.audit(_who(u), "MCP: " + action, detail)
 
 
+_RECORD_STATUS = ("Record the connection status as a variable of its own in the same databases: 1 = read in this cycle, "
+                  "0 = reading not possible. Tells a real read gap from a database outage")
+
+
 @_tool(write=True, title="Create connection")
 def create_connection(name: Annotated[str, Field(min_length=1, max_length=100)],
                       type: Annotated[str, Field(description="Type id from list_connection_types")],
@@ -512,7 +520,8 @@ def create_connection(name: Annotated[str, Field(min_length=1, max_length=100)],
                       interval_s: Annotated[float, Field(ge=0.1, le=86400, description="Read interval in seconds")] = 5,
                       enabled: Annotated[bool, Field(description="Start reading right away (default: no, test first)")] = False,
                       databases: Annotated[list[int], Field(description="Database ids to write to (empty = all)")] = [],
-                      measurement: Annotated[str, Field(description="Measurement/table name (empty = connection name)")] = "") -> Any:
+                      measurement: Annotated[str, Field(description="Measurement/table name (empty = connection name)")] = "",
+                      record_status: Annotated[bool, Field(description=_RECORD_STATUS)] = False) -> Any:
     """Create a new connection. Created stopped by default: run test_connection, add variables, then enable it with
     update_connection(enabled=true)."""
     u = _user()
@@ -522,7 +531,8 @@ def create_connection(name: Annotated[str, Field(min_length=1, max_length=100)],
     if any(t not in known for t in databases):
         raise ToolError("Unknown database id")
     c = _ctx["ConnectionIn"](name=name.strip(), type=type, enabled=enabled, interval_s=interval_s,
-                             measurement=measurement, params=_ctx["clean"](params or {}), targets=databases)
+                             measurement=measurement, params=_ctx["clean"](params or {}), targets=databases,
+                             record_status=record_status)
     r = _ctx["create_conn"](c, _req(u))
     _audit(u, "Verbindung angelegt", f"{name} ({type})")
     return {"id": r["id"], "name": name, "enabled": enabled}
@@ -535,7 +545,8 @@ def update_connection(connection: Annotated[str, Field(description="Connection n
                       interval_s: Annotated[Optional[float], Field(ge=0.1, le=86400)] = None,
                       enabled: Annotated[Optional[bool], Field(description="true = start reading, false = stop")] = None,
                       databases: Annotated[Optional[list[int]], Field(description="Database ids (empty list = all)")] = None,
-                      measurement: Annotated[Optional[str], Field()] = None) -> Any:
+                      measurement: Annotated[Optional[str], Field()] = None,
+                      record_status: Annotated[Optional[bool], Field(description=_RECORD_STATUS)] = None) -> Any:
     """Change name, parameters, interval, databases or start/stop a connection. Only given fields change.
     Stored passwords stay unless a new one is given; changing the address requires the password again."""
     u = _user()
@@ -552,10 +563,10 @@ def update_connection(connection: Annotated[str, Field(description="Connection n
         interval_s=old.get("interval_s") or 5 if interval_s is None else interval_s,
         measurement=old.get("measurement") or "" if measurement is None else measurement,
         tags=old.get("tags") or {}, params=p,
-        targets=old.get("targets") or [] if databases is None else databases)
+        targets=old.get("targets") or [] if databases is None else databases, record_status=record_status)
     _ctx["update_conn"](old["id"], c, _req(u))
     changed = [k for k, v in (("name", name), ("params", params), ("interval_s", interval_s), ("enabled", enabled),
-                              ("databases", databases), ("measurement", measurement)) if v is not None]
+                              ("databases", databases), ("measurement", measurement), ("record_status", record_status)) if v is not None]
     _audit(u, "Verbindung geändert", f"{old['name']}: {', '.join(changed) or '–'}")
     return {"ok": True, "id": old["id"], "changed": changed}
 
@@ -769,6 +780,10 @@ async def update_variables(connection: Annotated[str, Field(description="Connect
             skipped.append({"variable": ch.variable, "reason": "not found"})
             continue
         try:
+            if store.is_status(v):
+                no = sorted(ch.model_fields_set - {"variable", "name", "enabled", "unit", "measurement", "tags"})
+                if no:
+                    raise ValueError(f"Connection status variable, cannot set: {', '.join(no)}")
             data: dict[str, Any] = {}
             if ch.name is not None and ch.name.strip() != v["name"]:
                 new = ch.name.strip()

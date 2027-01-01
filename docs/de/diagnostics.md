@@ -30,6 +30,17 @@ Reiter **Diagnose** (Admin und Bearbeiter), aktualisiert sich alle 5 s:
 * **Fehler und Warnungen:** das dauerhafte Log, siehe [unten](#fehler-und-warnungen).
 * **System:** Version, Laufzeit, Umgebung, freier Speicher im Datenordner.
 
+## Hängende Verbindungen und Datenbanken
+
+Bleibt eine Antwort aus, meldet der Collector das nach Sekunden in der Oberfläche, auf der Diagnose-Seite und im Log, auch wenn die Antwort später doch noch kommt.
+
+| Was | Gilt als hängend nach |
+|---|---|
+| Lesen vom Gerät | 5 s, bei langsamen Geräten nach dem Dreifachen der üblichen Lesedauer |
+| erster Lesevorgang nach dem Verbinden | 30 s |
+| Laden der S7-Symboltabelle | 60 s |
+| Schreiben in eine Datenbank | 10 s, bei langsamen nach dem Fünffachen der üblichen Schreibdauer; neue Werte werden gepuffert |
+
 ## Fehler und Warnungen
 
 Das Log übersteht Neustarts und Updates. Es hält fest, welche Verbindung, Variable oder Datenbank wann welchen Fehler hatte, dazu Warnungen des Programms und dessen Starts. Spalten: Beginn, Ende (oder *besteht*), Stufe, Quelle, Variable, Anzahl, Meldung.

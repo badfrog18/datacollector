@@ -26,6 +26,7 @@ class ConnectionIn(BaseModel):
     params: dict[str, Any] = {}
     targets: list[int] = []
     write: dict[str, Any] = {}   # {"mode": "immer"|"aenderung", "deadband": 0.5, "heartbeat_s": 900}
+    record_status: bool | None = None   # Verbindungsstatus (1/0) als eigene Variable aufzeichnen; None = unverändert
 
 
 def _validate(c: ConnectionIn):
@@ -72,6 +73,7 @@ def _connections() -> list[dict]:
     for c in store.list_connections():
         c = common.mask_conn(c)
         c["variables"] = [{**v, "params": secretutil.mask_var(v["params"])} for v in store.list_variables(c["id"])]
+        c["record_status"] = any(store.is_status(v) and v["enabled"] for v in c["variables"])
         out.append(c)
     return out
 
@@ -85,6 +87,8 @@ def create_conn(c: ConnectionIn, request: Request):
         raise HTTPException(400, "Zusätzliche Header: Werte bitte neu eingeben")
     try:
         cid = store.create_connection(c.model_dump())
+        if c.record_status:
+            store.set_record_status(cid, True)
     except Exception as e:
         raise HTTPException(400, str(e))
     if c.enabled:
@@ -106,6 +110,8 @@ def update_conn(cid: int, c: ConnectionIn, request: Request):
     common.check_var_secrets(cid, data["params"], old["params"], c.type != old["type"])
     try:
         store.update_connection(cid, data)
+        if c.record_status is not None:
+            store.set_record_status(cid, c.record_status)
     except Exception as e:
         raise HTTPException(400, str(e))
     manager.start(cid) if c.enabled else manager.stop(cid)
@@ -126,7 +132,7 @@ def delete_conn(cid: int, request: Request):
 class ConnBulk(BaseModel):
     ids: list[int] = PField(max_length=10_000)
     action: str = "update"           # update | start | stop | delete
-    set: dict[str, Any] = {}         # interval_s, targets, tags (+tags_merge), measurement, write_patch
+    set: dict[str, Any] = {}         # interval_s, targets, tags (+tags_merge), measurement, write_patch, record_status
 
 
 @router.post("/api/connections/bulk-update")
@@ -141,6 +147,8 @@ def bulk_update_conns(b: ConnBulk, request: Request):
             common.check_write((b.set or {}).get("write_patch"), patch=True)
             if (b.set or {}).get("interval_s") not in (None, ""):
                 b.set["interval_s"] = store.finite_num(b.set["interval_s"], "Abfrageintervall", 0, 10 ** 7)
+            if not isinstance((b.set or {}).get("record_status"), (bool, type(None))):
+                raise ValueError("Verbindungsstatus aufzeichnen: true oder false erwartet")
         except ValueError as e:
             raise HTTPException(400, str(e))
     for cid in ids:
@@ -172,8 +180,12 @@ def bulk_update_conns(b: ConnBulk, request: Request):
                     else:
                         w[k] = x
                 data["write"] = w
+            status = s_.get("record_status")
+            if status is not None:
+                store.set_record_status(cid, status)
             if data:
                 store.update_connection(cid, data)
+            if data or status is not None:
                 manager.restart_if_running(cid)
     return {"changed": len(ids)}
 

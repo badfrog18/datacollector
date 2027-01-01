@@ -4,6 +4,10 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.34.0] – 2027-01-02
+
+Ausfälle von Geräten und Datenbanken sind jetzt sichtbar, S7-Verbindungen verbinden nach einem Ausfall wieder selbst. Keine inkompatiblen Änderungen.
+
 ### Neu
 - **Verbindungsstatus je Verbindung aufzeichnen.** Option in den Einstellungen der Verbindung (auch für mehrere gemeinsam), Standard aus. Schreibt eine eigene Variable `Verbindungsstatus` in dieselben Datenbanken: 1 = gelesen, 0 = Lesen nicht möglich, auch während der Collector auf das Neuverbinden wartet. Im Verlauf lässt sich damit eine echte Leselücke von einem Datenbankausfall unterscheiden. Fehlt auch der Status, lief die Verbindung oder der Collector nicht.
   - Der Status wird immer geschrieben, unabhängig von „nur bei Änderung“ und „Aufzeichnen nur wenn“, und geht durch denselben Puffer. Tabellen und Messwerte bleiben, wie sie sind. Die Variable lässt sich umbenennen und in Alarmen, Kacheln, Formeln und Grafana verwenden.

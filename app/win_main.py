@@ -478,6 +478,13 @@ def main():
             drivers["report-pdf"] = "ok" if report.selftest() > 1000 else "FEHLER leeres PDF"
         except Exception as e:   # z. B. Schrift nicht im Paket
             drivers["report-pdf"] = f"FEHLER {e}"
+        try:   # Lizenztexte im Paket, auch die nur für Windows
+            with get("/api/licenses") as r:
+                lic = r.read().decode("utf-8")
+            fehlt = [t for t in ("pymssql", "pywebview", "pystray", "WebView2", "Python 3") if t not in lic]
+            drivers["lizenzen"] = f"FEHLER ohne {', '.join(fehlt)}" if fehlt else "ok"
+        except Exception as e:
+            drivers["lizenzen"] = f"FEHLER {e}"
         try:   # MCP-Server: SDK im Paket und /mcp antwortet (tools/list über das eigene Fenster-Cookie)
             body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}).encode()
             req = urllib.request.Request(url + "/mcp", data=body, method="POST", headers={

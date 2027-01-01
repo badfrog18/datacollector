@@ -757,6 +757,19 @@ $("#infoBtn").onclick = async () => {
     else $("#infoNotes").textContent = DCI18N.t("Für diese Version liegen keine Änderungsnotizen bei.");
   } catch (e) { $("#infoNotes").textContent = e.message; }
 };
+// Lizenztexte erst beim Aufklappen laden (rund 1 MB). Nach einem Fehler lädt das nächste Aufklappen neu.
+let licLoaded = false;
+$("#infoLic").ontoggle = async e => {
+  if (!e.target.open || licLoaded) return;
+  licLoaded = true;
+  const pre = $("#infoLicText");
+  pre.textContent = DCI18N.t("Lade …");
+  try {
+    const r = await fetch("/api/licenses", {headers: {"X-DC": "1"}});
+    if (!r.ok) throw new Error(r.statusText || r.status);
+    pre.textContent = await r.text();
+  } catch (err) { licLoaded = false; pre.textContent = err.message; }
+};
 $("#infoClose").onclick = () => $("#infoDlg").close();
 $("#infoUpdGo").onclick = e => { e.preventDefault(); $("#infoDlg").close(); $(".tab[data-view=backup]").click(); };
 $("#tplManage").onclick = e => { e.preventDefault(); manageTemplates(); };

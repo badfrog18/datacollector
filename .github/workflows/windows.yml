@@ -85,6 +85,7 @@ jobs:
           path: |
             dist/Datencollector.exe
             dist/SHA256SUMS.txt
+            dist/Datencollector-Lizenzen.txt
             dist/RELEASE_NOTES.md
 
   release:
@@ -109,6 +110,7 @@ jobs:
           files: |
             dist/Datencollector.exe
             dist/SHA256SUMS.txt
+            dist/Datencollector-Lizenzen.txt
           overwrite_files: true
           make_latest: true
           body_path: dist/RELEASE_NOTES.md

@@ -4,6 +4,13 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+### Neu
+- **Lizenztexte aller Bibliotheken liegen bei**, wie es MIT, BSD, Apache und LGPL bei der Weitergabe verlangen: in der Weboberfläche im Info-Fenster unter „Lizenzen der Bibliotheken“ (offline), in der Android-App unter Einstellungen und beim Release neben der Windows-EXE als `Datencollector-Lizenzen.txt`. Der Windows-EXE fehlten sie bisher. Die Texte werden beim Bauen aus den tatsächlich enthaltenen Paketen gesammelt und stimmen damit auch nach Updates.
+  - REST-API: `GET /api/licenses` liefert sie als Text, nur mit Anmeldung (Admin, Bearbeiter). `/api/v1` und MCP sind unverändert.
+
+### Geändert
+- `THIRD_PARTY.md` nennt jetzt auch alle Unterpakete und die fertig übersetzten Teile (FreeTDS, OpenSSL, libpq und weitere). Ein Test prüft Liste und Texte bei neuen Abhängigkeiten.
+
 ## [0.34.0] – 2027-01-02
 
 Ausfälle von Geräten und Datenbanken sind jetzt sichtbar, S7-Verbindungen verbinden nach einem Ausfall wieder selbst. Keine inkompatiblen Änderungen.

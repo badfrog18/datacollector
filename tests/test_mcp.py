@@ -513,3 +513,20 @@ def test_siemens_pac_templates(env, monkeypatch):
     assert not err, err
     first = next(i for i in items["items"] if i["name"] == "bezug_t1")
     assert first["params"]["address"] == 801 and first["scale"] == 0.001 and first["unit"] == "kWh"
+
+
+def test_record_status(env):
+    """Verbindungsstatus: einschalten, in den Listen erkennbar, nur sinnvolle Felder änderbar."""
+    c, main, tok, cid = env
+    assert call(c, tok["ar"], "get_connection", connection="SPS")[0]["record_status"] is False
+    d, err = call(c, tok["ew"], "update_connection", connection="SPS", record_status=True)
+    assert not err and d["changed"] == ["record_status"]
+    call(c, tok["ew"], "update_connection", connection="SPS", interval_s=10)   # ohne Angabe bleibt es dabei
+    assert call(c, tok["ar"], "get_connection", connection="SPS")[0]["record_status"] is True
+    d, _ = call(c, tok["ar"], "list_variables", connection="SPS", search=store.STATUS_NAME)
+    assert d["items"][0]["connection_status"] is True
+    d, _ = call(c, tok["ew"], "update_variables", connection="SPS",
+                changes=[{"variable": store.STATUS_NAME, "scale": 2}, {"variable": store.STATUS_NAME, "name": "SPS_da"}])
+    assert [x["variable"] for x in d["changed"]] == [store.STATUS_NAME] and "scale" in d["skipped"][0]["reason"]
+    d, err = call(c, tok["ew"], "create_connection", name="Neu", type="simulator", record_status=True)
+    assert not err and store.records_status(d["id"])

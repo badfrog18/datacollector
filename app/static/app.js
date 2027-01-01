@@ -99,6 +99,8 @@ function commonConnFields(c) {
     `<label class="inline"><input type="checkbox" name="_target" value="${t.id}"${(c.targets || []).includes(t.id) ? " checked" : ""}> ${esc(t.name)}${t.enabled ? "" : " (inaktiv)"}</label>`).join("")
     || `<span class="muted">Noch keine Datenbank angelegt (Reiter „Datenbanken“).</span>`}</div>
     <span class="help">Nichts angehakt = in alle aktiven Datenbanken schreiben.</span></div>
+  <div class="full"><label class="inline"><input type="checkbox" name="_status"${c.record_status ? " checked" : ""}> Verbindungsstatus aufzeichnen</label>
+    <span class="help">Eigene Variable in denselben Datenbanken: 1 = gelesen, 0 = Lesen nicht möglich. So lässt sich im Verlauf ein Ausfall des Geräts von einem Ausfall der Datenbank unterscheiden. Fehlt auch der Status, lief die Verbindung nicht.</span></div>
   ${writeFields(c.write || {}, false)}`;
 }
 const readTargets = form => $$("input[name=_target]:checked", form).map(i => +i.value);
@@ -196,6 +198,7 @@ $("#cbEdit").onclick = () => {
     <label>Totzone<input name="b_dead" type="number" step="any" min="0" placeholder="unverändert"></label>
     <label>Spätestens schreiben nach (s)<input name="b_beat" type="number" step="1" min="0" placeholder="unverändert"></label>
     <label>Aufzeichnen nur wenn<input name="b_cond" maxlength="1000" placeholder="unverändert (- = immer)"></label>
+    <label>Verbindungsstatus aufzeichnen<select name="b_status"><option value="">– unverändert –</option><option value="1">an</option><option value="0">aus</option></select></label>
     <div class="full"><label class="inline"><input type="checkbox" name="b_settargets"> Schreiben nach ändern:</label>
       <div class="row">${TARGETS.map(t => `<label class="inline"><input type="checkbox" name="b_target" value="${t.id}"> ${esc(t.name)}</label>`).join("") || `<span class="muted">Keine Datenbanken angelegt.</span>`}</div>
       <span class="help">Nichts angehakt = in alle aktiven Datenbanken.</span></div>`,
@@ -212,6 +215,7 @@ $("#cbEdit").onclick = () => {
       const cnd = E.b_cond.value.trim();
       if (cnd) wp.condition = cnd === "-" ? null : cnd;
       if (Object.keys(wp).length) set.write_patch = wp;
+      if (E.b_status.value) set.record_status = E.b_status.value === "1";
       await connBulk({action: "update", set});
     });
 };
@@ -232,7 +236,7 @@ $("#newConn").onclick = () => {
         name: form.elements._name.value, type: p.type_id, enabled: false,
         interval_s: Number(form.elements._interval.value || 5), measurement: form.elements._measurement.value,
         tags: strToTags(form.elements._tags.value), params: readFields(form, p.connection_fields), targets: readTargets(form),
-        write: readWrite(form)}});
+        write: readWrite(form), record_status: form.elements._status.checked}});
       SEL = res.id;
       const tid = form.elements._dtpl.value;
       if (tid) {
@@ -279,7 +283,7 @@ function renderDetail() {
         name: form.elements._name.value, type: c.type, enabled: c.enabled,
         interval_s: Number(form.elements._interval.value || 5), measurement: form.elements._measurement.value,
         tags: strToTags(form.elements._tags.value), params: readFields(form, p.connection_fields), targets: readTargets(form),
-        write: readWrite(form)}});
+        write: readWrite(form), record_status: form.elements._status.checked}});
       await loadAll(); flash(box, "Gespeichert.");
     } catch (err) { flash(box, "Fehler: " + err.message); }
   };
@@ -327,7 +331,7 @@ function renderVars(c, box) {
     <td><input type="checkbox" class="vsel"></td>
     <td><input type="checkbox" class="venable"${v.enabled ? " checked" : ""}></td>
     <td><span translate="no">${esc(v.name)}</span>${v.scale !== 1 || v.offset !== 0 ? `<br><span class="help">×${esc(v.scale)} + ${esc(v.offset)}</span>` : ""}${v.interval_s > 0 ? `<br><span class="help">alle ${esc(v.interval_s)} s</span>` : ""}</td>
-    <td>${varDesc(v, p)}</td><td class="val">–</td><td class="ts muted">–</td>
+    <td>${v.kind === "status" ? `<span class="muted">Verbindungsstatus: 1 = gelesen, 0 = Lesen nicht möglich</span>` : varDesc(v, p)}</td><td class="val">–</td><td class="ts muted">–</td>
     <td><button class="vedit">Bearbeiten</button> <button class="vdel danger">✕</button></td></tr>`).join("")
     || `<tr><td colspan="7" class="muted">Noch keine Variablen. „+ Variable“ oder „Variablen suchen“.</td></tr>`;
   $$("tr[data-vid]", box).forEach(tr => {
@@ -468,9 +472,26 @@ function readMeter(form) {
           ignore_zero: e._mzero.checked, stichtag: e._mday.value.trim() || "01-01"};
 }
 
+// Der Verbindungsstatus wird nicht vom Gerät gelesen: nur Name, Einheit, Tabelle und Tags.
+function editStatusVar(v) {
+  openDialog(`<h2 class="full">Variable bearbeiten</h2>
+    <p class="help full">Verbindungsstatus: 1 = gelesen, 0 = Lesen nicht möglich</p>
+    <label>Name (Feldname in InfluxDB) *<input name="_name" value="${esc(v.name)}" required></label>
+    <label>Einheit<input name="_unit" list="unitList" maxlength="16" value="${esc(unitOf(v))}">${unitList("unitList")}</label>
+    <label>Measurement / Tabelle (optional)<input name="_measurement" value="${esc(v.measurement)}" placeholder="wie Verbindung"></label>
+    <label>Zusätzliche Tags<input name="_tags" value="${esc(tagsToStr(v.tags))}"></label>`,
+    async form => {
+      const E = form.elements;
+      await api(`/api/variables/${v.id}`, {method: "PUT", body: {name: E._name.value, enabled: v.enabled, unit: E._unit.value.trim(),
+        measurement: E._measurement.value, tags: strToTags(E._tags.value)}});
+      await loadAll();
+    });
+}
+
 // Dialog zum Anlegen (ohne v) und Bearbeiten einer Variable.
 function editVar(c, v) {
   const p = PLUGINS[c.type];
+  if (v && v.kind === "status") return editStatusVar(v);
   v = v || {name: "", enabled: true, measurement: "", tags: {}, scale: 1, offset: 0, params: {}, meter: {}, unit: ""};
   openDialog(`<h2 class="full">${v.id ? "Variable bearbeiten" : "Neue Variable"}</h2>
     <label>Name (Feldname in InfluxDB) *<input name="_name" value="${esc(v.name)}" required></label>

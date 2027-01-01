@@ -254,6 +254,10 @@ class MqttPlugin(ConnectionPlugin):
             self.client.subscribe(t, qos)
 
     # ---------- Lesen ----------
+    @classmethod
+    def fixed_cycle(cls, params):
+        return params.get("mode") != "nur neue Nachrichten"
+
     def read(self, variables):
         if not self.connected.is_set():
             # paho verbindet selbst neu; kurz warten, sonst Fehler melden

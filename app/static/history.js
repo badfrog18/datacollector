@@ -4,7 +4,7 @@
   // validierte Kategorienpalette, feste Reihenfolge (hell / dunkel)
   const MAX_SERIES = 8;
 
-  let MODE = "", METER = {}, UNIT = {};
+  let MODE = "", METER = {}, UNIT = {}, GAP = {};
   let META = null, RANGE = 86400, SELECTED = [], COLOR = {}, PLOTS = [], LAST = null, TIMER = null, ZOOM = null;
   const key = (c, f) => `${c}\u0000${f}`;
 
@@ -18,8 +18,10 @@
     if (prev && META.targets.some(t => String(t.id) === prev)) sel.value = prev;
     METER = {};
     UNIT = {};
+    GAP = {};
     META.connections.forEach(c => c.variables.forEach(v => { if (v.meter) METER[key(c.connection, v.name)] = v.meter;
-                                                          if (v.unit) UNIT[key(c.connection, v.name)] = v.unit; }));
+                                                          if (v.unit) UNIT[key(c.connection, v.name)] = v.unit;
+                                                          GAP[key(c.connection, v.name)] = v.gap_s; }));
     renderVars();
     loadViews();
     if (SELECTED.length) refresh();
@@ -173,6 +175,7 @@
       return;
     }
     PLOTS = DCChart.render($("#hCharts"), {groups, series: d.series, start: d.start, end: d.end,
+      bucket: d.bucket, gaps: GAP, steps: META.targets.find(t => t.id === +$("#hTarget").value)?.steps,
       onZoom: (a, b) => { ZOOM = [a, b]; refresh(); }, onReset: () => { ZOOM = null; refresh(); }});
   }
 

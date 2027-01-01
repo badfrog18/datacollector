@@ -15,7 +15,7 @@ import types
 from fastapi import HTTPException
 from fastapi.concurrency import run_in_threadpool
 
-from .. import diag, meter as meter_mod, store
+from .. import diag, meter as meter_mod, retention, store
 from ..targets import TARGET_TYPES
 
 
@@ -23,6 +23,16 @@ def unit_of(v) -> str:
     """Einheit der Variable; Variablen von vor v0.24 hatten sie nur beim Zähler."""
     v = v or {}
     return v.get("unit") or ((v.get("meter") or {}).get("unit") if (v.get("meter") or {}).get("kind") else "") or ""
+
+
+def steps(t) -> list[list[int]]:
+    """Verdichtung einer Datenbank als [[alter_s, abstand_s], …]: Ältere Werte liegen mindestens so weit auseinander,
+    das ist keine Lücke. Leer ohne Verdichtung."""
+    try:
+        c = retention.cfg((t or {}).get("params"))
+    except retention.RetentionError:
+        return []
+    return [[days * 86400, step] for days, step in retention.stages(c)] if c["enabled"] and retention.confirmed(t) else []
 
 
 def var_cfg(connection, field):

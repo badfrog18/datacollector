@@ -11,24 +11,35 @@ window.DCChart = (() => {
   const fmtDur = s => s < 60 ? `${s} s` : s < 3600 ? `${Math.round(s / 60)} min` : s < 86400 ? `${(s / 3600).toFixed(1)} h` : `${(s / 86400).toFixed(1)} Tage`;
   const fmtNum = v => v == null ? "–" : Math.abs(v) >= 1000 ? v.toLocaleString(DCI18N.locale(), {maximumFractionDigits: 1}) : v.toLocaleString(DCI18N.locale(), {maximumFractionDigits: 3});
 
-  // Lücken: 0 = alle Werte verbinden, sonst Abstand in Sekunden, ab dem die Linie unterbrochen wird (Ausfall)
+  // Lücken: -1 = automatisch nach dem Takt der Variable (Vorgabe), 0 = alle Werte verbinden, sonst Abstand in Sekunden,
+  // ab dem die Linie unterbrochen wird (Ausfall)
   const GAP_KEY = "dc_gap";
-  const gapS = () => +(localStorage.getItem(GAP_KEY) || 0);
+  const gapS = () => +(localStorage.getItem(GAP_KEY) ?? -1);
   // Auswahlfeld für die Lückenanzeige; die Wahl merkt sich der Browser.
   function gapSelect(sel, onChange) {
     if (!sel) return;
-    sel.innerHTML = [[0, "Werte immer verbinden"], [900, "Lücke ab 15 min zeigen"], [3600, "Lücke ab 1 h zeigen"], [21600, "Lücke ab 6 h zeigen"]]
+    sel.innerHTML = [[-1, "Lücken automatisch zeigen"], [0, "Werte immer verbinden"], [60, "Lücke ab 1 min zeigen"], [900, "Lücke ab 15 min zeigen"], [3600, "Lücke ab 1 h zeigen"], [21600, "Lücke ab 6 h zeigen"]]
       .map(([v, t]) => `<option value="${v}">${t}</option>`).join("");
     sel.value = String(gapS());
     sel.onchange = () => { localStorage.setItem(GAP_KEY, sel.value); onChange && onChange(); };
   }
 
+  // Wirksame Lücke einer Kurve ab dem Zeitpunkt t (ms). Eine Variable, die nur alle 10 min einen Wert bekommt, hat nach
+  // 1 min noch keine Lücke: o.gaps nennt je Variable den Abstand (s), ab dem ein Wert fehlt. Ohne festen Takt (null oder
+  // unbekannt) zeigt „automatisch“ keine Lücke, sonst bleibt es bei mindestens 15 min. Raster der Abfrage und Verdichtung alter Werte (o.steps: [Alter, Abstand]
+  // in s) zählen auch nicht als Lücke.
+  function gapAt(k, t, gap, o) {
+    let g = Math.max(gap, o.gaps?.[k] ?? (gap < 0 ? Infinity : 900), 2 * (o.bucket || 0));
+    for (const [age, step] of o.steps || []) if (Date.now() - t > age * 1000) g = Math.max(g, 2 * step);
+    return g * 1000;
+  }
+
   // gemeinsame Zeitachse aus allen Serien.
   // Fehlende Werte = undefined (uPlot verbindet darüber), echte Lücken = null (Linie unterbrochen).
-  function align(keys, series, gap = gapS()) {
+  function align(keys, series, gap = gapS(), o = {}) {
     const extra = [];
-    if (gap > 0) keys.forEach(k => { const a = series[k] || [];
-      for (let i = 1; i < a.length; i++) if (a[i][0] - a[i - 1][0] > gap * 1000) extra.push([k, a[i - 1][0] + 1]); });
+    if (gap) keys.forEach(k => { const a = series[k] || [];
+      for (let i = 1; i < a.length; i++) if (a[i][0] - a[i - 1][0] > gapAt(k, a[i - 1][0], gap, o)) extra.push([k, a[i - 1][0] + 1]); });
     const ts = [...new Set([...keys.flatMap(k => (series[k] || []).map(p => p[0])), ...extra.map(e => e[1])])].sort((a, b) => a - b);
     const idx = new Map(ts.map((t, i) => [t, i]));
     const cols = keys.map(k => { const a = new Array(ts.length).fill(undefined); (series[k] || []).forEach(([t, v]) => a[idx.get(t)] = v); return a; });
@@ -92,7 +103,7 @@ window.DCChart = (() => {
     return Math.max(40, Math.ceil(size));
   }
 
-  /* render(box, {groups, series, start, end, onZoom, onReset, tall})
+  /* render(box, {groups, series, start, end, bucket, gaps, steps, onZoom, onReset, tall})
      groups: [{title, items: [{k, label, color}]}] – eine Karte pro Gruppe
      Rückgabe: Liste der uPlot-Objekte */
   // Linien-Diagramme zeichnen, je Gruppe eine Karte. Gibt die uPlot-Objekte zurück: Der Aufrufer muss sie vor dem
@@ -107,7 +118,7 @@ window.DCChart = (() => {
       card.className = "card chart-card";
       if (g.title) card.innerHTML = `<h3>${escH(g.title)}</h3>`;
       box.append(card);
-      const data = align(g.items.map(s => s.k), o.series);
+      const data = align(g.items.map(s => s.k), o.series, gapS(), o);
       if (!data[0].length) { card.insertAdjacentHTML("beforeend", `<p class="muted">Keine Daten im gewählten Zeitraum.</p>`); return; }
       // gemeinsame Einheit aller Kurven der Karte -> an der Y-Achse anzeigen
       const units = [...new Set(g.items.map(s => s.unit || ""))], yUnit = units.length === 1 ? units[0] : "";

@@ -4,6 +4,17 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+### Neu
+- **Verbindungsstatus je Verbindung aufzeichnen.** Option in den Einstellungen der Verbindung (auch für mehrere gemeinsam), Standard aus. Schreibt eine eigene Variable `Verbindungsstatus` in dieselben Datenbanken: 1 = gelesen, 0 = Lesen nicht möglich, auch während der Collector auf das Neuverbinden wartet. Im Verlauf lässt sich damit eine echte Leselücke von einem Datenbankausfall unterscheiden. Fehlt auch der Status, lief die Verbindung oder der Collector nicht.
+  - Der Status wird immer geschrieben, unabhängig von „nur bei Änderung“ und „Aufzeichnen nur wenn“, und geht durch denselben Puffer. Tabellen und Messwerte bleiben, wie sie sind. Die Variable lässt sich umbenennen und in Alarmen, Kacheln, Formeln und Grafana verwenden.
+  - Liefert nur ein Teil der Variablen keinen Wert (z. B. falsche Adresse), bleibt der Status 1. Ausschalten deaktiviert die Variable nur, damit Alarme und Kacheln erhalten bleiben.
+  - REST-API: Feld `record_status` bei `/api/connections` (ohne Angabe unverändert) und in `/api/v1/connections`, `connection_status` in `/api/v1/variables`. MCP: `record_status` bei `create_connection` und `update_connection`. Export und Import der Konfiguration nehmen die Option mit, Gerätevorlagen und CSV nicht.
+- **Hängende Verbindungen werden nach Sekunden gemeldet**, in der Oberfläche, der Diagnose und im Log. Keine Antwort beim Lesen: nach 5 s, bei langsamen Geräten nach dem Dreifachen der üblichen Dauer (erster Lesevorgang 30 s, Laden der S7-Symboltabelle 60 s). Keine Antwort der Datenbank: nach 10 s, bei langsamen nach dem Fünffachen. Bisher fiel ein Hänger gar nicht auf, wenn die Antwort am Ende doch noch kam.
+
+### Geändert
+- **Verlauf zeigt Lücken automatisch nach dem Takt der Variable** (neue Vorgabe): Die Linie wird unterbrochen, wenn drei Abfragen fehlen, frühestens nach 5 s. Bisher wurde ohne Auswahl immer verbunden und frühestens ab 15 min eine Lücke gezeigt. Dazu neu „Lücke ab 1 min“. Eine selbst gewählte Einstellung bleibt. Variablen ohne festen Takt (nur bei Änderung ohne Pflichtwert, mit Bedingung, nur neue MQTT-Nachrichten oder KNX-Telegramme) bleiben verbunden. Bei langen Zeiträumen ist eine Lücke erst ab zwei Rasterschritten sichtbar, dann hineinzoomen.
+- Auch „Lücke ab 15 min / 1 h / 6 h“ richtet sich nach dem Takt: Seltener abgefragte Variablen und verdichtete alte Werte zeigen keine falschen Lücken mehr.
+
 ### Behoben
 - **S7CommPlus und S7 PUT/GET verbinden nach einem Ausfall der SPS wieder neu** (hoch). Schloss die SPS die Verbindung oder antwortete sie nicht mehr (Neustart, Netzwerk kurz weg), blieben alle Variablen mit „Not connected“ stehen, bis die Verbindung von Hand neu gestartet wurde. Solange wurde nichts aufgezeichnet. Jetzt erkennt der Collector den Abbruch und verbindet selbst neu. REST-API und MCP sind unverändert.
 

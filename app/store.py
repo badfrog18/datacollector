@@ -451,10 +451,21 @@ def delete_target(tid):
 
 # ---------- variables ----------
 def list_variables(cid, only_enabled=False):
-    q = "SELECT * FROM variables WHERE connection_id=?" + (" AND enabled=1" if only_enabled else "") + " ORDER BY name"
+    return _list_variables(cid, " AND enabled=1" if only_enabled else "")
+
+
+def status_variables(cid) -> list[dict]:
+    """Aktive Variablen für den Verbindungsstatus. Eigene Abfrage, weil der Wächter sie bei jeder ausgefallenen Verbindung
+    jede Sekunde braucht: Alle Variablen zu kopieren, würde ihn bei großen Anlagen aufhalten."""
+    return _list_variables(cid, f" AND enabled=1 AND kind='{STATUS}'")
+
+
+def _list_variables(cid, where: str) -> list[dict]:
+    """Variablen einer Verbindung, zwischengespeichert bis zur nächsten Änderung. „where“ nur als fester Text."""
+    q = f"SELECT * FROM variables WHERE connection_id=?{where} ORDER BY name"
     with _lock:
         conn = db()
-        key = (cid, bool(only_enabled))
+        key = (cid, where)
         hit = _var_cache.get(key)
         if hit is None or hit[0] is not conn:
             hit = (conn, [_row(r) for r in conn.execute(q, (cid,)).fetchall()])
@@ -515,7 +526,7 @@ def device_variables(variables: list[dict]) -> list[dict]:
 
 def records_status(cid) -> bool:
     """Wird der Verbindungsstatus aufgezeichnet?"""
-    return any(is_status(v) for v in list_variables(cid, only_enabled=True))
+    return bool(status_variables(cid))
 
 
 def set_record_status(cid, on: bool):

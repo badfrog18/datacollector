@@ -318,6 +318,17 @@ def test_switch_keeps_variable(db):
     assert [v["id"] for v in store.list_variables(cid) if store.is_status(v)] == [sid]
 
 
+def test_down_does_not_copy_all_variables(db, out, monkeypatch):
+    """Der Wächter läuft jede Sekunde über alle ausgefallenen Verbindungen und darf dabei nicht alle Variablen laden."""
+    cid = _conn()
+    w = _worker(cid)
+    monkeypatch.setattr(store, "list_variables", lambda *a, **k: pytest.fail("alle Variablen geladen"))
+    w._status_down(time.time())
+    assert [x for x, _ in _status(out)] == [0.0]
+    store.update_variable(store.status_variables(cid)[0]["id"], {"enabled": False})   # Zwischenspeicher fällt
+    assert store.status_variables(cid) == [] and not store.records_status(cid)
+
+
 def test_name_already_taken(db):
     cid = _conn(status=False)
     store.create_variable(cid, {"name": store.STATUS_NAME, "params": {}})

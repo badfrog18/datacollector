@@ -245,7 +245,7 @@ class Worker:
 
     def _status_vars(self) -> list[dict]:
         """Aktive Variablen für den Verbindungsstatus, leer = wird nicht aufgezeichnet."""
-        return [v for v in store.list_variables(self.cid, only_enabled=True) if store.is_status(v)]
+        return store.status_variables(self.cid)
 
     def _status_step(self) -> float:
         """Abstand der Nullen während eines Ausfalls."""

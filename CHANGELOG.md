@@ -4,6 +4,9 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 
 ## [Unreleased]
 
+### Behoben
+- **S7CommPlus und S7 PUT/GET verbinden nach einem Ausfall der SPS wieder neu** (hoch). Schloss die SPS die Verbindung oder antwortete sie nicht mehr (Neustart, Netzwerk kurz weg), blieben alle Variablen mit „Not connected“ stehen, bis die Verbindung von Hand neu gestartet wurde. Solange wurde nichts aufgezeichnet. Jetzt erkennt der Collector den Abbruch und verbindet selbst neu. REST-API und MCP sind unverändert.
+
 ## [0.33.0] – 2026-12-30
 
 Sicherheitsrelease mit inkompatiblen Änderungen, siehe BREAKING. Bitte vor dem Update lesen.

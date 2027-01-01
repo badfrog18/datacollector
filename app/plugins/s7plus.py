@@ -252,6 +252,12 @@ class S7PlusPlugin(ConnectionPlugin):
         failed“). Ein unbekannter Name (KeyError, z. B. Tippfehler) gehört nicht dazu."""
         return isinstance(r, Exception) and not isinstance(r, KeyError)
 
+    def _raise_if_lost(self, e):
+        """Verbindung weg: Fehler weitergeben, damit der Worker neu verbindet. client.connected allein reicht nicht,
+        es bleibt True, wenn die SPS die TCP-Verbindung schließt (s7commplus 0.10.0)."""
+        if s7c.connection_lost(e) or not self.client.connected:
+            raise ConnectionError(f"Verbindung zur SPS verloren: {e}") from e
+
     def _read_one(self, name):
         """Ein Symbol einzeln lesen, Fehler als Rückgabe; bei unbekanntem Namen mit Hinweis auf ähnliche."""
         try:
@@ -259,6 +265,7 @@ class S7PlusPlugin(ConnectionPlugin):
         except KeyError:
             return KeyError(_unknown(name, self._catalog_names()))
         except Exception as e:
+            self._raise_if_lost(e)
             return e
 
     def _value(self, address, val):
@@ -292,8 +299,7 @@ class S7PlusPlugin(ConnectionPlugin):
                     results[v["id"]] = self._value(name, val)
             except Exception as batch_err:
                 # Fallback: einzeln lesen, damit ein Tippfehler nicht alles blockiert
-                if not self.client.connected:
-                    raise
+                self._raise_if_lost(batch_err)
                 for v, name in zip(symbolic, names):
                     results[v["id"]] = self._read_one(name)
                 log.debug("Batch-Lesen fehlgeschlagen: %s", batch_err)

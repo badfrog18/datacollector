@@ -6,10 +6,10 @@ from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from pydantic import BaseModel, Field as PField
 
-from .. import apitokens, auth, diag, health as health_mod, updates
+from .. import apitokens, auth, diag, health as health_mod, licenses, updates
 from ..collector import manager
 from ..targets import targets
 from . import guard
@@ -139,6 +139,12 @@ def tokens_delete(tid: int):
 def api_changelog():
     """Versionshinweise für das Info-Fenster."""
     return updates.changelog()
+
+
+@router.get("/api/licenses", response_class=PlainTextResponse)
+def api_licenses():
+    """Lizenztexte aller enthaltenen Bibliotheken als Text."""
+    return licenses.text()
 
 
 @router.get("/api/update")

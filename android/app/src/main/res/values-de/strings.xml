@@ -49,6 +49,7 @@
 Benutzer: %2$s (%3$s)
 Token: %4$s</string>
     <string name="settings_version">App-Version %s</string>
+    <string name="settings_licenses">Lizenzen der Bibliotheken</string>
     <string name="settings_alarms">Alarme</string>
     <string name="settings_alarms_switch">Alarme und Störungen melden</string>
     <string name="settings_alarms_viewer">Mit einem Betrachter-Token nicht verfügbar.</string>

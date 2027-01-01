@@ -79,6 +79,15 @@ class SettingsActivity : ComponentActivity() {
         findViewById<Button>(R.id.ntfy).setOnClickListener {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(NTFY_DOCS)))
         }
+        // Lizenztexte der Bibliotheken liegen als Datei in der App, damit sie auch ohne Server lesbar sind
+        findViewById<Button>(R.id.licenses).setOnClickListener {
+            val text = assets.open("licenses.txt").bufferedReader().use { it.readText() }
+            AlertDialog.Builder(this)
+                .setTitle(R.string.settings_licenses)
+                .setMessage(text)
+                .setPositiveButton(android.R.string.ok, null)
+                .show()
+        }
         findViewById<Button>(R.id.repair).setOnClickListener {
             startActivity(Intent(this, PairActivity::class.java))
         }

@@ -50,6 +50,7 @@
 User: %2$s (%3$s)
 Token: %4$s</string>
     <string name="settings_version">App version %s</string>
+    <string name="settings_licenses">Library licenses</string>
     <string name="settings_alarms">Alarms</string>
     <string name="settings_alarms_switch">Report alarms and faults</string>
     <string name="settings_alarms_viewer">Not available with a viewer token.</string>

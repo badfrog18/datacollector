@@ -940,6 +940,7 @@
  "Links Variablen anhaken. Im Diagramm: Bereich mit der Maus aufziehen = hineinzoomen, Doppelklick = zurück.": "Spuntare le variabili a sinistra. Nel grafico: trascinare un'area con il mouse = zoom, doppio clic = indietro.",
  "Linux-Dienst": "Servizio Linux",
  "Linux/Docker: /dev/ttyUSB0 (Gerät an den Container durchreichen), Windows: COM3": "Linux/Docker: /dev/ttyUSB0 (passare il dispositivo al container), Windows: COM3",
+ "Lizenzen der Bibliotheken": "Licenze delle librerie",
  "Logix: Motor.Speed, Program:Main.Zaehler, Werte[3], Status.5 (Bit). Omron: Variablenname. Alle: @Klasse/Instanz/Attribut, z. B. @1/1/7 (Produktname)": "Logix: Motor.Speed, Program:Main.Counter, Values[3], Status.5 (bit). Omron: nome variabile. Tutti: @classe/istanza/attributo, ad es. @1/1/7 (nome prodotto)",
  "Logix: Tag-Liste wird beim Verbinden geladen. Omron: nur Variablen, die in Sysmac Studio als Netzwerkvariable (Veröffentlichen: Eingang/Ausgang) markiert sind. Generisch: @Klasse/Instanz/Attribut.": "Logix: l'elenco tag viene caricato alla connessione. Omron: solo variabili contrassegnate come variabile di rete in Sysmac Studio (Network Publish: Input/Output). Generico: @classe/istanza/attributo.",
  "Länge (Register, nur STRING)": "Lunghezza (registri, solo STRING)",

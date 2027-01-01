@@ -45,6 +45,9 @@ class ConnectionPlugin(ABC):
     #: kann das Plugin seine Adresstabelle im laufenden Betrieb neu laden (z. B. S7-Symbole nach Download)?
     supports_reload: bool = False
 
+    #: True, solange read() etwas Langwieriges erledigt (z. B. Symboltabelle laden). Dann gilt es später als hängend.
+    loading: bool = False
+
     def __init__(self, params: dict[str, Any]):
         self.params = params
 
@@ -84,6 +87,12 @@ class ConnectionPlugin(ABC):
     @classmethod
     def validate_variable(cls, params: dict) -> None:
         """Variablen-Parameter beim Speichern prüfen; ValueError mit verständlicher Meldung bei Fehlern."""
+
+    @classmethod
+    def fixed_cycle(cls, params: dict) -> bool:
+        """Liefert jede Abfrage einen Wert? False, wenn Werte nur kommen, sobald das Gerät etwas sendet. Dann ist eine Pause
+        in der Aufzeichnung kein Zeichen für einen Ausfall."""
+        return True
 
     #: für den Verbindungstest: Transport und Standard-Port, falls die Verbindung kein Port-Feld hat
     transport: str = "tcp"      # tcp | udp

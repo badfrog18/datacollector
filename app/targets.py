@@ -22,6 +22,7 @@ import math
 import re
 import socket
 import tempfile
+import statistics
 import threading
 import time
 
@@ -1762,6 +1763,10 @@ for _cls in TARGET_TYPES.values():
 
 
 # ============================================================ Worker/Manager
+# Ein Schreibvorgang ohne Antwort gilt nach so vielen Sekunden als hängend, bei einer langsamen Datenbank erst nach dem
+# Fünffachen der üblichen Dauer.
+WRITE_HANG_S = 10.0
+
 _FLUSH_LOCKS: dict[int, threading.Lock] = collections.defaultdict(threading.Lock)
 
 
@@ -1796,6 +1801,8 @@ class TargetWorker:
         self._disk_pause = 0.0        # bis dahin kein Versuch auf der Platte (zuletzt gescheitert)
         self._disk_err = None
         self._drop_log = [0, 0.0]     # noch nicht gemeldete verworfene Datensätze, Zeitpunkt der letzten Meldung
+        self._writing: dict | None = None   # laufender Schreibvorgang: Beginn (mono), schon gemeldet (hung)
+        self._watch_lock = threading.Lock()
         self._inflight = 0   # so viele Datensätze vom Anfang des Speicherpuffers schreibt _flush_once gerade
         self.thread = threading.Thread(target=self._run, name=f"target-{self.id}", daemon=True)
         self.thread.start()
@@ -1957,10 +1964,14 @@ class TargetWorker:
         if not batch:
             return False
         t0 = time.monotonic()
+        with self._watch_lock:
+            self._writing = {"mono": t0, "hung": False}
         try:
             try:
                 self.target.write(batch)
             finally:
+                with self._watch_lock:   # danach ändert der Wächter den Zustand nicht mehr
+                    self._writing = None
                 took = time.monotonic() - t0
                 _rate_add(self._busy, took)
             self._write_ms.append(took * 1000)
@@ -2017,6 +2028,23 @@ class TargetWorker:
             eventlog.LOG.resolved("datenbank", self.id)
             _rate_add(self._rate_out, len(batch))
         return True
+
+    def watch(self):
+        """Jede Sekunde aus dem Wächter-Thread (collector.Manager): hängendes Schreiben gleich melden. Ohne das fiele eine
+        Datenbank, die erst nach 30 s antwortet, nirgends auf, denn der Schreibvorgang gelingt ja am Ende."""
+        with self._watch_lock:
+            w = self._writing
+            if not w or w["hung"] or self._stop.is_set():
+                return
+            ms = list(self._write_ms)
+            limit = max(WRITE_HANG_S, 5 * statistics.median(ms) / 1000 if ms else 0)
+            if time.monotonic() - w["mono"] <= limit:
+                return
+            w["hung"] = True
+            msg = f"Schreiben hängt: seit mehr als {limit:.0f} s keine Antwort, neue Werte werden gepuffert"
+            log.warning("[%s] %s", self.cfg["name"], msg, extra=diag.IN_LOG)
+            self.status.update(ok=False, last_error=msg)
+            self._note(msg)
 
     def _count_rejected(self) -> int:
         """Von der Datenbank abgelehnte Datensätze zählen und melden."""

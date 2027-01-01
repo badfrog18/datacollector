@@ -7,6 +7,7 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field as PField
 
 from .. import meter as meter_mod, store
+from ..collector import gap_s
 from ..targets import TARGET_TYPES
 from . import dbquery, fastjson
 
@@ -21,13 +22,13 @@ def history_series():
         out.append({"connection": c["name"], "measurement": c.get("measurement") or c["name"],
                     "targets": c.get("targets") or [],
                     "variables": [{"name": v["name"], "measurement": v.get("measurement") or c.get("measurement") or c["name"],
-                                   "unit": dbquery.unit_of(v),
+                                   "unit": dbquery.unit_of(v), "gap_s": gap_s(c, v),
                                    **({"meter": {"kind": v["meter"].get("kind"), "unit": dbquery.unit_of(v),
                                                  "stichtag": v["meter"].get("stichtag")}}
                                       if meter_mod.active(v.get("meter")) else {})}
                                   for v in store.list_variables(c["id"])]})
     return {"connections": out,
-            "targets": [{"id": t["id"], "name": t["name"], "type": t["type"]} for t in store.list_targets()
+            "targets": [{"id": t["id"], "name": t["name"], "type": t["type"], "steps": dbquery.steps(t)} for t in store.list_targets()
                         if TARGET_TYPES.get(t["type"]) and TARGET_TYPES[t["type"]].supports_history]}
 
 

@@ -50,7 +50,7 @@ def device_templates():
 def save_device_template(cid: int, b: TemplateFromConn):
     """Variablen einer Verbindung als Vorlage speichern."""
     c = common.conn_or_404(cid)
-    vs = store.list_variables(cid)
+    vs = store.device_variables(store.list_variables(cid))   # der Verbindungsstatus ist eine Option der Verbindung
     if b.ids:
         ids = set(b.ids)
         vs = [v for v in vs if v["id"] in ids]

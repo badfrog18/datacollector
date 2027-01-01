@@ -186,6 +186,7 @@ class S7PlusPlugin(ConnectionPlugin):
         if not force and now - self._last_reload < RELOAD_MIN_S:
             return False
         self._last_reload = now
+        self.loading = True
         try:
             self.client.refresh_tag_catalog()
         except Exception as e:
@@ -194,6 +195,8 @@ class S7PlusPlugin(ConnectionPlugin):
             log.warning("S7CommPlus %s: Symboltabelle konnte nicht neu geladen werden (%s): %s",
                         self.params.get("host"), reason, e)
             return False
+        finally:
+            self.loading = False
         self._raw_warned.clear()
         # Planmäßig (zyklisch, manuell) nur INFO: Die Diagnose zeigt die letzten Warnungen, echte gingen sonst unter.
         # Nach einem Lesefehler bleibt es eine Warnung.
@@ -214,6 +217,7 @@ class S7PlusPlugin(ConnectionPlugin):
         if every <= 0 or now - self._last_check < max(every, 5.0):
             return
         self._last_check = now
+        self.loading = True   # nach einem Download wird dabei die ganze Symboltabelle geladen
         try:
             if self.client.refresh_caches_if_program_changed():
                 log.warning("S7CommPlus %s: SPS-Programm wurde geändert (Download), Symboltabelle neu geladen",
@@ -222,6 +226,8 @@ class S7PlusPlugin(ConnectionPlugin):
             if not self.client.connected:
                 raise
             log.warning("S7CommPlus %s: Prüfung auf Programmänderung fehlgeschlagen: %s", self.params.get("host"), e)
+        finally:
+            self.loading = False
 
     def _check_reload(self):
         """Angefordertes und zyklisches Neuladen. Die Programmänderungs-Prüfung sieht nicht jede Änderung (z. B.

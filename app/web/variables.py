@@ -74,6 +74,10 @@ def var_data(v: VariableIn, update: bool = False) -> dict:
     return data
 
 
+#: Was sich an der Variable für den Verbindungsstatus ändern lässt. Alles andere hätte dort keine Wirkung.
+STATUS_KEYS = ("name", "enabled", "measurement", "tags", "unit")
+
+
 def check_var(conn_type: str, params: dict, write: dict | None = None):
     """Plugin-eigene Prüfung der Variablen-Parameter (z. B. Formel-Syntax), dazu die Aufzeichnungs-Bedingung."""
     cls = REGISTRY.get(conn_type)
@@ -145,9 +149,13 @@ def update_var(vid: int, v: VariableIn, request: Request):
     ctype = common.conn_or_404(old["connection_id"])["type"]
     common.sql_guard(request, ctype)
     try:
-        v.params = secretutil.merge_var(v.params, old["params"])
-        check_var(ctype, v.params, v.write)
+        status = store.is_status(old)
+        if not status:
+            v.params = secretutil.merge_var(v.params, old["params"])
+            check_var(ctype, v.params, v.write)
         data = var_data(v, update=True)
+        if status:
+            data = {k: x for k, x in data.items() if k in STATUS_KEYS}
         if "unit" in data and "meter" not in data and (old.get("meter") or {}).get("kind"):
             data["meter"] = {**old["meter"], "unit": data["unit"]}   # Zähler-Einheit mitziehen
         store.update_variable(vid, data)
@@ -216,6 +224,8 @@ def bulk_update_vars(cid: int, b: BulkUpdate, request: Request):
         raise HTTPException(400, str(e))
     if not b.delete and b.set.get("params"):  # erst alle prüfen, damit nicht nur ein Teil geändert wird
         for vid in ids:
+            if store.is_status(own[vid]):
+                continue
             try:
                 own[vid]["neu"] = {**(own[vid].get("params") or {}), **secretutil.merge_var(b.set["params"], own[vid].get("params"))}
                 check_var(c_type, own[vid]["neu"])
@@ -249,7 +259,9 @@ def bulk_update_vars(cid: int, b: BulkUpdate, request: Request):
                     w[k] = x
             data["write"] = w
         if s_.get("params"):
-            data["params"] = v["neu"]
+            data["params"] = v.get("neu")
+        if store.is_status(v):
+            data = {k: x for k, x in data.items() if k in STATUS_KEYS}
         if data:
             store.update_variable(vid, data)
     manager.restart_if_running(cid)
@@ -312,12 +324,13 @@ def export_vars_csv(cid: int):
     """Variablen als CSV für Excel: Semikolon, Dezimalkomma und BOM, damit Umlaute stimmen."""
     c = common.conn_or_404(cid)
     keys = [f.key for f in REGISTRY[c["type"]].variable_fields] if c["type"] in REGISTRY else []
-    for v in store.list_variables(cid):  # Parameter, die das Plugin (nicht mehr) kennt, trotzdem mitnehmen
+    variables = store.device_variables(store.list_variables(cid))   # der Verbindungsstatus hat keine Adresse
+    for v in variables:  # Parameter, die das Plugin (nicht mehr) kennt, trotzdem mitnehmen
         keys += [k for k in v["params"] if k not in keys]
     buf = io.StringIO()
     w = csv.writer(buf, delimiter=";")
     w.writerow([_csv_cell(k) for k in CSV_BASE + keys])
-    for v in store.list_variables(cid):
+    for v in variables:
         wr = v.get("write") or {}
         w.writerow([_csv_cell(x) for x in [v["name"], 1 if v["enabled"] else 0, str(v["scale"]).replace(".", ","), str(v["offset"]).replace(".", ","),
                     v["measurement"], ",".join(f"{k}={x}" for k, x in (v.get("tags") or {}).items()),
@@ -354,7 +367,7 @@ async def import_vars_csv(cid: int, request: Request):
     if not rows or "name" not in rows[0]:
         raise HTTPException(400, "Spalte 'name' fehlt (erste Zeile = Spaltennamen, Trennzeichen ; oder ,)")
     fields = {f.key: f for f in REGISTRY[c["type"]].variable_fields} if c["type"] in REGISTRY else {}
-    existing = {v["name"]: v for v in store.list_variables(cid)}
+    existing = {v["name"]: v for v in store.device_variables(store.list_variables(cid))}
     created = updated = 0
     errors = []
     for n, r in enumerate(rows, start=2):

@@ -19,7 +19,7 @@ Runs in the same process (Docker and Windows EXE), no extra container needed.
 |---|---|
 | `info`, `list_connection_types` | version, available connection types with parameters |
 | `list_connections`, `get_connection` | connections (passwords, tokens and header values masked) |
-| `list_variables`, `get_current_values` | variables and current values |
+| `list_variables`, `get_current_values` | variables and current values; `connection_status` marks the [connection status](writing.md#record-connection-status) |
 | `get_summary` | overview of **all** variables of a connection in one call: exact min/max with timestamp, mean, count, `increase` for meters (default 7 days, max. 200 variables) |
 | `list_stored_variables` | what the database really holds for the connection, including deleted or renamed variables (`configured: false`) |
 | `get_history` | history with real min/max (with timestamp), mean, first/last value and count (max. 10 variables, 1000 points); `min_max=true` returns `[time, mean, min, max]`; `measurement` for values under an old name |
@@ -27,11 +27,11 @@ Runs in the same process (Docker and Windows EXE), no extra container needed.
 | `list_databases`, `get_alarms`, `get_diagnostics` | databases (with `usage`: size, limit, growth, buffer), alarms, diagnostics |
 | `get_log` | [log of errors and warnings](diagnostics.md#errors-and-warnings): which connection or variable failed and when, with start, end and count |
 | `get_migration` | state of [copying old values](databases.md#copying-old-values) (only an admin can start and stop it, in the web UI) |
-| `create_connection` ✎ | new connection (stopped by default) |
-| `update_connection` ✎ | only the given fields; changing the address requires the password again |
+| `create_connection` ✎ | new connection (stopped by default), optionally with `record_status` (record connection status) |
+| `update_connection` ✎ | only the given fields, including `record_status`; changing the address requires the password again |
 | `test_connection`, `browse_connection` ✎ | connection test, search variables |
 | `add_variables` ✎ | up to 200 variables with all settings of the web UI (including meter, write rule, tags), existing names are skipped. Addresses are checked against the device first (so far S7CommPlus), unknown ones are skipped with the reason; if the device is unreachable they are created with a warning (`check_addresses=false` turns the check off) |
-| `update_variables` ✎ | enable/disable, rename, unit, scale, offset, interval, address, meter kind and options, write rule, measurement and tags (no deleting; renaming: history stays under the old name) |
+| `update_variables` ✎ | enable/disable, rename, unit, scale, offset, interval, address, meter kind and options, write rule, measurement and tags (no deleting; renaming: history stays under the old name; for the connection status only name, on/off, unit, measurement and tags) |
 | `reload_symbols` ✎ | reload the symbol table of a running S7CommPlus connection (e.g. after a download) without stopping it |
 | `list_dashboards`, `save_dashboard` ✎ | read dashboards or create/replace one (same checks as in the web UI), know all tile types; tiles keep their `id` when replaced. Uploading images is not possible via MCP |
 

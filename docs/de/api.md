@@ -22,8 +22,8 @@ HTTP-Basic (`-u benutzer:passwort`) für Skripte funktioniert weiter.
 | Endpunkt | Inhalt |
 |---|---|
 | `GET /api/v1/info` | Version, angemeldeter Benutzer, Token-Umfang |
-| `GET /api/v1/connections` | Verbindungen mit Zustand |
-| `GET /api/v1/variables?connection=…` | Variablen (alle oder einer Verbindung) |
+| `GET /api/v1/connections` | Verbindungen mit Zustand; `record_status` = [Verbindungsstatus](writing.md#verbindungsstatus-aufzeichnen) wird aufgezeichnet |
+| `GET /api/v1/variables?connection=…` | Variablen (alle oder einer Verbindung); `connection_status` = diese Variable ist der Verbindungsstatus |
 | `GET /api/v1/values?connection=…&variable=…` | aktuelle Werte mit Einheit und Zeitstempel (`variable` wiederholbar) |
 | `GET /api/v1/values/{id}` | aktueller Wert einer Variable |
 | `GET /api/v1/alarms` | offene Grenzwert-Alarme, Anomalien und Störungen (Verbindung, Datenbank, Puffer, Datenbank fast voll, Sicherung) mit stabilem Schlüssel und Beginn; Fehlertexte maskiert |
@@ -39,6 +39,8 @@ HTTP-Basic (`-u benutzer:passwort`) für Skripte funktioniert weiter.
 Datenbank-Abfragen (`history`, `summary`, `stored`, `consumption`): höchstens 120 je Token und Minute (danach 429), höchstens 3 gleichzeitig je Token und 8 gleichzeitig insgesamt (darüber Warten bis 20 s, dann 429 mit `Retry-After`); eine Abfrage darf höchstens 60 s dauern (danach 504). Alle Endpunkte lesen nur.
 
 **Grenzen der Schnittstellen:** Anfragen höchstens 16 MB, von Betrachtern 1 MB, Datei-Uploads (Sicherung, Import, ETS) 70 MB; darüber 413. Je Sammelaufruf höchstens 20.000 Variablen und 10.000 Verbindungen (sonst 422), höchstens 1.000 gespeicherte Ansichten. Tests und Suchen: 8 gleichzeitig, 16 warten, danach 429 mit `Retry-After`.
+
+Den Verbindungsstatus schalten Skripte mit Schreib-Token über das Feld `record_status` der internen Verbindungs-Endpunkte (`/api/connections`, auch im Sammelaufruf); ohne Angabe bleibt er unverändert.
 
 Oberfläche (Dashboards, nicht unter `/api/v1`): `GET /api/changelog` liefert die Änderungen der laufenden Version (Bearbeiter und Admin), `POST /api/dashboards/images` lädt ein Anlagenbild hoch (Schreib-Token).
 

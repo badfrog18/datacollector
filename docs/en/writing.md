@@ -40,6 +40,24 @@ Field **Unit** in the variable dialog (with suggestions like W, kWh, °C), in bu
 * Meters take the unit of the variable (the former separate meter field was migrated automatically on update).
 * The unit is only written to the database if wanted: SQL row format column `einheit`, InfluxDB tag `unit` (option on the target, off by default), see [Databases](databases.md).
 
+## Record connection status
+
+Checkbox **Record connection status** on the connection, for several at once via *Select multiple → Edit …*. Default: off. The collector creates the variable `Verbindungsstatus` (German for "connection status", you can rename it) and writes it to the same databases as the measured values:
+
+| Value | Meaning |
+|---|---|
+| `1` | read |
+| `0` | reading not possible, also while the collector is waiting to reconnect |
+| no value | the connection or the collector was not running |
+
+* **Reading a gap:** values are missing and the status is `0`: the device could not be read. Values are missing but the status is `1`: the connection is not the cause (e.g. record condition, a single address). After a database outage the status and the values arrive from the [buffer](#buffer-when-a-database-is-down).
+* If only some of the variables deliver no value, the status stays `1`.
+* The status is always written, regardless of *only on change* and *Record only if*: `1` with every successful read (at most once per second), `0` at the connection's interval, starting with the beginning of the failed attempt.
+* The variable can be renamed and used like any other in [alarms](notifications.md#limit-alarms), dashboard tiles (e.g. status light), [formulas](connections/formula.md) and Grafana. Only name, unit, measurement and tags can be changed.
+* Switching it off only disables the variable, so alarms and tiles are kept.
+* The configuration export includes the option, CSV export and device templates do not.
+* On long time ranges the history averages: a value between 0 and 1 means outages within that grid step.
+
 ## Buffer when a database is down
 
 If a database fails, the collector buffers for exactly that database and writes everything once it is reachable again.

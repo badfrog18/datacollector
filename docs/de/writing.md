@@ -40,6 +40,24 @@ Feld **Einheit** im Variablen-Dialog (mit Vorschlägen wie W, kWh, °C), in der 
 * Zähler übernehmen die Einheit der Variable (früheres eigenes Feld beim Zähler wurde beim Update automatisch übernommen).
 * In die Datenbank geht die Einheit nur, wenn gewünscht: SQL-Zeilenformat Spalte `einheit`, InfluxDB Tag `unit` (Option am Ziel, Standard aus), siehe [Datenbanken](databases.md).
 
+## Verbindungsstatus aufzeichnen
+
+Häkchen **Verbindungsstatus aufzeichnen** in der Verbindung, für mehrere gemeinsam über *Mehrere auswählen → Bearbeiten …*. Standard: aus. Der Collector legt dafür die Variable `Verbindungsstatus` an und schreibt sie in dieselben Datenbanken wie die Messwerte:
+
+| Wert | Bedeutung |
+|---|---|
+| `1` | gelesen |
+| `0` | Lesen nicht möglich, auch während der Collector auf das Neuverbinden wartet |
+| kein Wert | Verbindung oder Collector lief nicht |
+
+* **Lücke richtig deuten:** Fehlen Messwerte und der Status ist `0`, war das Gerät nicht lesbar. Fehlen Messwerte, der Status ist aber `1`, liegt es nicht an der Verbindung (z. B. Aufzeichnen-Bedingung, einzelne Adresse). Nach einem Datenbankausfall kommen Status und Werte aus dem [Puffer](#puffer-bei-datenbank-ausfall) nach.
+* Liefert nur ein Teil der Variablen keinen Wert, bleibt der Status `1`.
+* Der Status wird immer geschrieben, unabhängig von *nur bei Änderung* und *Aufzeichnen nur wenn*: die `1` mit jedem erfolgreichen Lesen (höchstens einmal je Sekunde), die `0` im Takt der Verbindung ab Beginn des gescheiterten Versuchs.
+* Die Variable lässt sich umbenennen und wie jede andere in [Alarmen](notifications.md#grenzwert-alarme), Dashboard-Kacheln (z. B. Statuslampe), [Formeln](connections/formula.md) und Grafana verwenden. Änderbar sind nur Name, Einheit, Measurement und Tags.
+* Ausschalten deaktiviert die Variable nur, damit Alarme und Kacheln erhalten bleiben.
+* Der Konfigurations-Export nimmt die Option mit, CSV-Export und Gerätevorlagen nicht.
+* Im Verlauf wird bei langen Zeiträumen gemittelt: ein Wert zwischen 0 und 1 bedeutet Ausfälle innerhalb dieses Rasterschritts.
+
 ## Puffer bei Datenbank-Ausfall
 
 Fällt eine Datenbank aus, puffert der Collector für genau diese Datenbank und schreibt alles nach, sobald sie wieder erreichbar ist.

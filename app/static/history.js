@@ -40,9 +40,9 @@
     const grp = (id, cls, head, n, sel, body) => `<details class="${cls}" data-g="${GIDS.push(id) - 1}"${q || !CLOSED.has(id) ? " open" : ""}>
       <summary><span translate="no">${esc(head)}</span> <span class="cnt">${n}</span>${sel.map(k => `<span class="sw" style="background:${COLOR[k]}"></span>`).join("")}</summary>${body}</details>`;
     const selIn = (c, vs) => vs.map(v => key(c, v.name)).filter(k => SELECTED.some(s => s.k === k));
-    $("#hVars").innerHTML = META.connections.map(c => {
-      const vars = c.variables.filter(v => !q || (c.connection + " " + v.name).toLowerCase().includes(q));
-      if (!vars.length) return "";
+    const match = (c, v) => !q || ((c.folder || []).join(" ") + " " + c.connection + " " + v.name).toLowerCase().includes(q);
+    const conn = c => {
+      const vars = c.shown;
       const item = (v, short) => {
         const k = key(c.connection, v.name), on = SELECTED.some(s => s.k === k);
         const col = on ? COLOR[k] : "transparent";
@@ -55,7 +55,11 @@
       return grp(c.connection, "conn", c.connection, vars.length, selIn(c.connection, vars), [...groups].map(([p, vs]) => p && vs.length > 1
         ? grp(c.connection + "\u0000" + p, "pre", p, vs.length, selIn(c.connection, vs), `<div class="sub">${vs.map(v => item(v, v.name.slice(p.length + 1))).join("")}</div>`)
         : vs.map(v => item(v, v.name)).join("")).join(""));
-    }).join("") || `<p class="muted">Keine Variablen angelegt.</p>`;
+    };
+    // Gerätebaum wie unter Verbindungen (folderTree in app.js); Kennung mit \u0001, damit sie nie ein Verbindungsname ist
+    const level = n => n.dirs.map(d => grp("\u0001" + JSON.stringify(d.path), "dir", d.path.at(-1), d.all.reduce((a, c) => a + c.shown.length, 0),
+      d.all.flatMap(c => selIn(c.connection, c.shown)), `<div class="sub">${level(d)}</div>`)).join("") + n.items.map(conn).join("");
+    $("#hVars").innerHTML = level(folderTree(META.connections.map(c => ({...c, shown: c.variables.filter(v => match(c, v))})).filter(c => c.shown.length))) || `<p class="muted">Keine Variablen angelegt.</p>`;
     $$("#hVars details").forEach(d => d.ontoggle = () => {
       if ($("#hFilter").value) return;
       const id = GIDS[+d.dataset.g];

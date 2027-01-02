@@ -39,8 +39,10 @@
   <section id="view-conns" class="view">
     <aside>
       <button id="newConn" class="primary wide">+ Neue Verbindung</button>
+      <input id="connFilter" type="search" placeholder="Gerät oder Ordner suchen …" autocomplete="off">
+      <div id="connFold" class="row hfold hidden"><button type="button" id="connOpenAll">Alle aufklappen</button><button type="button" id="connCloseAll">Alle zuklappen</button></div>
+      <div class="row space connLinks"><a href="#" id="connMulti" class="help">Mehrere auswählen</a><a href="#" id="tplManage" class="help">Gerätevorlagen</a></div>
       <ul id="connList"></ul>
-      <div class="row space"><a href="#" id="connMulti" class="help">Mehrere auswählen</a><a href="#" id="tplManage" class="help">Gerätevorlagen</a></div>
       <div id="connBulkBar" class="card small hidden"><b id="connBulkCount"></b>
         <div class="row"><button id="cbStart">Starten</button><button id="cbStop">Stoppen</button>
         <button id="cbEdit">Bearbeiten …</button><button id="cbDel" class="danger">Löschen</button></div></div>

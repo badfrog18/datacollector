@@ -178,6 +178,8 @@ def db():
                 _db.execute("ALTER TABLE connections ADD COLUMN targets TEXT NOT NULL DEFAULT '[]'")
             if "write" not in cols:  # Schreibmodus (immer / bei Änderung), seit v0.12
                 _db.execute("ALTER TABLE connections ADD COLUMN write TEXT NOT NULL DEFAULT '{}'")
+            if "folder" not in cols:  # Ordner im Gerätebaum als JSON-Liste, seit v0.35
+                _db.execute("ALTER TABLE connections ADD COLUMN folder TEXT NOT NULL DEFAULT '[]'")
             if "write" not in [r["name"] for r in _db.execute("PRAGMA table_info(variables)")]:
                 _db.execute("ALTER TABLE variables ADD COLUMN write TEXT NOT NULL DEFAULT '{}'")
             vcols = [r["name"] for r in _db.execute("PRAGMA table_info(variables)")]
@@ -277,7 +279,7 @@ def _migrate_influx(c):
     c.commit()
 
 
-def _row(r, json_cols=("params", "tags", "targets", "write", "meter")):
+def _row(r, json_cols=("params", "tags", "targets", "write", "meter", "folder")):
     """Datenbankzeile als dict, JSON-Spalten ausgepackt."""
     d = dict(r)
     for k in json_cols:
@@ -304,7 +306,7 @@ def set_setting(key, value):
 
 
 # ---------- connections ----------
-CONN_COLS = ("name", "type", "enabled", "interval_s", "measurement", "tags", "params", "targets", "write")
+CONN_COLS = ("name", "type", "enabled", "interval_s", "measurement", "tags", "params", "targets", "write", "folder")
 TARGET_COLS = ("name", "type", "enabled", "params")
 VAR_COLS = ("name", "enabled", "measurement", "tags", "scale", "offset", "params", "write", "meter", "unit", "interval_s",
             "kind")
@@ -319,6 +321,8 @@ def _prep(data, cols):
             v = data[k]
             if k == "targets":
                 v = json.dumps([int(x) for x in (v or [])])
+            elif k == "folder":
+                v = json.dumps(folder_path(v), ensure_ascii=False)
             elif k in ("params", "tags", "write", "meter"):
                 v = json.dumps(v or {})
             elif k == "enabled":
@@ -349,6 +353,32 @@ def finite_num(x, label: str, lo: float = -1e15, hi: float = 1e15) -> float:
     if not math.isfinite(f) or not lo <= f <= hi:
         raise ValueError(f"{label}: Zahl von {lo:g} bis {hi:g} erwartet")
     return f
+
+
+MAX_FOLDER_DEPTH = 4
+MAX_FOLDER_NAME = 60
+
+
+def folder_path(x) -> list[str]:
+    """Ordner einer Verbindung prüfen: Liste mit höchstens vier Namen von oben nach unten, leer = ohne Ordner. Eine Liste
+    statt eines Textes mit Trennzeichen, damit Namen wie „Heizung/Lüftung“ möglich sind. Ungültig -> ValueError."""
+    if x is None:
+        return []
+    if not isinstance(x, (list, tuple)) or not all(isinstance(n, str) for n in x):
+        raise ValueError("Ordner: Liste mit Namen erwartet")
+    path = [n.strip() for n in x]
+    while path and not path[-1]:
+        path.pop()
+    if len(path) > MAX_FOLDER_DEPTH:
+        raise ValueError(f"Ordner: höchstens {MAX_FOLDER_DEPTH} Ebenen möglich")
+    if not all(path):
+        raise ValueError("Ordner: Ebenen ohne Lücke von oben nach unten ausfüllen")
+    for n in path:
+        if len(n) > MAX_FOLDER_NAME:
+            raise ValueError(f"Ordner: Name zu lang (höchstens {MAX_FOLDER_NAME} Zeichen)")
+        if not n.isprintable():
+            raise ValueError("Ordner: Name enthält Steuerzeichen")
+    return path
 
 
 def var_interval(x) -> float:
@@ -392,6 +422,23 @@ def update_connection(cid, data):
         db().execute(f"UPDATE connections SET {','.join(k + '=?' for k in d)} WHERE id=?", (*d.values(), cid))
         db().commit()
         _config_changed()
+
+
+def move_folder(old: list[str], new: list[str]) -> int:
+    """Ordner samt Unterordnern umbenennen oder verschieben, liefert die Anzahl der Verbindungen. Ein kürzerer Pfad löst
+    den Ordner auf, gibt es den neuen schon, werden beide zusammengelegt. Ordner gibt es nur als Angabe an den
+    Verbindungen, deshalb hier alle auf einmal: Scheitert eine (zu tief), bleibt alles, wie es war."""
+    old, new = folder_path(old), folder_path(new)
+    if not old:
+        raise ValueError("Ordner fehlt")
+    with _lock:
+        rows = [(json.dumps(folder_path(new + c["folder"][len(old):]), ensure_ascii=False), c["id"])
+                for c in list_connections() if c["folder"][:len(old)] == old]
+        if rows:
+            db().executemany("UPDATE connections SET folder=? WHERE id=?", rows)
+            db().commit()
+            _config_changed()
+    return len(rows)
 
 
 def _drop_var_states(vids):

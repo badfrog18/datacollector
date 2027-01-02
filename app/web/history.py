@@ -19,7 +19,7 @@ def history_series():
     """Auswählbare Variablen je Verbindung (aus der Konfiguration)."""
     out = []
     for c in store.list_connections():
-        out.append({"connection": c["name"], "measurement": c.get("measurement") or c["name"],
+        out.append({"connection": c["name"], "folder": c["folder"], "measurement": c.get("measurement") or c["name"],
                     "targets": c.get("targets") or [],
                     "variables": [{"name": v["name"], "measurement": v.get("measurement") or c.get("measurement") or c["name"],
                                    "unit": dbquery.unit_of(v), "gap_s": gap_s(c, v),

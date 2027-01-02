@@ -88,6 +88,7 @@ class Connection(BaseModel):
     variables: int = Field(description="Number of configured variables")
     record_status: bool = Field(False, description="Connection status is recorded as a variable of its own "
                                                    "(1 = read in this cycle, 0 = reading not possible)")
+    folder: list[str] = Field([], description="Folder in the device tree, top level first, up to 4 levels (empty = none)")
 
 
 class Variable(BaseModel):
@@ -406,7 +407,8 @@ def connections():
                               running=bool(s.get("running")), state=s.get("state"), error=s.get("error"),
                               interval_s=c.get("interval_s"), last_read=s.get("last_read"),
                               measurement=c.get("measurement") or c["name"],
-                              variables=len(store.list_variables(c["id"])), record_status=store.records_status(c["id"])))
+                              variables=len(store.list_variables(c["id"])), record_status=store.records_status(c["id"]),
+                              folder=c["folder"]))
     return out
 
 

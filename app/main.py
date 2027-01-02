@@ -123,7 +123,7 @@ try:   # MCP-Server (/mcp); fehlt das Paket, läuft der Rest trotzdem
                     VariableIn=variables.VariableIn, create_conn=connections.create_conn, update_conn=connections.update_conn,
                     sql_guard=common.sql_guard, check_var=variables.check_var, var_data=variables.var_data,
                     browse=browse_connection, check_variables=check_variables, save_dashboard=dashboards.save_dashboard,
-                    history_targets=dbquery.history_target_ids)
+                    history_targets=dbquery.history_target_ids, notifications=notifications)
     _mcp_app = mcp_server.app
 except Exception as _e:  # noqa: BLE001
     log.error("MCP-Server nicht verfügbar: %s", _e)

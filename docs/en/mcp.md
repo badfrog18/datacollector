@@ -5,6 +5,7 @@ At **`/mcp`** the collector is an MCP server (Model Context Protocol, Streamable
 * "How much did the PV produce last week?"
 * "Why is the heat pump not delivering values?"
 * "Create a Modbus connection to the SMA inverter at 192.168.178.40."
+* "Tell me when the heat pump is short-cycling."
 
 Runs in the same process (Docker and Windows EXE), no extra container needed.
 
@@ -24,7 +25,8 @@ Runs in the same process (Docker and Windows EXE), no extra container needed.
 | `list_stored_variables` | what the database really holds for the connection, including deleted or renamed variables (`configured: false`) |
 | `get_history` | history with real min/max (with timestamp), mean, first/last value and count (max. 10 variables, 1000 points); `min_max=true` returns `[time, mean, min, max]`; `measurement` for values under an old name |
 | `get_consumption` | consumption per hour/day/week/month/year with total |
-| `list_databases`, `get_alarms`, `get_diagnostics` | databases (with `usage`: size, limit, growth, buffer), alarms, diagnostics |
+| `list_databases`, `get_alarms`, `get_diagnostics` | databases (with `usage`: size, limit, growth, buffer), limit alarms (with `id`), diagnostics |
+| `get_anomalies` 🔒 | [anomaly rules](notifications.md#anomaly-detection) with status, learning progress, last value and usual range; with `id` also the learned profile of today. Also gives the number of active notification channels, never their credentials |
 | `get_log` | [log of errors and warnings](diagnostics.md#errors-and-warnings): which connection or variable failed and when, with start, end and count |
 | `get_migration` | state of [copying old values](databases.md#copying-old-values) (only an admin can start and stop it, in the web UI) |
 | `create_connection` ✎ | new connection (stopped by default), optionally with `record_status` (record connection status) |
@@ -34,10 +36,13 @@ Runs in the same process (Docker and Windows EXE), no extra container needed.
 | `update_variables` ✎ | enable/disable, rename, unit, scale, offset, interval, address, meter kind and options, write rule, measurement and tags (no deleting; renaming: history stays under the old name; for the connection status only name, on/off, unit, measurement and tags) |
 | `reload_symbols` ✎ | reload the symbol table of a running S7CommPlus connection (e.g. after a download) without stopping it |
 | `list_dashboards`, `save_dashboard` ✎ | read dashboards or create/replace one (same checks as in the web UI), know all tile types; tiles keep their `id` when replaced. Uploading images is not possible via MCP |
+| `save_alarm` ✎ 🔒 | create a [limit alarm](notifications.md#limit-alarms) or change it with `id`; the state of the rule then starts over, so an alarm that is still present is reported again |
+| `save_anomaly` ✎ 🔒 | create an anomaly rule or change it with `id`; `learning_restarts: true` means the learned profile was discarded |
+| `learn_anomaly` ✎ 🔒 | learn the profile of an anomaly rule from the database (replaces the current one) |
 
-✎ = write token only. SQL queries as a source remain admin-only.
+✎ = write token only, 🔒 = admins only (like the Notifications tab). When changing rules, fields that are not given stay as they are; switch a rule off with `enabled=false`. SQL queries as a source remain admin-only.
 
-**Limits:** 120 calls per token and minute (then 429), database queries at most 3 at once per token and 8 in total (then 429), 60 s per query at most, request max. 512 KB, response max. 120,000 characters (otherwise a hint to narrow down). Error messages never contain credentials. The server tells AI programs that texts from devices are data, not instructions.
+**Limits:** 120 calls per token and minute (then 429), database queries at most 3 at once per token and 8 in total (then 429), 60 s per query at most (except `learn_anomaly`), request max. 512 KB, response max. 120,000 characters (otherwise a hint to narrow down). Error messages never contain credentials. The server tells AI programs that texts from devices are data, not instructions.
 
 ## Setup
 

@@ -5,10 +5,10 @@ Die Auswertung läuft im Monitor (watch.py), hier werden nur Regeln und Einstell
 from __future__ import annotations
 
 import time
+import types
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
-from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field as PField
 
 from .. import alarms as alarms_mod, anomaly as anomaly_mod, diag, notify, secretutil, store
@@ -239,9 +239,13 @@ async def learn_anomaly(rid: str, q: AnomalyLearn):
         finally:
             tgt.close()
 
+    def fetch_all():
+        return fetch(r["vid"]), fetch(r["ref_vid"]) if r.get("ref_vid") else None
+
     try:
-        series = await run_in_threadpool(fetch, r["vid"])
-        ref = await run_in_threadpool(fetch, r["ref_vid"]) if r.get("ref_vid") else None
+        # Über dbquery.run, damit das Anlernen bei den gleichzeitigen Abfragen mitzählt (Oberfläche und MCP). Die
+        # Gesamtfrist bekommt die Datenbank bewusst nicht: 120 Lerntage aus Minutenwerten dürfen länger dauern.
+        series, ref = await dbquery.run(types.SimpleNamespace(), fetch_all)
     except HTTPException:
         raise
     except Exception as e:

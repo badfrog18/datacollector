@@ -69,6 +69,7 @@ def _check_import(data: dict) -> None:
             if "interval_s" in c:
                 c["interval_s"] = max(0.1, c["interval_s"])
             common.check_write(c.get("write"))
+            c["folder"] = store.folder_path(c.get("folder"))
             for v in items(c, "variables"):
                 num(v, "scale", "Faktor", -MAX_FLOAT, MAX_FLOAT)
                 num(v, "offset", "Offset", -MAX_FLOAT, MAX_FLOAT)

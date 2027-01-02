@@ -533,6 +533,22 @@ def test_record_status(env):
     assert not err and store.records_status(d["id"])
 
 
+def test_folder(env):
+    """Ordner im Gerätebaum: anlegen, suchen, ändern, leeren."""
+    c, main, tok, cid = env
+    d, err = call(c, tok["ew"], "create_connection", name="Neu", type="simulator", folder=["Werk 1", "Halle 2"])
+    assert not err and store.get_connection(d["id"])["folder"] == ["Werk 1", "Halle 2"]
+    rows, _ = call(c, tok["ar"], "list_connections", search="halle 2")
+    assert [(x["name"], x["folder"]) for x in (rows["items"] if isinstance(rows, dict) else rows)] == [("Neu", ["Werk 1", "Halle 2"])]
+    d, err = call(c, tok["ew"], "update_connection", connection="SPS", folder=["Werk 1"])
+    assert not err and d["changed"] == ["folder"]
+    call(c, tok["ew"], "update_connection", connection="SPS", interval_s=10)   # ohne Angabe bleibt es dabei
+    assert call(c, tok["ar"], "get_connection", connection="SPS")[0]["folder"] == ["Werk 1"]
+    assert call(c, tok["ew"], "update_connection", connection="SPS", folder=["a", "b", "c", "d", "e"])[1]
+    call(c, tok["ew"], "update_connection", connection="SPS", folder=[])
+    assert store.get_connection(cid)["folder"] == []
+
+
 # ---------------------------------------------------------------- Alarm- und Anomalie-Regeln
 RULE_WRITES = {"save_alarm": {"name": "X", "connection": "SPS", "variable": "Leistung", "condition": ">", "limit": 1},
                "save_anomaly": {"name": "X", "connection": "SPS", "variable": "Leistung"},

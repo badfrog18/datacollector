@@ -203,3 +203,16 @@ i.s0{background:var(--s0)}i.s1{background:var(--s1)}i.s2{background:var(--s2)}i.
 #tokExample{white-space:pre-wrap;word-break:break-all}
 @media (max-width:760px){.usermenu{flex-wrap:wrap;min-width:0;max-width:100%}.qrbox{flex-direction:column}.qrbox>div{width:100%}pre{white-space:pre-wrap;word-break:break-word}}
 .infodlg{width:min(860px,95vw);max-height:85vh}.infodlg h3{margin:12px 0 4px}.licenses{max-height:50vh;overflow:auto;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}#infoLic{margin-top:14px}#infoLic summary{cursor:pointer;font-weight:600}.changelog{font-size:13px;line-height:1.45;overflow-wrap:anywhere}.changelog h4{margin:14px 0 4px}.changelog ul{margin:4px 0;padding-left:20px}.changelog li{margin:2px 0}
+/* Gerätebaum */
+#connFilter{width:100%;margin-top:10px}#connFold{margin-top:6px}#view-conns aside{width:300px}
+#connList li>span:first-child{min-width:0;overflow-wrap:anywhere}
+aside li.folder{align-items:center;padding:1px 6px;margin-bottom:2px;background:none;border-color:transparent}aside li.folder .badge{align-self:center;padding:1px 7px}
+.folder .ftoggle{flex:1;min-width:0;text-align:left;background:none;border:none;padding:4px 2px;font-weight:600;overflow-wrap:anywhere}
+.folder .ftoggle small{font-weight:400;margin-left:4px}.folder .arrow{color:var(--muted)}
+.folder .fedit{border:none;background:none;padding:2px 6px;color:var(--muted);opacity:.5}.folder:hover .fedit,.folder .fedit:focus{opacity:1}
+aside li.dropto{border-color:var(--acc);border-style:dashed}
+aside li.rootdrop{display:none}.dragging li.rootdrop{display:flex;position:sticky;bottom:8px;border-style:dashed;color:var(--muted)}
+.folderIn{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px}.connLinks{margin-top:8px}
+#connBulkBar{position:sticky;bottom:8px}
+.hvars .dir>summary{font-size:13px;margin:10px 0 2px;font-weight:600;color:var(--fg)}
+@media (max-width:760px){#view-conns aside{width:auto}}

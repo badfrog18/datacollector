@@ -92,6 +92,8 @@ const strToTags = s => Object.fromEntries(s.split(",").map(x => x.trim()).filter
 function commonConnFields(c) {
   return `
   <label>Name *<input name="_name" value="${esc(c.name)}" required></label>
+  <div class="full"><span class="lbl">Ordner</span>${folderFields(c.folder)}
+    <span class="help">Sortiert die Verbindungen als Baum, von oben nach unten bis zu vier Ebenen. Leer = ohne Ordner. Messwerte und Tabellen bleiben, wie sie sind.</span></div>
   <label>Abfrageintervall (s)<input name="_interval" type="number" step="0.1" min="0.1" value="${esc(c.interval_s ?? 5)}"></label>
   <label>Measurement / Tabelle<input name="_measurement" value="${esc(c.measurement)}" placeholder="Standard: Verbindungsname"><span class="help">InfluxDB-Measurement. Bei SQL mit „Eigene Tabelle je Measurement“ der Tabellenname (fehlt sie, wird sie angelegt).</span></label>
   <label>Tags<input name="_tags" value="${esc(tagsToStr(c.tags))}" placeholder="standort=keller, anlage=pv"></label>
@@ -154,28 +156,163 @@ function stateBadge(st) {
   return [st.state, "warn"];
 }
 
-// MULTI = Mehrfachauswahl ist an, MSEL = Ids der angehakten Verbindungen.
-let MULTI = false, MSEL = new Set();
+// ---------- Gerätebaum ----------
+// Ordner stehen nur als Pfad (Liste mit bis zu 4 Namen) an den Verbindungen, der Baum entsteht hier. Ein Ordner ohne
+// Verbindung verschwindet damit von selbst. Auch der Verlauf baut seine Liste so auf.
+const FOLDER_LEVELS = ["Ebene 1, z. B. Standort", "Ebene 2, z. B. Halle", "Ebene 3, z. B. Linie", "Ebene 4, z. B. Anlage"];
+const byName = new Intl.Collator(undefined, {numeric: true, sensitivity: "base"}).compare;   // Halle 2 vor Halle 10
+
+// Liefert {path, dirs: [Ordner …], items, all}; all enthält auch alles aus den Unterordnern.
+function folderTree(items) {
+  const node = path => ({path, dirs: new Map(), items: [], all: []});
+  const root = node([]);
+  for (const it of items) {
+    let n = root;
+    n.all.push(it);
+    for (const name of it.folder || []) {
+      if (!n.dirs.has(name)) n.dirs.set(name, node([...n.path, name]));
+      n = n.dirs.get(name);
+      n.all.push(it);
+    }
+    n.items.push(it);
+  }
+  const sort = n => { n.dirs = [...n.dirs.values()].sort((x, y) => byName(x.path.at(-1), y.path.at(-1))); n.dirs.forEach(sort); return n; };
+  return sort(root);
+}
+const inFolder = (path, dir) => dir.every((n, i) => (path || [])[i] === n);
+
+// Vier Eingaben für den Ordner. Die Vorschläge kommen aus den vorhandenen Ordnern, passend zu den Ebenen darüber.
+let FOLDER_LISTS = 0;
+const folderFields = path => `<div class="folderIn">${FOLDER_LEVELS.map((l, i) => { const id = `folderList${FOLDER_LISTS++}`;
+  return `<input name="_folder" value="${esc((path || [])[i])}" maxlength="60" autocomplete="off" placeholder="${l}" title="${l}" list="${id}"><datalist id="${id}"></datalist>`; }).join("")}</div>`;
+const readFolder = form => { const p = $$("input[name=_folder]", form).map(i => i.value.trim()); while (p.length && !p.at(-1)) p.pop(); return p; };
+document.addEventListener("focusin", e => {
+  if (e.target.name !== "_folder") return;
+  const all = $$("input[name=_folder]", e.target.parentElement), lvl = all.indexOf(e.target), dir = all.slice(0, lvl).map(i => i.value.trim());
+  const names = new Set(CONNS.filter(c => inFolder(c.folder, dir)).map(c => (c.folder || [])[lvl]).filter(Boolean));
+  e.target.list.innerHTML = [...names].sort(byName).map(n => `<option value="${esc(n)}"></option>`).join("");
+});
+
+// Zugeklappte Ordner, im Browser gemerkt.
+let FCLOSED;
+try { FCLOSED = new Set(JSON.parse(localStorage.getItem("dc.connClosed") || "[]")); } catch (e) { FCLOSED = new Set(); }
+const saveFolders = () => { try { localStorage.setItem("dc.connClosed", JSON.stringify([...FCLOSED])); } catch (e) { /* kein Speicher */ } };
+// Ordner der Verbindung aufklappen, damit eine neue oder verschobene auch zu sehen ist.
+function revealConn(id) {
+  const p = CONNS.find(c => c.id === id)?.folder || [];
+  p.forEach((_, i) => FCLOSED.delete(JSON.stringify(p.slice(0, i + 1))));
+  saveFolders();
+}
+
+// MULTI = Mehrfachauswahl ist an, MSEL = Ids der angehakten Verbindungen. CDRAG = was gerade gezogen wird.
+let MULTI = false, MSEL = new Set(), CDRAG = null, LISTHTML = null;
+// Verbindungen, auf die der Suchtext passt (Name, Typ oder Ordner).
+function shownConns() {
+  const q = $("#connFilter").value.trim().toLowerCase();
+  return !q ? CONNS : CONNS.filter(c => [c.name, PLUGINS[c.type]?.label || c.type, (c.folder || []).join(" › ")].some(t => t.toLowerCase().includes(q)));
+}
 function renderList() {
-  $("#connList").innerHTML = CONNS.map(c => {
+  if (CDRAG) return;   // Neuzeichnen würde das Ziehen abbrechen
+  for (const id of [...MSEL]) if (!CONNS.some(c => c.id === id)) MSEL.delete(id);
+  const filtering = !!$("#connFilter").value.trim();
+  const pad = d => d ? ` style="margin-left:${d * 12}px"` : "";
+  const row = (c, d) => {
     const [txt, cls] = stateBadge(STATUS[c.id]);
     const box = MULTI ? `<input type="checkbox" class="csel"${MSEL.has(c.id) ? " checked" : ""}> ` : "";
-    return `<li data-id="${c.id}" class="${c.id === SEL && !MULTI ? "sel" : ""}"><span>${box}<span translate="no">${esc(c.name)}</span><br><small>${esc(PLUGINS[c.type]?.label || c.type)}</small></span><span class="badge ${cls}" title="${esc(STATUS[c.id]?.running ? (STATUS[c.id].error || "OK") : "")}">${txt}</span></li>`;
-  }).join("") || `<li class="muted">Noch keine Verbindungen</li>`;
-  $$("#connList li[data-id]").forEach(li => li.onclick = e => {
-    const id = +li.dataset.id;
-    if (MULTI) {
-      if (e.target.classList.contains("csel")) { e.target.checked ? MSEL.add(id) : MSEL.delete(id); }
-      else { MSEL.has(id) ? MSEL.delete(id) : MSEL.add(id); }
-      renderList(); return;
-    }
-    SEL = id; renderList(); renderDetail();
-  });
-  for (const id of [...MSEL]) if (!CONNS.some(c => c.id === id)) MSEL.delete(id);
+    return `<li data-id="${c.id}" draggable="true"${pad(d)} class="${c.id === SEL && !MULTI ? "sel" : ""}"><span>${box}<span translate="no">${esc(c.name)}</span><br><small>${esc(PLUGINS[c.type]?.label || c.type)}</small></span><span class="badge ${cls}" title="${esc(STATUS[c.id]?.running ? (STATUS[c.id].error || "OK") : "")}">${txt}</span></li>`;
+  };
+  // Störungen stehen auch am Ordner, sonst wären sie im zugeklappten Zustand unsichtbar.
+  const dir = (n, d) => {
+    const key = JSON.stringify(n.path), open = filtering || !FCLOSED.has(key);
+    const cnt = k => n.all.filter(c => stateBadge(STATUS[c.id])[1] === k).length, err = cnt("err"), warn = cnt("warn");
+    const on = n.all.filter(c => MSEL.has(c.id)).length;
+    return `<li class="folder" data-folder="${esc(key)}" draggable="true"${pad(d)}>${MULTI ? `<input type="checkbox" class="fsel"${on === n.all.length ? " checked" : ""}${on && on < n.all.length ? ` data-part="1"` : ""}>` : ""}
+      <button type="button" class="ftoggle" aria-expanded="${open}"><span class="arrow">${open ? "▾" : "▸"}</span> <span translate="no">${esc(n.path.at(-1))}</span> <small>${n.all.length}</small></button>
+      ${err ? `<span class="badge err" title="Fehler">${err}</span>` : ""}${warn ? `<span class="badge warn" title="Warnung">${warn}</span>` : ""}
+      <button type="button" class="fedit" title="Ordner umbenennen oder verschieben">✎</button></li>` + (open ? level(n, d + 1) : "");
+  };
+  const level = (n, d) => n.dirs.map(x => dir(x, d)).join("") + n.items.map(c => row(c, d)).join("");
+  const shown = shownConns(), hasFolders = CONNS.some(c => (c.folder || []).length);
+  const html = (shown.length ? level(folderTree(shown), 0) : `<li class="muted">${CONNS.length ? "Keine Treffer" : "Noch keine Verbindungen"}</li>`)
+    + (hasFolders ? `<li class="rootdrop">Hierher ziehen: ohne Ordner</li>` : "");
+  // Der Status kommt alle 2 s: nur neu zeichnen, wenn sich etwas geändert hat.
+  if (html !== LISTHTML) {
+    $("#connList").innerHTML = LISTHTML = html;
+    $$("#connList [data-part]").forEach(i => i.indeterminate = true);
+  }
+  $("#connFold").classList.toggle("hidden", !hasFolders);
   $("#connMulti").textContent = MULTI ? "Mehrfachauswahl beenden" : "Mehrere auswählen";
   $("#connBulkBar").classList.toggle("hidden", !MULTI);
   $("#connBulkCount").textContent = `${MSEL.size} ausgewählt`;
 }
+
+$("#connList").onclick = e => {
+  const li = e.target.closest("li"), f = li?.dataset.folder;
+  if (f) {
+    if (e.target.closest(".fedit")) return folderDialog(JSON.parse(f));
+    if (e.target.classList.contains("fsel")) {
+      // Mit Suchtext zählen nur die angezeigten Verbindungen
+      const ids = shownConns().filter(c => inFolder(c.folder, JSON.parse(f))).map(c => c.id), all = ids.every(i => MSEL.has(i));
+      ids.forEach(i => all ? MSEL.delete(i) : MSEL.add(i));
+    } else if (!$("#connFilter").value.trim()) {
+      FCLOSED.has(f) ? FCLOSED.delete(f) : FCLOSED.add(f);
+      saveFolders();
+    }
+    LISTHTML = null; renderList();
+    $$("#connList li.folder").find(x => x.dataset.folder === f)?.querySelector(e.target.classList.contains("fsel") ? ".fsel" : ".ftoggle")?.focus();
+    return;
+  }
+  const id = +li?.dataset.id;
+  if (!id) return;
+  if (MULTI) { MSEL.has(id) ? MSEL.delete(id) : MSEL.add(id); LISTHTML = null; renderList(); return; }
+  SEL = id; renderList(); renderDetail();
+};
+$("#connFilter").oninput = () => renderList();
+$("#connOpenAll").onclick = () => { FCLOSED.clear(); saveFolders(); renderList(); };
+$("#connCloseAll").onclick = () => {
+  CONNS.forEach(c => (c.folder || []).forEach((_, i) => FCLOSED.add(JSON.stringify(c.folder.slice(0, i + 1)))));
+  saveFolders(); renderList();
+};
+
+function folderDialog(path) {
+  const n = CONNS.filter(c => inFolder(c.folder, path)).length;
+  openDialog(`<h2 class="full">Ordner umbenennen oder verschieben</h2>
+    <p class="help full"><span translate="no">${esc(path.join(" › "))}</span> · <span>${n} Verbindungen</span></p>
+    <div class="full">${folderFields(path)}
+      <span class="help">Gilt auch für alle Unterordner. Wird die letzte Ebene geleert, rückt der Inhalt eine Ebene nach oben. Gibt es den Ordner schon, werden beide zusammengelegt.</span></div>`,
+    async form => { await api("/api/connections/move-folder", {method: "POST", body: {folder: path, to: readFolder(form)}}); await loadAll(); });
+}
+
+// Ziehen mit der Maus: Verbindung (bei Mehrfachauswahl alle angehakten) oder ganzer Ordner auf einen Ordner.
+const dropPath = e => { const li = e.target.closest("#connList li"); return !li || !CDRAG ? null : li.dataset.folder ? JSON.parse(li.dataset.folder) : li.classList.contains("rootdrop") ? [] : null; };
+const dropOk = p => p && !(CDRAG.folder && (inFolder(p, CDRAG.folder) || (p.length === CDRAG.folder.length - 1 && inFolder(CDRAG.folder, p))));
+const dropMark = el => { $$("#connList .dropto").forEach(x => x !== el && x.classList.remove("dropto")); el?.classList.add("dropto"); };
+$("#connList").addEventListener("dragstart", e => {
+  const li = e.target.closest?.("li");
+  if (!li) return;
+  const id = +li.dataset.id;
+  CDRAG = li.dataset.folder ? {folder: JSON.parse(li.dataset.folder)} : {ids: MULTI && MSEL.has(id) ? [...MSEL] : [id]};
+  e.dataTransfer.effectAllowed = "move";
+  e.dataTransfer.setData("text/plain", "");
+  setTimeout(() => CDRAG && $("#connList").classList.add("dragging"));   // erst danach, sonst bricht Chrome das Ziehen ab
+});
+$("#connList").addEventListener("dragover", e => {
+  const ok = dropOk(dropPath(e));
+  if (ok) e.preventDefault();
+  dropMark(ok ? e.target.closest("li") : null);
+});
+$("#connList").addEventListener("drop", async e => {
+  const p = dropPath(e), d = CDRAG;
+  if (!dropOk(p)) return;
+  e.preventDefault();
+  try {
+    if (d.folder) await api("/api/connections/move-folder", {method: "POST", body: {folder: d.folder, to: [...p, d.folder.at(-1)]}});
+    else await api("/api/connections/bulk-update", {method: "POST", body: {ids: d.ids, set: {folder: p}}});
+    CDRAG = null;
+    await loadAll();
+  } catch (err) { alert("Fehler: " + err.message); }
+});
+$("#connList").addEventListener("dragend", () => { CDRAG = null; dropMark(null); $("#connList").classList.remove("dragging"); renderList(); });
 
 $("#connMulti").onclick = e => { e.preventDefault(); MULTI = !MULTI; MSEL.clear(); renderList(); };
 // Eine Aktion auf alle angehakten Verbindungen anwenden.
@@ -199,6 +336,8 @@ $("#cbEdit").onclick = () => {
     <label>Spätestens schreiben nach (s)<input name="b_beat" type="number" step="1" min="0" placeholder="unverändert"></label>
     <label>Aufzeichnen nur wenn<input name="b_cond" maxlength="1000" placeholder="unverändert (- = immer)"></label>
     <label>Verbindungsstatus aufzeichnen<select name="b_status"><option value="">– unverändert –</option><option value="1">an</option><option value="0">aus</option></select></label>
+    <div class="full"><label class="inline"><input type="checkbox" name="b_setfolder"> In Ordner verschieben:</label>${folderFields([])}
+      <span class="help">Nichts eingetragen = ohne Ordner.</span></div>
     <div class="full"><label class="inline"><input type="checkbox" name="b_settargets"> Schreiben nach ändern:</label>
       <div class="row">${TARGETS.map(t => `<label class="inline"><input type="checkbox" name="b_target" value="${t.id}"> ${esc(t.name)}</label>`).join("") || `<span class="muted">Keine Datenbanken angelegt.</span>`}</div>
       <span class="help">Nichts angehakt = in alle aktiven Datenbanken.</span></div>`,
@@ -208,6 +347,8 @@ $("#cbEdit").onclick = () => {
       if (E.b_meas.value !== "") set.measurement = E.b_meas.value === "-" ? "" : E.b_meas.value;
       if (E.b_tags.value.trim()) { set.tags = strToTags(E.b_tags.value); set.tags_merge = true; }
       if (E.b_settargets.checked) set.targets = $$("input[name=b_target]:checked", form).map(i => +i.value);
+      if (E.b_setfolder.checked) set.folder = readFolder(form);
+      else if (readFolder(form).length) throw new Error("„In Ordner verschieben“ ist nicht angehakt");
       const wp = {};
       if (E.b_wmode.value) wp.mode = E.b_wmode.value;
       if (E.b_dead.value !== "") wp.deadband = Number(E.b_dead.value);
@@ -236,7 +377,7 @@ $("#newConn").onclick = () => {
         name: form.elements._name.value, type: p.type_id, enabled: false,
         interval_s: Number(form.elements._interval.value || 5), measurement: form.elements._measurement.value,
         tags: strToTags(form.elements._tags.value), params: readFields(form, p.connection_fields), targets: readTargets(form),
-        write: readWrite(form), record_status: form.elements._status.checked}});
+        write: readWrite(form), record_status: form.elements._status.checked, folder: readFolder(form)}});
       SEL = res.id;
       const tid = form.elements._dtpl.value;
       if (tid) {
@@ -244,6 +385,7 @@ $("#newConn").onclick = () => {
         await api(`/api/connections/${res.id}/variables/bulk`, {method: "POST", body: r.items.map(foundToVar)});
       }
       await loadAll();
+      revealConn(res.id); renderList();
     },
     form => {
       const upd = () => {
@@ -272,7 +414,7 @@ function renderDetail() {
   const p = PLUGINS[c.type] || {connection_fields: [], variable_fields: []};
   box.innerHTML = "";
   box.append($("#tplConn").content.cloneNode(true));
-  $(".cname", box).innerHTML = `<span translate="no">${esc(c.name)}</span> – <span>${esc(p.label || c.type)}</span>`;
+  $(".cname", box).innerHTML = `${(c.folder || []).length ? `<small class="muted" translate="no">${esc(c.folder.join(" › "))}</small><br>` : ""}<span translate="no">${esc(c.name)}</span> – <span>${esc(p.label || c.type)}</span>`;
   const form = $(".connForm", box);
   form.innerHTML = commonConnFields(c) + p.connection_fields.map(f => fieldHtml(f, c.params[f.key])).join("") +
     `<div class="full row"><button class="primary">Einstellungen speichern</button></div>`;
@@ -283,8 +425,8 @@ function renderDetail() {
         name: form.elements._name.value, type: c.type, enabled: c.enabled,
         interval_s: Number(form.elements._interval.value || 5), measurement: form.elements._measurement.value,
         tags: strToTags(form.elements._tags.value), params: readFields(form, p.connection_fields), targets: readTargets(form),
-        write: readWrite(form), record_status: form.elements._status.checked}});
-      await loadAll(); flash(box, "Gespeichert.");
+        write: readWrite(form), record_status: form.elements._status.checked, folder: readFolder(form)}});
+      await loadAll(); revealConn(c.id); renderList(); flash(box, "Gespeichert.");
     } catch (err) { flash(box, "Fehler: " + err.message); }
   };
   if (!c.variables.length) $(".settings", box).open = true;

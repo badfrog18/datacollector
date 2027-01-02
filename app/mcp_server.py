@@ -248,15 +248,15 @@ def info() -> Any:
 
 
 @_tool(title="List connections")
-def list_connections(search: Annotated[str, Field(description="Filter by name or type (case-insensitive)")] = "") -> Any:
-    """List connections (devices/sources) with type, state, last error and number of variables."""
+def list_connections(search: Annotated[str, Field(description="Filter by name, type or folder (case-insensitive)")] = "") -> Any:
+    """List connections (devices/sources) with type, folder in the device tree (top level first), state, last error and number of variables."""
     st = api_v1._ctx["manager"].status()
     out = []
     for c in store.list_connections():
-        if not (_match(c["name"], search) or _match(c["type"], search)):
+        if not (_match(c["name"], search) or _match(c["type"], search) or any(_match(f, search) for f in c["folder"])):
             continue
         s = st.get(c["id"]) or {}
-        out.append({"id": c["id"], "name": c["name"], "type": c["type"], "enabled": bool(c["enabled"]),
+        out.append({"id": c["id"], "name": c["name"], "type": c["type"], "folder": c["folder"], "enabled": bool(c["enabled"]),
                     "running": bool(s.get("running")), "state": s.get("state"), "error": _err(s.get("error")),
                     "interval_s": c.get("interval_s"), "last_read": api_v1._iso(s["last_read"]) if s.get("last_read") else None,
                     "variables": len(store.list_variables(c["id"]))})
@@ -269,7 +269,7 @@ def get_connection(connection: Annotated[str, Field(description="Connection name
     incl. databases it writes to. Masked values passed back to update_connection keep the stored value."""
     c = _ctx["mask"](api_v1._conn(connection))   # maskiert auch die Werte der „Zusätzlichen Header“
     tn = _target_names()
-    return {"id": c["id"], "name": c["name"], "type": c["type"], "enabled": bool(c["enabled"]),
+    return {"id": c["id"], "name": c["name"], "type": c["type"], "folder": c["folder"], "enabled": bool(c["enabled"]),
             "interval_s": c.get("interval_s"), "measurement": c.get("measurement") or c["name"],
             "tags": c.get("tags") or {}, "params": c.get("params") or {}, "write_mode": c.get("write") or {},
             "databases": [{"id": t, "name": tn.get(t, "?")} for t in (c.get("targets") or [])] or "all",
@@ -596,6 +596,9 @@ def _audit(u, action, detail):
 _RECORD_STATUS = ("Record the connection status as a variable of its own in the same databases: 1 = read in this cycle, "
                   "0 = reading not possible. Tells a real read gap from a database outage")
 
+_FOLDER = ("Folder in the device tree as a list, top level first, up to 4 levels, e.g. [\"Plant 1\", \"Hall 2\"]. Only sorts the "
+           "list, recorded data stays as it is")
+
 
 @_tool(write=True, title="Create connection")
 def create_connection(name: Annotated[str, Field(min_length=1, max_length=100)],
@@ -605,7 +608,8 @@ def create_connection(name: Annotated[str, Field(min_length=1, max_length=100)],
                       enabled: Annotated[bool, Field(description="Start reading right away (default: no, test first)")] = False,
                       databases: Annotated[list[int], Field(description="Database ids to write to (empty = all)")] = [],
                       measurement: Annotated[str, Field(description="Measurement/table name (empty = connection name)")] = "",
-                      record_status: Annotated[bool, Field(description=_RECORD_STATUS)] = False) -> Any:
+                      record_status: Annotated[bool, Field(description=_RECORD_STATUS)] = False,
+                      folder: Annotated[list[str], Field(description=_FOLDER)] = []) -> Any:
     """Create a new connection. Created stopped by default: run test_connection, add variables, then enable it with
     update_connection(enabled=true)."""
     u = _user()
@@ -616,7 +620,7 @@ def create_connection(name: Annotated[str, Field(min_length=1, max_length=100)],
         raise ToolError("Unknown database id")
     c = _ctx["ConnectionIn"](name=name.strip(), type=type, enabled=enabled, interval_s=interval_s,
                              measurement=measurement, params=_ctx["clean"](params or {}), targets=databases,
-                             record_status=record_status)
+                             record_status=record_status, folder=folder)
     r = _ctx["create_conn"](c, _req(u))
     _audit(u, "Verbindung angelegt", f"{name} ({type})")
     return {"id": r["id"], "name": name, "enabled": enabled}
@@ -630,8 +634,9 @@ def update_connection(connection: Annotated[str, Field(description="Connection n
                       enabled: Annotated[Optional[bool], Field(description="true = start reading, false = stop")] = None,
                       databases: Annotated[Optional[list[int]], Field(description="Database ids (empty list = all)")] = None,
                       measurement: Annotated[Optional[str], Field()] = None,
-                      record_status: Annotated[Optional[bool], Field(description=_RECORD_STATUS)] = None) -> Any:
-    """Change name, parameters, interval, databases or start/stop a connection. Only given fields change.
+                      record_status: Annotated[Optional[bool], Field(description=_RECORD_STATUS)] = None,
+                      folder: Annotated[Optional[list[str]], Field(description=_FOLDER + "; [] = no folder")] = None) -> Any:
+    """Change name, folder, parameters, interval, databases or start/stop a connection. Only given fields change.
     Stored passwords stay unless a new one is given; changing the address requires the password again."""
     u = _user()
     old = api_v1._conn(connection)
@@ -647,10 +652,12 @@ def update_connection(connection: Annotated[str, Field(description="Connection n
         interval_s=old.get("interval_s") or 5 if interval_s is None else interval_s,
         measurement=old.get("measurement") or "" if measurement is None else measurement,
         tags=old.get("tags") or {}, params=p,
-        targets=old.get("targets") or [] if databases is None else databases, record_status=record_status)
+        targets=old.get("targets") or [] if databases is None else databases, record_status=record_status,
+        folder=folder)
     _ctx["update_conn"](old["id"], c, _req(u))
     changed = [k for k, v in (("name", name), ("params", params), ("interval_s", interval_s), ("enabled", enabled),
-                              ("databases", databases), ("measurement", measurement), ("record_status", record_status)) if v is not None]
+                              ("databases", databases), ("measurement", measurement), ("record_status", record_status),
+                              ("folder", folder)) if v is not None]
     _audit(u, "Verbindung geändert", f"{old['name']}: {', '.join(changed) or '–'}")
     return {"ok": True, "id": old["id"], "changed": changed}
 

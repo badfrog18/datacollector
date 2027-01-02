@@ -216,6 +216,7 @@ def _basic_lock_log(ip: str, name: str):
 
 AUDIT_TEXT = [
     (r"/api/connections", "Verbindung angelegt"), (r"/api/connections/bulk-update", "Verbindungen gemeinsam geändert"),
+    (r"/api/connections/move-folder", "Ordner von Verbindungen umbenannt/verschoben"),
     (r"/api/connections/\d+", "Verbindung geändert/gelöscht"), (r"/api/connections/\d+/(start|stop)", "Verbindung gestartet/gestoppt"),
     (r"/api/connections/\d+/variables.*", "Variablen geändert"), (r"/api/variables/\d+", "Variable geändert/gelöscht"),
     (r"/api/variables/\d+/meter-reset", "Zähler-Bereinigung neu begonnen"),

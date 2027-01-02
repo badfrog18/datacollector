@@ -27,6 +27,7 @@ class ConnectionIn(BaseModel):
     targets: list[int] = []
     write: dict[str, Any] = {}   # {"mode": "immer"|"aenderung", "deadband": 0.5, "heartbeat_s": 900}
     record_status: bool | None = None   # Verbindungsstatus (1/0) als eigene Variable aufzeichnen; None = unverändert
+    folder: list[str] | None = None     # Ordner im Gerätebaum, bis zu 4 Ebenen; None = unverändert, [] = ohne Ordner
 
 
 def _validate(c: ConnectionIn):
@@ -35,6 +36,7 @@ def _validate(c: ConnectionIn):
         raise HTTPException(400, f"Unbekannter Verbindungstyp {c.type}")
     try:
         common.check_write(c.write)
+        store.folder_path(c.folder)
     except ValueError as e:
         raise HTTPException(400, str(e))
     for f in REGISTRY[c.type].connection_fields:
@@ -106,15 +108,21 @@ def update_conn(cid: int, c: ConnectionIn, request: Request):
     data = c.model_dump()
     if "write" not in c.model_fields_set:
         data.pop("write")
+    if c.folder is None:
+        data.pop("folder")
     data["params"] = common.merge_secrets(data["params"], old["params"], c.type, old["type"])
     common.check_var_secrets(cid, data["params"], old["params"], c.type != old["type"])
+    # Nur einsortiert: Das Lesen läuft weiter, ohne neu zu verbinden.
+    only_folder = (c.record_status in (None, store.records_status(cid))
+                   and [k for k, v in data.items() if k in old and v != old[k]] == ["folder"])
     try:
         store.update_connection(cid, data)
         if c.record_status is not None:
             store.set_record_status(cid, c.record_status)
     except Exception as e:
         raise HTTPException(400, str(e))
-    manager.start(cid) if c.enabled else manager.stop(cid)
+    if not only_folder:
+        manager.start(cid) if c.enabled else manager.stop(cid)
     return {"ok": True}
 
 
@@ -132,7 +140,7 @@ def delete_conn(cid: int, request: Request):
 class ConnBulk(BaseModel):
     ids: list[int] = PField(max_length=10_000)
     action: str = "update"           # update | start | stop | delete
-    set: dict[str, Any] = {}         # interval_s, targets, tags (+tags_merge), measurement, write_patch, record_status
+    set: dict[str, Any] = {}         # interval_s, targets, tags (+tags_merge), measurement, write_patch, record_status, folder
 
 
 @router.post("/api/connections/bulk-update")
@@ -140,8 +148,9 @@ def bulk_update_conns(b: ConnBulk, request: Request):
     """Mehrere Verbindungen gemeinsam ändern, starten, stoppen oder löschen. Rechte werden vorab für alle geprüft."""
     known = {c["id"]: c for c in store.list_connections()}
     ids = [i for i in dict.fromkeys(b.ids) if i in known]   # jede Verbindung nur einmal
-    for cid in ids:
-        common.sql_guard(request, known[cid]["type"])
+    if b.action != "update" or set(b.set) != {"folder"}:   # Einsortieren ändert an der Quelle nichts
+        for cid in ids:
+            common.sql_guard(request, known[cid]["type"])
     if b.action == "update":
         try:
             common.check_write((b.set or {}).get("write_patch"), patch=True)
@@ -149,6 +158,8 @@ def bulk_update_conns(b: ConnBulk, request: Request):
                 b.set["interval_s"] = store.finite_num(b.set["interval_s"], "Abfrageintervall", 0, 10 ** 7)
             if not isinstance((b.set or {}).get("record_status"), (bool, type(None))):
                 raise ValueError("Verbindungsstatus aufzeichnen: true oder false erwartet")
+            if "folder" in (b.set or {}):
+                b.set["folder"] = store.folder_path(b.set["folder"])
         except ValueError as e:
             raise HTTPException(400, str(e))
     for cid in ids:
@@ -183,11 +194,30 @@ def bulk_update_conns(b: ConnBulk, request: Request):
             status = s_.get("record_status")
             if status is not None:
                 store.set_record_status(cid, status)
+            if "folder" in s_:
+                store.update_connection(cid, {"folder": s_["folder"]})   # ohne Neustart der Verbindung
             if data:
                 store.update_connection(cid, data)
             if data or status is not None:
                 manager.restart_if_running(cid)
     return {"changed": len(ids)}
+
+
+class FolderMove(BaseModel):
+    folder: list[str] = PField(max_length=10)   # bisheriger Ordner
+    to: list[str] = PField(max_length=10)       # neuer Pfad; kürzer = Ordner auflösen
+
+
+@router.post("/api/connections/move-folder")
+def move_folder(m: FolderMove):
+    """Ordner mit allen Unterordnern umbenennen oder verschieben. Die Verbindungen laufen dabei weiter."""
+    try:
+        n = store.move_folder(m.folder, m.to)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    if not n:
+        raise HTTPException(404, "Ordner nicht gefunden")
+    return {"changed": n}
 
 
 @router.post("/api/connections/{cid}/start")

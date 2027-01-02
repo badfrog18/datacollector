@@ -216,3 +216,11 @@ aside li.rootdrop{display:none}.dragging li.rootdrop{display:flex;position:stick
 #connBulkBar{position:sticky;bottom:8px}
 .hvars .dir>summary{font-size:13px;margin:10px 0 2px;font-weight:600;color:var(--fg)}
 @media (max-width:760px){#view-conns aside{width:auto}}
+.treeBtn{width:100%;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:var(--bg)}.treeBtn::after{content:" \25BE";color:var(--muted)}
+.titem .treeBtn{width:auto;flex:2 1 150px;min-width:0}
+.pickDlg{height:min(640px,85vh)}.pickDlg[open]{display:flex;flex-direction:column;gap:8px}.pickDlg h2{margin:0}.pickList{flex:1;overflow:auto;min-height:0}
+.pickList button{display:block;width:100%;text-align:left;border:none;border-radius:4px;background:none;padding:5px 6px;overflow-wrap:anywhere}
+.pickList button:hover,.pickList button:focus-visible{background:var(--bg)}.pickList .dir{font-weight:600}.pickList .arrow,.pickList small{color:var(--muted)}
+.pickList .pickOpt{color:var(--acc)}.pickList .pickOpt.sel{font-weight:600;background:var(--bg)}
+.dfold button{border:none;background:none;padding:2px 0;font-weight:600}.dfold .arrow{color:var(--muted)}
+.rpVars.tree{columns:auto}.rpDir>summary{cursor:pointer;font-weight:600;padding:2px 0}.rpDir>:not(summary){margin-left:16px}

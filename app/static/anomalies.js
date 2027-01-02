@@ -69,7 +69,7 @@
   // Auswahlliste aller Variablen, nach Verbindung gruppiert.
   function varOptions(sel, empty) {
     const groups = (typeof CONNS !== "undefined" ? CONNS : []).filter(c => c.variables.length).map(c =>
-      `<optgroup label="${esc(c.name)}" translate="no">${c.variables.map(v =>
+      `<optgroup label="${esc(c.name)}" data-folder="${esc(JSON.stringify(c.folder || []))}" translate="no">${c.variables.map(v =>
         `<option value="${v.id}"${v.id === sel ? " selected" : ""}>${esc(v.name)}</option>`).join("")}</optgroup>`).join("");
     return (empty ? `<option value="">${esc(empty)}</option>` : "") + groups;
   }
@@ -82,10 +82,10 @@
     const sens = SENS.some(([k]) => k === r.k) ? SENS : [...SENS, [r.k, String(r.k)]];
     openDialog(`<h2 class="full">${r.id ? "Regel bearbeiten" : "Neue Anomalie-Regel"}</h2>
       <label>Name *<input name="name" value="${esc(r.name)}" required maxlength="100" placeholder="z. B. Wärmepumpe taktet"></label>
-      <label>Variable *<select name="vid" required>${varOptions(r.vid)}</select></label>
+      <label>Variable *<select name="vid" class="treeSel" required>${varOptions(r.vid)}</select></label>
       <label>Art<select name="mode">${opts(MODES, r.mode)}</select></label>
       <label>Raster (Minuten)<select name="slot_min"></select></label>
-      <label class="anLevel">Bezugsvariable<select name="ref_vid">${varOptions(r.ref_vid, "keine")}</select>
+      <label class="anLevel">Bezugsvariable<select name="ref_vid" class="treeSel">${varOptions(r.ref_vid, "keine")}</select>
         <span class="help">Gelernt wird dann Wert ÷ Bezug, z. B. PV-Leistung ÷ Einstrahlung. So lösen trübe Tage keinen Alarm aus.</span></label>
       <label class="anRef">Bezug mindestens<input name="ref_min" type="number" step="any" min="0" value="${esc(r.ref_min || 0)}">
         <span class="help">Darunter zählt das Raster nicht (z. B. nachts)</span></label>
@@ -120,6 +120,7 @@
         loadNotify();
       },
       form => {
+        treeSelects(form);
         const e = form.elements;
         const upd = () => {
           const m = e.mode.value, cur = Number(e.slot_min.value) || r.slot_min;

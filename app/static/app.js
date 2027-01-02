@@ -158,29 +158,8 @@ function stateBadge(st) {
 
 // ---------- Gerätebaum ----------
 // Ordner stehen nur als Pfad (Liste mit bis zu 4 Namen) an den Verbindungen, der Baum entsteht hier. Ein Ordner ohne
-// Verbindung verschwindet damit von selbst. Auch der Verlauf baut seine Liste so auf.
+// Verbindung verschwindet damit von selbst. folderTree, inFolder und byName stehen in tree.js.
 const FOLDER_LEVELS = ["Ebene 1, z. B. Standort", "Ebene 2, z. B. Halle", "Ebene 3, z. B. Linie", "Ebene 4, z. B. Anlage"];
-const byName = new Intl.Collator(undefined, {numeric: true, sensitivity: "base"}).compare;   // Halle 2 vor Halle 10
-
-// Liefert {path, dirs: [Ordner …], items, all}; all enthält auch alles aus den Unterordnern.
-function folderTree(items) {
-  const node = path => ({path, dirs: new Map(), items: [], all: []});
-  const root = node([]);
-  for (const it of items) {
-    let n = root;
-    n.all.push(it);
-    for (const name of it.folder || []) {
-      if (!n.dirs.has(name)) n.dirs.set(name, node([...n.path, name]));
-      n = n.dirs.get(name);
-      n.all.push(it);
-    }
-    n.items.push(it);
-  }
-  const sort = n => { n.dirs = [...n.dirs.values()].sort((x, y) => byName(x.path.at(-1), y.path.at(-1))); n.dirs.forEach(sort); return n; };
-  return sort(root);
-}
-const inFolder = (path, dir) => dir.every((n, i) => (path || [])[i] === n);
-
 // Vier Eingaben für den Ordner. Die Vorschläge kommen aus den vorhandenen Ordnern, passend zu den Ebenen darüber.
 let FOLDER_LISTS = 0;
 const folderFields = path => `<div class="folderIn">${FOLDER_LEVELS.map((l, i) => { const id = `folderList${FOLDER_LISTS++}`;

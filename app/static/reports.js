@@ -120,9 +120,13 @@
     r = r || {name: "", enabled: true, target: targets[0].id, items: [], kind: "monat", send: false, hour: 6,
       formats: ["pdf", "csv"], channels: [], lang: ""};
     const sel = new Set(r.items);
-    const varList = groups.map(c => `<div class="rpGroup"><b translate="no">${esc(c.name)}</b>${c.variables.map(v =>
+    const group = c => `<div class="rpGroup" data-path="${esc([...(c.folder || []), c.name].join(" ").toLowerCase())}"><b translate="no">${esc(c.name)}</b>${c.variables.map(v =>
       `<label class="inline" translate="no"><input type="checkbox" name="item" value="${v.id}"${sel.has(v.id) ? " checked" : ""}>
-        ${esc(v.name)}${v.meter && v.meter.kind ? ` <span class="muted">⚡ ${esc(v.unit || v.meter.unit || "")}</span>` : ""}</label>`).join("")}</div>`).join("");
+        ${esc(v.name)}${v.meter && v.meter.kind ? ` <span class="muted">⚡ ${esc(v.unit || v.meter.unit || "")}</span>` : ""}</label>`).join("")}</div>`;
+    // Mit Ordnern als Baum; offen sind zuerst nur Ordner, in denen etwas angehakt ist
+    const level = n => n.dirs.map(d => `<details class="rpDir"${d.all.some(c => c.variables.some(v => sel.has(v.id))) ? " open" : ""}>
+      <summary><span translate="no">${esc(d.path.at(-1))}</span> <small class="muted">${d.all.length}</small></summary>${level(d)}</details>`).join("") + n.items.map(group).join("");
+    const varList = level(folderTree(groups)), hasDirs = groups.some(c => (c.folder || []).length);
     const chans = R.channels.map(c => `<label class="inline" translate="no"><input type="checkbox" name="ch" value="${esc(c.id)}"${r.channels.includes(c.id) ? " checked" : ""}>
         ${esc(c.name)}${c.enabled ? "" : ` <span class="muted">(${esc(DCI18N.t("aus"))})</span>`}</label>`).join(" ") ||
       `<span class="muted">${esc(DCI18N.t("Noch kein Kanal – unter „Benachrichtigung“ anlegen."))}</span>`;
@@ -134,7 +138,7 @@
       <div><span>Format</span><br><label class="inline"><input type="checkbox" name="f_pdf"${r.formats.includes("pdf") ? " checked" : ""}> PDF</label>
         <label class="inline"><input type="checkbox" name="f_csv"${r.formats.includes("csv") ? " checked" : ""}> CSV</label></div>
       <div class="full"><span>Variablen</span> <span class="help">(<span class="rpCount notr"></span>; ⚡ = <span>Zähler: Verbrauch je Zeile und Summe, sonst Ø/Min/Max</span>)</span>
-        <input class="rpFilter" placeholder="Variablen filtern …"><div class="rpVars">${varList}</div></div>
+        <input class="rpFilter" placeholder="Variable, Gerät oder Ordner suchen …"><div class="rpVars${hasDirs ? " tree" : ""}">${varList}</div></div>
       <label class="inline full"><input type="checkbox" name="send"${r.send ? " checked" : ""}> Automatisch senden, sobald der Zeitraum abgeschlossen ist</label>
       <label class="rpSched">Uhrzeit (Stunde)<input name="hour" type="number" min="0" max="23" step="1" value="${esc(r.hour)}">
         <span class="help rpWhenHelp"></span></label>
@@ -160,8 +164,21 @@
         };
         form.onchange = upd; upd();
         $(".rpFilter", form).oninput = e => {
-          const q = e.target.value.toLowerCase();
-          $$(".rpVars label", form).forEach(l => l.classList.toggle("hidden", q && !l.textContent.toLowerCase().includes(q)));
+          const words = e.target.value.toLowerCase().split(/\s+/).filter(Boolean);
+          $$(".rpGroup", form).forEach(g => {
+            let any = false;
+            $$("label", g).forEach(l => {
+              const t = g.dataset.path + " " + l.textContent.toLowerCase(), hit = words.every(w => t.includes(w));
+              l.classList.toggle("hidden", !hit); any ||= hit;
+            });
+            g.classList.toggle("hidden", !any);
+          });
+          $$(".rpDir", form).forEach(d => {   // beim Suchen Ordner mit Treffern öffnen, danach wie vorher, mit Auswahl offen
+            d.dataset.was ??= d.open ? "1" : "";
+            d.classList.toggle("hidden", !$(".rpGroup:not(.hidden)", d));
+            d.open = !!(words.length || d.dataset.was || $("input:checked", d));
+            if (!words.length) delete d.dataset.was;
+          });
         };
         $(".rpPreview", form).onclick = async () => {
           const b = formBody(form, r.id);

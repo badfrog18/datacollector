@@ -676,7 +676,7 @@ class Manager:
             nvars = [v for v in store.list_variables(c["id"]) if v["enabled"]]
             vals = dict(w.values) if w else {}
             out.append({
-                "id": c["id"], "name": c["name"], "type": c["type"], "running": w is not None,
+                "id": c["id"], "name": c["name"], "folder": c["folder"], "type": c["type"], "running": w is not None,
                 "state": st.get("state"), "error": st.get("error"), "interval_s": c.get("interval_s"),
                 "cycles": st.get("cycles", 0), "last_read": st.get("last_read"),
                 "read_ms": st.get("read_ms"), "read_ms_avg": round(sum(ms) / len(ms), 1) if ms else None,

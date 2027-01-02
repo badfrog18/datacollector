@@ -57,12 +57,12 @@
   function editAlarm(r) {
     r = r || {name: "", enabled: true, vid: null, op: "<", limit: "", hyst: 0, delay_min: 5, window_from: "", window_to: ""};
     const groups = (typeof CONNS !== "undefined" ? CONNS : []).filter(c => c.variables.length).map(c =>
-      `<optgroup label="${esc(c.name)}" translate="no">${c.variables.map(v =>
+      `<optgroup label="${esc(c.name)}" data-folder="${esc(JSON.stringify(c.folder || []))}" translate="no">${c.variables.map(v =>
         `<option value="${v.id}"${v.id === r.vid ? " selected" : ""}>${esc(v.name)}</option>`).join("")}</optgroup>`).join("");
     if (!groups) { alert("Bitte zuerst eine Verbindung mit Variablen anlegen."); return; }
     openDialog(`<h2 class="full">${r.id ? "Regel bearbeiten" : "Neue Regel"}</h2>
       <label>Name *<input name="name" value="${esc(r.name)}" required maxlength="100" placeholder="z. B. PV liefert nichts"></label>
-      <label>Variable *<select name="vid" required>${groups}</select></label>
+      <label>Variable *<select name="vid" class="treeSel" required>${groups}</select></label>
       <label>Bedingung<select name="op">${OPS.map(([k, t]) => `<option value="${k}"${k === r.op ? " selected" : ""}>${esc(t)}</option>`).join("")}</select></label>
       <label class="alLimit">Grenzwert *<input name="limit" value="${esc(r.limit ?? "")}">
         <span class="help">Zahl; bei „gleich“/„ungleich“ auch Text</span></label>
@@ -85,6 +85,7 @@
         loadNotify();
       },
       form => {
+        treeSelects(form);
         const upd = () => {
           const op = form.elements.op.value;
           $(".alLimit", form).classList.toggle("hidden", op === "stale");

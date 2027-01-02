@@ -67,10 +67,13 @@
   }
 
   // Tabelle der Verbindungen. Gelb, wenn das Lesen über 80 % des Abfrageintervalls braucht.
+  // Zugeklappte Ordner der Tabelle, im Browser gemerkt, unabhängig von der Liste unter Verbindungen.
+  let closed;
+  try { closed = new Set(JSON.parse(localStorage.getItem("dc.diagClosed") || "[]")); } catch (e) { closed = new Set(); }
   function connRows(list) {
-    return list.map(c => {
+    const row = (c, depth) => {
       const slow = c.running && c.read_ms_avg != null && c.interval_s && c.read_ms_avg > c.interval_s * 800;
-      return `<tr data-cid="${c.id}"><td translate="no">${esc(c.name)}</td><td>${stateCell(c)}</td>` +
+      return `<tr data-cid="${c.id}"><td translate="no"${pad(depth)}>${esc(c.name)}</td><td>${stateCell(c)}</td>` +
         `<td class="num${slow ? " dwarn" : ""}"${slow ? ` title="${esc("Lesedauer nahe am Abfrageintervall: Intervall erhöhen oder weniger Variablen lesen")}"` : ""}>` +
         `<span class="notr">${num(c.read_ms, 1)} / ${num(c.read_ms_avg, 1)} / ${num(c.read_ms_max, 1)}</span></td>` +
         `<td class="num notr">${num(c.interval_s, 1)} s</td><td class="num notr">${num(c.cycles)}</td>` +
@@ -79,7 +82,17 @@
         `<td class="num${c.vars_err ? " derr" : ""}"><span class="notr">${num(c.vars_err)} / ${num(c.vars)}</span></td>` +
         `<td><button class="dTest" data-cid="${c.id}">Verbindung testen</button></td></tr>` +
         (c.running && c.error ? `<tr class="dsub"><td></td><td colspan="9" class="${c.state === "fehler" ? "verr" : "dwarn"}">${esc(c.error)}</td></tr>` : "");
-    }).join("") || `<tr><td colspan="10" class="muted">Noch keine Verbindungen</td></tr>`;
+    };
+    const pad = d => d ? ` style="padding-left:${8 + d * 16}px"` : "";
+    // Fehler und Warnungen auch am Ordner, damit sie zugeklappt sichtbar bleiben
+    const dir = (n, depth) => {
+      const key = JSON.stringify(n.path), open = !closed.has(key), cnt = k => n.all.filter(c => stateCell(c).includes(`badge ${k}"`)).length;
+      const err = cnt("err"), warn = cnt("warn");
+      return `<tr class="dfold"><td colspan="10"${pad(depth)}><button type="button" data-folder="${esc(key)}" aria-expanded="${open}"><span class="arrow">${open ? "▾" : "▸"}</span> <span translate="no">${esc(n.path.at(-1))}</span> <small class="muted">${n.all.length}</small></button>`
+        + `${err ? ` <span class="badge err" title="Fehler">${err}</span>` : ""}${warn ? ` <span class="badge warn" title="Warnung">${warn}</span>` : ""}</td></tr>` + (open ? level(n, depth + 1) : "");
+    };
+    const level = (n, depth) => n.dirs.map(d => dir(d, depth)).join("") + n.items.map(c => row(c, depth)).join("");
+    return level(folderTree(list), 0) || `<tr><td colspan="10" class="muted">Noch keine Verbindungen</td></tr>`;
   }
 
   // ---------- Auslastung einer Datenbank (auch im Reiter Datenbanken) ----------
@@ -145,14 +158,20 @@
 
   // Auswahl der Quelle füllen, nur wenn sich die Namen geändert haben (sonst klappt die offene Liste zu).
   function logSources(d) {
-    const key = JSON.stringify([d.connections, d.targets].map(l => l.map(x => [x.id, x.name])));
+    const key = JSON.stringify([d.connections, d.targets].map(l => l.map(x => [x.id, x.name, x.folder])));
     if (key === srcKey) return;
     srcKey = key;
     const sel = $("#dLogForm").elements.src, old = sel.value;
     const group = (label, kind, list) => list.length ? `<optgroup label="${label}">` +
       list.map(x => `<option value="${kind}:${x.id}" translate="no">${esc(x.name)}</option>`).join("") + `</optgroup>` : "";
+    // Eine Auswahlliste kann nicht verschachteln: je Ordner eine Gruppe mit dem ganzen Pfad, in Baumreihenfolge
+    const dirGroups = list => {
+      const by = new Map();
+      for (const c of treeOrder(folderTree(list))) { const k = (c.folder || []).join(" › "); by.set(k, [...(by.get(k) || []), c]); }
+      return [...by].map(([k, l]) => group(k ? esc(k) : "Verbindungen", "verbindung", l)).join("");
+    };
     sel.innerHTML = `<option value="">Alle Quellen</option><option value="programm">Programm</option>` +
-      group("Verbindungen", "verbindung", d.connections) + group("Datenbanken", "datenbank", d.targets);
+      dirGroups(d.connections) + group("Datenbanken", "datenbank", d.targets);
     sel.value = old;
     if (sel.selectedIndex < 0) sel.value = "";
   }
@@ -222,12 +241,22 @@
         ["Python", s.python], ["Threads", s.threads],
         ["Freier Speicher (Datenordner)", s.disk_free_mb != null ? `${num(s.disk_free_mb / 1024, 1)} / ${num(s.disk_total_mb / 1024, 1)} GB` : "–"]]
         .map(([k, v]) => `<div><span class="lbl">${esc(k)}</span><b class="notr">${esc(v)}</b></div>`).join("");
-      $("#dConns").innerHTML = connRows(d.connections);
+      const drawConns = () => { $("#dConns").innerHTML = connRows(d.connections); };
+      drawConns();
       $("#dTargets").innerHTML = targetRows(d.targets);
       logSources(d);
       await loadLog();
       $("#dUpdated").textContent = time(Date.now() / 1000);
-      $$("#dConns .dTest").forEach(b => b.onclick = async () => {
+      $("#dConns").onclick = async e => {
+        const fold = e.target.closest("button[data-folder]"), b = e.target.closest(".dTest");
+        if (fold) {
+          const k = fold.dataset.folder;
+          closed.has(k) ? closed.delete(k) : closed.add(k);
+          try { localStorage.setItem("dc.diagClosed", JSON.stringify([...closed])); } catch (x) { /* kein Speicher */ }
+          drawConns();
+          $$("#dConns button[data-folder]").find(x => x.dataset.folder === k)?.focus();
+        }
+        if (!b) return;
         const cid = +b.dataset.cid, c = (typeof CONNS !== "undefined" ? CONNS : []).find(x => x.id === cid) || d.connections.find(x => x.id === cid);
         $("#dTestTitle").textContent = c ? c.name : "";
         $("#dTestCard").classList.remove("hidden");
@@ -235,7 +264,7 @@
         await run(`/api/connections/${cid}/diagnose`, undefined, $("#dTestOut"), c && c.variables);
         b.disabled = false;
         $("#dTestCard").scrollIntoView({behavior: "smooth", block: "nearest"});
-      });
+      };
     } catch (e) {
       $("#dUpdated").textContent = e.message;
     } finally { busy = false; }

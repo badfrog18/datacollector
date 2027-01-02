@@ -518,7 +518,7 @@ def get_diagnostics(log_lines: Annotated[int, Field(ge=0, le=100, description="N
     """System info, read statistics and recent errors per connection, database state and recent warnings."""
     conns = []
     for c in _ctx["manager"].diagnostics():
-        conns.append({**{k: c.get(k) for k in ("name", "type", "running", "state", "interval_s", "cycles", "read_ms",
+        conns.append({**{k: c.get(k) for k in ("name", "folder", "type", "running", "state", "interval_s", "cycles", "read_ms",
                                                  "read_ms_avg", "read_ms_max", "reconnects", "vars", "vars_err")},
                       "error": _err(c.get("error")),
                       "recent_errors": [{"time": api_v1._iso(e["ts"]), "count": e.get("count"), "msg": _err(e.get("msg"))}

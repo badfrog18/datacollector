@@ -593,7 +593,7 @@ function tileDialog(t) {
   // Auswahlliste einer Variable; eine gelöschte/umbenannte bleibt als "old" stehen
   const varOpts = (c0, f0) => {
     let n = 0;
-    const o = VARS.map(c => `<optgroup label="${esc(c.connection)}">${c.variables.map(v =>
+    const o = VARS.map(c => `<optgroup label="${esc(c.connection)}" data-folder="${esc(JSON.stringify(c.folder || []))}">${c.variables.map(v =>
       `<option value="${n++}"${c.connection === c0 && v.name === f0 ? " selected" : ""}>${esc(v.name)}${v.unit ? " [" + esc(v.unit) + "]" : ""}</option>`).join("")}</optgroup>`).join("");
     const missing = c0 && !flat.some(([c, f]) => c === c0 && f === f0);
     return (missing ? `<option value="old" selected>${esc(c0 + " · " + f0)} (?)</option>` : '<option value="">–</option>') + o;
@@ -607,7 +607,7 @@ function tileDialog(t) {
   const f = openDialog(`<h2 class="full">${isNew ? "Neue Kachel" : "Kachel bearbeiten"}</h2>
     <label>Darstellung${sel("kind", KINDS, t.kind)}</label>
     <label>Titel<input name="title" maxlength="80" value="${esc(t.title)}" placeholder="${esc(T("leer = automatisch"))}" translate="no"></label>
-    <label ${onlyF(...SINGLE)}>Variable<select name="v" translate="no">${varOpts(t.c, t.f)}</select></label>
+    <label ${onlyF(...SINGLE)}>Variable<select name="v" class="treeSel" translate="no">${varOpts(t.c, t.f)}</select></label>
     <div ${onlyF(...MULTI)}><span class="lbl">Variablen</span><div id="tItems"></div><button type="button" id="tAddItem">+ Variable</button></div>
     <div ${onlyF("image")}>
       <label>Bild (PNG, JPEG, WebP, GIF oder SVG, höchstens 2 MB)<input type="file" id="tFile" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"></label>
@@ -664,6 +664,8 @@ function tileDialog(t) {
     render(); pollLive(); pollSpark();
   });
 
+  treeSelects(f);
+
   // ----- Variablenliste der Mehrfach-Kacheln -----
   let items = (t.items || []).map(x => ({...x})), img = t.img || "", place = -1;
   const box = $("#tItems", f), pic = $("#tPic", f);
@@ -683,12 +685,13 @@ function tileDialog(t) {
     const kind = f.kind.value;
     box.innerHTML = items.map((x, i) => `<div class="titem" data-i="${i}">
       ${kind === "flow" ? `<select class="ir" aria-label="${esc(T("Rolle"))}">${optList(ROLES, x.role)}</select>` : ""}
-      <select class="iv" translate="no" aria-label="${esc(T("Variable"))}">${varOpts(x.c, x.f)}</select>
+      <select class="iv treeSel" translate="no" aria-label="${esc(T("Variable"))}">${varOpts(x.c, x.f)}</select>
       <input class="il" maxlength="40" value="${esc(x.label)}" placeholder="${esc(T("Beschriftung"))}" translate="no">
       ${kind === "flow" ? `<label class="inline" title="${esc(T("Vorzeichen umkehren"))}"><input type="checkbox" class="ii"${x.inv ? " checked" : ""}>±</label>` : ""}
       ${kind === "image" ? `<select class="id" title="${esc(T("Nachkommastellen"))}">${optList([[-1, "auto"], ...DECS.slice(1)], x.dec ?? -1)}</select>
         <button type="button" data-a="place" class="${place === i ? "primary" : ""}" title="${esc(T("Position im Bild wählen"))}">📍</button>` : ""}
       <button type="button" data-a="rm" title="${esc(T("Entfernen"))}">✕</button></div>`).join("");
+    treeSelects(box);
     drawPic();
   }
   // Bild mit nummerierten Marken; ein Klick ins Bild setzt die gewählte Marke.

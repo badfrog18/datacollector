@@ -127,6 +127,7 @@ def test_api(env):
     assert c.post("/api/connections/move-folder", json={"folder": ["Kunde"], "to": ["a"] * 4}).status_code == 400
     assert calls == [] and get() == ["Kunde", "Werk"]
     assert c.get("/api/v1/connections").json()[0]["folder"] == ["Kunde", "Werk"]
+    assert c.get("/api/diagnostics").json()["connections"][0]["folder"] == ["Kunde", "Werk"]
     assert c.get("/api/history/series").json()["connections"][0]["folder"] == ["Kunde", "Werk"]
 
 
@@ -147,14 +148,12 @@ def test_rights(env):
 
 @pytest.mark.skipif(not shutil.which("node"), reason="node fehlt")
 def test_tree_in_browser():
-    """folderTree aus app.js: Ordner natürlich sortiert, Anzahl samt Unterordnern."""
-    with open(os.path.join(ROOT, "app/static/app.js"), encoding="utf-8") as f:
-        src = f.read()
-    part = src[src.index("const byName"):src.index("// Vier Eingaben")]
-    js = part + """
+    """folderTree aus tree.js: Ordner natürlich sortiert, Anzahl samt Unterordnern."""
+    with open(os.path.join(ROOT, "app/static/tree.js"), encoding="utf-8") as f:
+        js = f.read() + """
       const t = folderTree([{n: 1, folder: ["W", "Halle 10"]}, {n: 2, folder: ["W", "Halle 2"]}, {n: 3}, {n: 4, folder: ["W"]}]);
       console.log(JSON.stringify([t.items.length, t.dirs[0].all.length, t.dirs[0].items[0].n, t.dirs[0].dirs.map(d => d.path),
-        inFolder(["a", "b"], ["a"]), inFolder(["a"], ["a", "b"]), inFolder(undefined, [])]));"""
+        inFolder(["a", "b"], ["a"]), inFolder(["a"], ["a", "b"]), inFolder(undefined, []), treeOrder(t).map(c => c.n)]));"""
     r = subprocess.run(["node", "-e", js], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
-    assert json.loads(r.stdout) == [1, 3, 4, [["W", "Halle 2"], ["W", "Halle 10"]], True, False, True]
+    assert json.loads(r.stdout) == [1, 3, 4, [["W", "Halle 2"], ["W", "Halle 10"]], True, False, True, [2, 1, 4, 3]]

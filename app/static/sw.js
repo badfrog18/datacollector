@@ -4,7 +4,7 @@
 // eine Seite statt einer Browser-Fehlermeldung zeigt. Messwerte und alle /api-Aufrufe gehen immer
 // direkt an den Server und werden nie zwischengespeichert.
 const CACHE = "dc-shell-v1";
-const SHELL = ["/dashboard", "/static/style.css", "/static/i18n.js", "/static/dashboard.js",
+const SHELL = ["/dashboard", "/static/style.css", "/static/i18n.js", "/static/tree.js", "/static/dashboard.js",
   "/static/icon-192.png", "/static/favicon-32.png"];
 
 self.addEventListener("install", e => {

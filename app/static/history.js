@@ -56,7 +56,7 @@
         ? grp(c.connection + "\u0000" + p, "pre", p, vs.length, selIn(c.connection, vs), `<div class="sub">${vs.map(v => item(v, v.name.slice(p.length + 1))).join("")}</div>`)
         : vs.map(v => item(v, v.name)).join("")).join(""));
     };
-    // Gerätebaum wie unter Verbindungen (folderTree in app.js); Kennung mit \u0001, damit sie nie ein Verbindungsname ist
+    // Gerätebaum wie unter Verbindungen (folderTree in tree.js); Kennung mit \u0001, damit sie nie ein Verbindungsname ist
     const level = n => n.dirs.map(d => grp("\u0001" + JSON.stringify(d.path), "dir", d.path.at(-1), d.all.reduce((a, c) => a + c.shown.length, 0),
       d.all.flatMap(c => selIn(c.connection, c.shown)), `<div class="sub">${level(d)}</div>`)).join("") + n.items.map(conn).join("");
     $("#hVars").innerHTML = level(folderTree(META.connections.map(c => ({...c, shown: c.variables.filter(v => match(c, v))})).filter(c => c.shown.length))) || `<p class="muted">Keine Variablen angelegt.</p>`;

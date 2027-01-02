@@ -42,6 +42,7 @@ In the same tab under **Limit alarms**, create rules per variable (**New rule**,
 * Open alarms survive a restart without duplicate messages. Stopped connections do not trigger limit alarms; connection monitoring covers those.
 * The table shows the state of each rule (*ok*, *delayed*, *alarm*, *no value*) and the last value.
 * Export/import includes the rules; variables are matched by connection and variable name.
+* Only admins can create and change them, also via [MCP](mcp.md) with `save_alarm` (write token).
 
 Variables from [formulas](connections/formula.md) can be monitored too, e.g. a temperature difference.
 
@@ -64,4 +65,4 @@ Fixed limits do not fit when "normal" depends on time of day and weekday (night 
 * **Learn from database** (InfluxDB or SQL with history) replaces the profile with the last learning days; the rule is armed immediately. Switching cycles are counted from one-minute values, shorter cycles are lost. **Relearn** discards the profile.
 * If variable, type, reference, on threshold, slot or profile change, the learning phase restarts automatically.
 * The learned profile and open messages survive restarts. Export/import includes the rules (variables by name) but not the learned profile.
-* Admins only; the MCP tool `get_alarms` does not know anomalies.
+* Admins only. Via [MCP](mcp.md), `get_anomalies` reads the rules, `save_anomaly` and `learn_anomaly` write them (write token of an admin).

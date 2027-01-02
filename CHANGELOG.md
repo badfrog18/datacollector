@@ -7,8 +7,11 @@ Alle nennenswerten Änderungen am Datencollector. Format nach [Keep a Changelog]
 ### Neu
 - **Lizenztexte aller Bibliotheken liegen bei**, wie es MIT, BSD, Apache und LGPL bei der Weitergabe verlangen: in der Weboberfläche im Info-Fenster unter „Lizenzen der Bibliotheken“ (offline), in der Android-App unter Einstellungen und beim Release neben der Windows-EXE als `Datencollector-Lizenzen.txt`. Der Windows-EXE fehlten sie bisher. Die Texte werden beim Bauen aus den tatsächlich enthaltenen Paketen gesammelt und stimmen damit auch nach Updates.
   - REST-API: `GET /api/licenses` liefert sie als Text, nur mit Anmeldung (Admin, Bearbeiter). `/api/v1` und MCP sind unverändert.
+- **MCP: Alarm- und Anomalie-Regeln anlegen und ändern**, z. B. „melde dich, wenn die Wärmepumpe zu oft taktet“. Neue Werkzeuge `save_alarm`, `save_anomaly` und `learn_anomaly` (Profil aus der Datenbank anlernen) sowie `get_anomalies` (Regeln mit Status, Lernstand, letztem Wert und üblichem Bereich). Es gelten dieselben Prüfungen wie in der Oberfläche, Variablen werden über Verbindung und Name angegeben, beim Ändern bleiben nicht angegebene Felder unverändert. Nur für Admins wie der Reiter Benachrichtigung, zum Schreiben mit Schreib-Token, jede Änderung steht im Änderungsprotokoll. Löschen geht bewusst nicht, abschalten mit `enabled=false`.
+  - `get_alarms` liefert zusätzlich die `id` der Regel. Die REST-API ist unverändert.
 
 ### Geändert
+- „Aus Datenbank anlernen“ zählt jetzt bei der Grenze für gleichzeitige Datenbank-Abfragen mit (3 je Benutzer, 8 insgesamt).
 - `THIRD_PARTY.md` nennt jetzt auch alle Unterpakete und die fertig übersetzten Teile (FreeTDS, OpenSSL, libpq und weitere). Ein Test prüft Liste und Texte bei neuen Abhängigkeiten.
 
 ## [0.34.0] – 2027-01-02

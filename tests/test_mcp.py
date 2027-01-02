@@ -89,7 +89,8 @@ def test_write_tools_hidden_for_read_token(env):
     from app import mcp_server
     read = tool_names(c, tok["ar"])
     assert "get_history" in read and not (read & mcp_server.WRITE_TOOLS)
-    assert mcp_server.WRITE_TOOLS <= tool_names(c, tok["ew"])
+    assert mcp_server.WRITE_TOOLS <= tool_names(c, tok["aw"])
+    assert tool_names(c, tok["ew"]) == tool_names(c, tok["aw"]) - mcp_server.ADMIN_TOOLS
     assert not any("delete" in n for n in tool_names(c, tok["aw"]))
     data, err = call(c, tok["ar"], "create_connection", name="X", type="simulator")
     assert data is None and "write access" in err
@@ -530,3 +531,181 @@ def test_record_status(env):
     assert [x["variable"] for x in d["changed"]] == [store.STATUS_NAME] and "scale" in d["skipped"][0]["reason"]
     d, err = call(c, tok["ew"], "create_connection", name="Neu", type="simulator", record_status=True)
     assert not err and store.records_status(d["id"])
+
+
+# ---------------------------------------------------------------- Alarm- und Anomalie-Regeln
+RULE_WRITES = {"save_alarm": {"name": "X", "connection": "SPS", "variable": "Leistung", "condition": ">", "limit": 1},
+               "save_anomaly": {"name": "X", "connection": "SPS", "variable": "Leistung"},
+               "learn_anomaly": {"id": "abc"}}
+
+
+def _audit_rows():
+    return [tuple(r) for r in store.db().execute("SELECT username, action, detail FROM audit ORDER BY id").fetchall()]
+
+
+def test_rule_tools_rights(env):
+    """Wie in der Oberfläche (/api/notify nur Admin): Bearbeiter weder lesen noch schreiben, Lese-Token nur lesen."""
+    from app import alarms, anomaly
+    c, main, tok, cid = env
+    for t, args in RULE_WRITES.items():
+        assert t not in tool_names(c, tok["ar"])
+        for who, text in (("ar", "write access"), ("er", "write access"), ("ew", "only available for admins")):
+            d, err = call(c, tok[who], t, **args)
+            assert d is None and text in err, (t, who, err)
+    for who in ("er", "ew"):
+        assert "get_anomalies" not in tool_names(c, tok[who])
+        d, err = call(c, tok[who], "get_anomalies")
+        assert d is None and "admins" in err
+    assert call(c, tok["ar"], "get_anomalies")[0]["items"] == []
+    assert alarms.get_rules() == [] and anomaly.get_rules() == []
+
+
+def test_save_alarm(env):
+    from app import alarms
+    c, main, tok, cid = env
+    vid = store.list_variables(cid)[0]["id"]
+    d, err = call(c, tok["aw"], "save_alarm", name="Zu viel", connection="SPS", variable="Leistung", condition=">",
+                  limit=3000, hysteresis=50, delay_min=5, window_from="10:00", window_to="16:00")
+    assert err is None and d["condition"] == "> 3000 W (Hysterese 50 W)"
+    rid = d["id"]
+    assert call(c, tok["er"], "get_alarms")[0][0]["id"] == rid
+    mon = main.notifications.watch.monitor
+    mon.alarms.st[rid] = {"since": None, "active": True, "alerted": 1.0, "came": 1.0, "last_ok": None}
+    d, err = call(c, tok["aw"], "save_alarm", id=rid, limit=2500)
+    assert err is None and rid not in mon.alarms.st          # Zustand beginnt von vorn
+    r, = alarms.get_rules()
+    assert r == {"id": rid, "name": "Zu viel", "enabled": True, "vid": vid, "op": ">", "limit": 2500.0, "hyst": 50.0,
+                 "delay_min": 5.0, "window_from": "10:00", "window_to": "16:00"}
+    d, err = call(c, tok["aw"], "save_alarm", id=rid, enabled=False, window_from="", window_to="")
+    r, = alarms.get_rules()
+    assert err is None and not r["enabled"] and r["window_from"] == "" and r["limit"] == 2500
+    # Textvergleich und „kein neuer Wert“
+    d, err = call(c, tok["aw"], "save_alarm", name="Text", connection="SPS", variable="Zähler", condition="!=", limit="OK")
+    assert err is None and d["condition"] == "!= OK"
+    d, err = call(c, tok["aw"], "save_alarm", name="Still", connection="SPS", variable="Zähler", condition="stale", delay_min=10)
+    assert err is None
+    before = alarms.get_rules()
+    bad = [(dict(id=rid, connection="SPS", variable="Gibtsnicht"), "not found"),
+           (dict(id=rid, connection="Nirgends", variable="Leistung"), "not found"),
+           (dict(id=rid, variable="Leistung"), "together"),
+           (dict(id="deadbeef", limit=1), "not found"),
+           (dict(id=rid, limit=2500), "Nothing to change"),
+           (dict(id=rid, limit="warm"), "Grenzwert: keine gültige Zahl"),
+           (dict(id=rid, window_from="10:00"), "Zeitfenster"),
+           (dict(id=rid, window_from="25:00", window_to="26:00"), "window_from"),
+           (dict(id=rid, hysteresis=-1), "hysteresis"),
+           (dict(id=rid, condition="~"), "condition"),
+           (dict(connection="SPS", variable="Leistung", condition=">", limit=1), "needs a name"),
+           (dict(name="N", condition=">", limit=1), "needs connection"),
+           (dict(name="N", connection="SPS", variable="Leistung"), "needs a condition"),
+           (dict(name="N", connection="SPS", variable="Leistung", condition=">"), "Grenzwert"),
+           (dict(name="N", connection="SPS", variable="Leistung", condition="stale"), "Verzögerung"),
+           (dict(name="Zu viel", connection="SPS", variable="Leistung", condition=">", limit=1), f"pass id '{rid}'")]
+    for args, text in bad:
+        d, err = call(c, tok["aw"], "save_alarm", **args)
+        assert d is None and text in err, (args, err)
+    assert alarms.get_rules() == before
+    rows = _audit_rows()
+    assert ("admin (Token „aw“)", "MCP: Alarm angelegt", "Zu viel") in rows
+    assert ("admin (Token „aw“)", "MCP: Alarm geändert", "Zu viel: limit") in rows
+    assert sum(r[1].startswith("MCP: Alarm") for r in rows) == 5
+
+
+def test_save_anomaly(env):
+    from app import anomaly, notify
+    c, main, tok, cid = env
+    v1, v2 = (v["id"] for v in store.list_variables(cid))
+    notify.save_cfg({**notify.get_cfg(), "channels": [
+        {"id": "a", "name": "Bot", "type": "telegram", "enabled": True, "params": {"token": "streng-geheim", "chat_id": "42"}},
+        {"id": "b", "name": "Aus", "type": "telegram", "enabled": False, "params": {"token": "streng-geheim", "chat_id": "42"}}]})
+    # die Regel aus der Anforderung
+    d, err = call(c, tok["aw"], "save_anomaly", name="Wärmepumpe taktet", connection="SPS", variable="Leistung", mode="cycles",
+                  slot_min=120, on_above=400, sensitivity=3, slots=1)
+    assert err is None, err
+    rid = d["id"]
+    want = {"id": rid, "name": "Wärmepumpe taktet", "enabled": True, "vid": v1, "mode": "cycles", "ref_vid": None,
+            "ref_min": 0.0, "on_above": 400.0, "slot_min": 120, "profile": "day", "direction": "high", "k": 3.0,
+            "min_dev": None, "slots": 1, "learn_days": 28, "min_samples": 5, "window_from": "", "window_to": ""}
+    assert anomaly.get_rules() == [want]
+    d, _ = call(c, tok["ar"], "get_anomalies")
+    it, = d["items"]
+    assert it["status"] == "lernt" and it["learn_pct"] == 0 and it["on_above"] == 400 and it["variable"] == "Leistung"
+    assert d["notifications"] == {"enabled": True, "active_channels": 1} and "streng-geheim" not in json.dumps(d)
+    # ändern: nur die angegebenen Felder; min_dev lässt sich wieder auf automatisch stellen
+    d, err = call(c, tok["aw"], "save_anomaly", id=rid, min_dev=2.5)
+    assert d["learning_restarts"] is False and anomaly.get_rules() == [{**want, "min_dev": 2.5}]
+    d, err = call(c, tok["aw"], "save_anomaly", id=rid, min_dev="auto")
+    assert err is None and anomaly.get_rules() == [want]
+    assert "Nothing to change" in call(c, tok["aw"], "save_anomaly", id=rid, min_dev="auto")[1]
+    d, err = call(c, tok["aw"], "save_anomaly", id=rid, on_above=500)
+    assert d["learning_restarts"] is True
+    d, err = call(c, tok["aw"], "save_anomaly", id=rid, enabled=False)
+    assert err is None and call(c, tok["ar"], "get_anomalies", id=rid)[0]["items"][0]["status"] == "aus"
+    # Bezugsvariable setzen und wieder entfernen
+    d, err = call(c, tok["aw"], "save_anomaly", name="PV", connection="SPS", variable="Leistung", ref_connection="SPS",
+                  ref_variable="Zähler", ref_min=50)
+    pv = d["id"]
+    r = anomaly.get_rules()[-1]
+    assert (r["ref_vid"], r["ref_min"], r["direction"], r["slot_min"]) == (v2, 50, "both", 60)
+    assert call(c, tok["ar"], "get_anomalies", id=pv)[0]["items"][0]["ref_variable"] == "Zähler"
+    assert call(c, tok["aw"], "save_anomaly", id=pv, ref_variable="")[1] is None
+    assert anomaly.get_rules()[-1]["ref_vid"] is None
+    before = anomaly.get_rules()
+    for args, text in [(dict(id=rid, slot_min=15), "Raster: erlaubt 60/120/240 min"),
+                       (dict(id=rid, sensitivity=0), "sensitivity"),
+                       (dict(id=rid, min_dev=-1), "Mindestabweichung"),
+                       (dict(id=rid, connection="SPS", variable="Gibtsnicht"), "not found"),
+                       (dict(id=pv, ref_connection="SPS", ref_variable="Leistung"), "Bezugsvariable"),
+                       (dict(id=pv, ref_variable="Zähler"), "together"),
+                       (dict(id="deadbeef", slots=2), "not found"),
+                       (dict(name="PV", connection="SPS", variable="Leistung"), "already exists")]:
+        d, err = call(c, tok["aw"], "save_anomaly", **args)
+        assert d is None and text in err, (args, err)
+    assert anomaly.get_rules() == before
+    rows = _audit_rows()
+    assert ("admin (Token „aw“)", "MCP: Anomalie-Regel angelegt", "Wärmepumpe taktet") in rows
+    assert ("admin (Token „aw“)", "MCP: Anomalie-Regel geändert", "Wärmepumpe taktet: on_above") in rows
+
+
+def test_learn_anomaly(env, monkeypatch):
+    """Anlernen aus der Datenbank: 2 Starts je 2 h, danach stehen Profil und üblicher Bereich zur Verfügung."""
+    import app.targets as tmod
+    c, main, tok, cid = env
+    fail = []
+
+    class Fake:
+        supports_history = True
+
+        def __init__(self, params):
+            pass
+
+        def history(self, meas, conn, fields, start, end, bucket_s, agg="mean"):
+            if fail:
+                raise RuntimeError("login failed password=streng-geheim")
+            assert (conn, fields, bucket_s, agg) == ("SPS", ["Leistung"], 60, "max")
+            return {"Leistung": [[t * 1000, 900 if t % 3600 < 1200 else 50]
+                                 for t in range(int(start // 60 + 1) * 60, int(end), 60)]}
+
+        def close(self):
+            pass
+
+    monkeypatch.setitem(tmod.TARGET_TYPES, "fake", Fake)
+    rid = call(c, tok["aw"], "save_anomaly", name="WP", connection="SPS", variable="Leistung", mode="cycles", slot_min=120,
+               on_above=400, learn_days=7)[0]["id"]
+    d, err = call(c, tok["aw"], "learn_anomaly", id=rid)
+    assert d is None and "No database" in err
+    store.create_target({"name": "F", "type": "fake", "enabled": True, "params": {}})
+    d, err = call(c, tok["aw"], "learn_anomaly", id=rid)
+    assert err is None, err
+    assert d["database"] == "F" and d["learn_pct"] == 100 and d["samples"] >= 6 * 12
+    it = call(c, tok["ar"], "get_anomalies", id=rid)[0]["items"][0]
+    assert it["status"] == "lernt" and it["learn_pct"] == 100   # scharf, aber noch kein Raster abgeschlossen
+    assert len(it["profile"]) == 12 and it["profile"][1][:2] == ["02:00", 2] and it["profile"][1][2] is None
+    assert it["profile"][1][3] >= 4
+    assert "not found" in call(c, tok["aw"], "learn_anomaly", id="deadbeef")[1]
+    assert "not found" in call(c, tok["aw"], "learn_anomaly", id=rid, target=99)[1]
+    fail.append(1)
+    d, err = call(c, tok["aw"], "learn_anomaly", id=rid)
+    assert d is None and "RuntimeError" in err and "streng-geheim" not in err
+    assert call(c, tok["ar"], "get_anomalies", id=rid)[0]["items"][0]["learn_pct"] == 100   # Profil bleibt
+    assert [r[1:] for r in _audit_rows()][-1][0] == "MCP: Anomalie-Regel angelernt"

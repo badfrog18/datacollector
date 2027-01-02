@@ -5,6 +5,7 @@ Der Collector ist unter **`/mcp`** ein MCP-Server (Model Context Protocol, Strea
 * „Wie viel hat die PV letzte Woche erzeugt?“
 * „Warum liefert die Wärmepumpe keine Werte?“
 * „Leg mir eine Modbus-Verbindung zum SMA-Wechselrichter 192.168.178.40 an.“
+* „Melde dich, wenn die Wärmepumpe zu oft taktet.“
 
 Läuft im selben Prozess (Docker und Windows-EXE), kein eigener Container nötig.
 
@@ -24,7 +25,8 @@ Läuft im selben Prozess (Docker und Windows-EXE), kein eigener Container nötig
 | `list_stored_variables` | was zur Verbindung wirklich in der Datenbank liegt, auch gelöschte oder umbenannte Variablen (`configured: false`) |
 | `get_history` | Verlauf mit echtem Min/Max (mit Zeitpunkt), Mittel, erstem/letztem Wert und Anzahl (max. 10 Variablen, 1000 Punkte); `min_max=true` liefert `[Zeit, Mittel, Min, Max]`; `measurement` für Werte unter altem Namen |
 | `get_consumption` | Verbrauch je Stunde/Tag/Woche/Monat/Jahr mit Summe |
-| `list_databases`, `get_alarms`, `get_diagnostics` | Datenbanken (mit `usage`: Größe, Grenze, Wachstum, Puffer), Alarme, Diagnose |
+| `list_databases`, `get_alarms`, `get_diagnostics` | Datenbanken (mit `usage`: Größe, Grenze, Wachstum, Puffer), Grenzwert-Alarme (mit `id`), Diagnose |
+| `get_anomalies` 🔒 | [Anomalie-Regeln](notifications.md#anomalie-erkennung) mit Status, Lernstand, letztem Wert und üblichem Bereich; mit `id` zusätzlich das gelernte Profil von heute. Nennt auch die Zahl der aktiven Benachrichtigungskanäle, nie deren Zugangsdaten |
 | `get_log` | [Log der Fehler und Warnungen](diagnostics.md#fehler-und-warnungen): welche Verbindung oder Variable wann ausgefallen ist, mit Beginn, Ende und Anzahl |
 | `get_migration` | Stand der [Übernahme alter Werte](databases.md#alte-werte-ubernehmen) (starten und anhalten kann nur ein Admin in der Oberfläche) |
 | `create_connection` ✎ | neue Verbindung (standardmäßig gestoppt), auf Wunsch mit `record_status` (Verbindungsstatus aufzeichnen) |
@@ -34,10 +36,13 @@ Läuft im selben Prozess (Docker und Windows-EXE), kein eigener Container nötig
 | `update_variables` ✎ | Variablen ein-/ausschalten, umbenennen, Einheit, Faktor, Offset, Intervall, Adresse, Zählerart und -optionen, Schreibregel, Measurement und Tags ändern (kein Löschen; Umbenennen: Verlauf bleibt unter dem alten Namen; beim Verbindungsstatus nur Name, ein/aus, Einheit, Measurement und Tags) |
 | `reload_symbols` ✎ | Symboltabelle einer laufenden S7CommPlus-Verbindung neu laden (z. B. nach einem Download), ohne die Verbindung zu stoppen |
 | `list_dashboards`, `save_dashboard` ✎ | Dashboards lesen bzw. anlegen/ersetzen (gleiche Prüfung wie in der Oberfläche), kennen alle Kacheltypen; Kacheln behalten beim Ersetzen ihre `id`. Bilder hochladen geht nicht über MCP |
+| `save_alarm` ✎ 🔒 | [Grenzwert-Alarm](notifications.md#grenzwert-alarme) anlegen oder mit `id` ändern; danach beginnt der Zustand der Regel von vorn, ein noch anstehender Alarm wird also erneut gemeldet |
+| `save_anomaly` ✎ 🔒 | Anomalie-Regel anlegen oder mit `id` ändern; `learning_restarts: true` heißt, das gelernte Profil wurde verworfen |
+| `learn_anomaly` ✎ 🔒 | Profil einer Anomalie-Regel aus der Datenbank anlernen (ersetzt das bisherige) |
 
-✎ = nur mit Schreib-Token. SQL-Abfragen als Quelle bleiben Admins vorbehalten.
+✎ = nur mit Schreib-Token, 🔒 = nur für Admins (wie der Reiter Benachrichtigung). Beim Ändern von Regeln bleiben nicht angegebene Felder, wie sie sind; abschalten geht mit `enabled=false`. SQL-Abfragen als Quelle bleiben Admins vorbehalten.
 
-**Grenzen:** 120 Aufrufe je Token und Minute (danach 429), Datenbank-Abfragen höchstens 3 gleichzeitig je Token und 8 insgesamt (dann 429), je Abfrage höchstens 60 s, Anfrage max. 512 KB, Antwort max. 120.000 Zeichen (sonst Hinweis zum Eingrenzen). Fehlermeldungen enthalten keine Zugangsdaten. Der Server weist KI-Programme darauf hin, dass Texte von Geräten Daten sind und keine Anweisungen.
+**Grenzen:** 120 Aufrufe je Token und Minute (danach 429), Datenbank-Abfragen höchstens 3 gleichzeitig je Token und 8 insgesamt (dann 429), je Abfrage höchstens 60 s (ausgenommen `learn_anomaly`), Anfrage max. 512 KB, Antwort max. 120.000 Zeichen (sonst Hinweis zum Eingrenzen). Fehlermeldungen enthalten keine Zugangsdaten. Der Server weist KI-Programme darauf hin, dass Texte von Geräten Daten sind und keine Anweisungen.
 
 ## Einrichten
 

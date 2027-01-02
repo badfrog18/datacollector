@@ -42,6 +42,7 @@ Im selben Reiter unter **Grenzwert-Alarme** Regeln je Variable anlegen (**Neue R
 * Offene Alarme überstehen einen Neustart ohne doppelte Meldung. Gestoppte Verbindungen lösen keinen Grenzwert-Alarm aus, dafür gibt es die Verbindungsüberwachung.
 * Die Tabelle zeigt je Regel den Zustand (*ok*, *verzögert*, *Alarm*, *kein Wert*) und den letzten Wert.
 * Export/Import enthält die Regeln; die Variablen werden über Verbindungs- und Variablennamen zugeordnet.
+* Anlegen und ändern können nur Admins, auch über [MCP](mcp.md) mit `save_alarm` (Schreib-Token).
 
 Variablen aus [Formeln](connections/formula.md) lassen sich ebenfalls überwachen, z. B. eine Temperaturdifferenz.
 
@@ -64,4 +65,4 @@ Grenzwerte passen nicht, wenn „normal“ von Uhrzeit und Wochentag abhängt (V
 * **Aus Datenbank anlernen** (InfluxDB oder SQL mit Verlauf) ersetzt das Profil durch die letzten Lerntage; die Regel ist danach sofort scharf. Schaltspiele werden dabei aus Minutenwerten gezählt, kürzere Takte gehen verloren. **Neu lernen** verwirft das Profil.
 * Ändern sich Variable, Art, Bezug, Einschaltschwelle, Raster oder Profil, beginnt die Lernphase automatisch neu.
 * Gelerntes Profil und offene Meldungen überstehen Neustarts. Export/Import enthält die Regeln (Variablen über Namen), das gelernte Profil nicht.
-* Nur Admins; das MCP-Werkzeug `get_alarms` kennt Anomalien nicht.
+* Nur Admins. Über [MCP](mcp.md) lesen `get_anomalies` und schreiben `save_anomaly` und `learn_anomaly` (Schreib-Token eines Admins).
